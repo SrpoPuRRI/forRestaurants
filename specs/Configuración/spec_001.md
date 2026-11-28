@@ -24,17 +24,21 @@ Configuración siempre está disponible. Además de ajustes generales, administr
 
 ## Métodos de pago configurables
 
-El administrador activa o desactiva cada método de pago. Al activar uno, el POS ofrece casillas separadas para habilitar su modalidad manual o automática, según lo permitido:
+El administrador configura los métodos desde tarjetas seleccionables; al abrir una tarjeta aparece su editor. Efectivo es obligatorio, Yape y Plin empiezan apagados. Hay dos espacios bancarios opcionales como máximo; al inicio ambos aparecen como tarjetas vacías para agregar una cuenta. Una cuenta bancaria configurada muestra el nombre que el restaurante le asignó.
 
 | Método | Manual | Automático |
 | --- | --- | --- |
 | Efectivo | Sí | No |
-| Yape | Sí | Sí |
-| Plin | Sí | Sí |
-| Transferencia bancaria directa | Sí | No |
-| Tarjetas | Sí | Sí |
+| Yape | Sí | Pendiente de integración |
+| Plin | Sí | Pendiente de integración |
+| Cuenta bancaria 1 (opcional) | Sí | Pendiente de Culqi |
+| Cuenta bancaria 2 (opcional) | Sí | Pendiente de Culqi |
 
-Las modalidades automática de Yape, Plin y tarjeta requieren definir proveedor, conexión y confirmación antes de implementarse. La opción automática no se considera disponible solo por marcarla si no existe una integración configurada. El flujo de pedidos muestra únicamente los métodos y modalidades habilitados. Cada cobro conserva la instantánea histórica de métodos descrita en su spec.
+No existe un método separado llamado «Transferencia bancaria» ni otro llamado «Tarjeta». La transferencia recibida se registra manualmente en la cuenta bancaria seleccionada. El editor muestra la opción automática de las cuentas, pero permanece deshabilitada hasta implementar Culqi. En el futuro solo se habilitará con un dispositivo compatible configurado para liquidar en esa cuenta; guardar esa configuración no será una confirmación de pago.
+
+El restaurante guarda en `restaurants.payment_configuration` un JSON con los nombres de `bank_account_1` y `bank_account_2`, además de los colores opcionales de cada método. Todos los colores empiezan en `null`; el usuario puede elegirlos o dejarlos sin color. No hay colores fijos por tipo de método. Los colores se reflejan también en las opciones de pago del POS. Los cambios se editan dentro de la tarjeta y se aplican al guardar la configuración del restaurante. Cambiar un banco o su color no crea movimientos; las líneas históricas conservan sus importes y claves, y usan el nombre actual del espacio bancario al mostrarse.
+
+El flujo de pedidos ofrece únicamente métodos habilitados para registro manual. Cada cobro conserva la instantánea histórica de claves/métodos descrita en su spec. Los antiguos valores `bank_transfer` y `card` se migran a `bank_account_1` y `bank_account_2`, respectivamente; si tenían uso activo, se convierten en cuentas con nombres provisionales que el administrador puede editar.
 
 ## Opciones de secciones fijas
 
@@ -91,7 +95,10 @@ Los controles por rol solo pueden referirse a roles disponibles y habilitados pa
 ## Métodos de pago por restaurante
 
 - Los métodos de pago son una configuración del restaurante, no una necesidad ni una arquitectura independiente. Su lista puede cambiarse y versionarse desde Configuración.
-- La lista actual tiene cinco métodos base configurables; cada movimiento conserva hasta diez espacios de importe para pagos divididos. No es necesario ocupar todos los espacios en cada cobro.
+- La lista tiene Efectivo obligatorio, Yape, Plin y hasta dos cuentas bancarias opcionales; ya no hay métodos independientes de transferencia bancaria ni tarjeta. Cada movimiento conserva hasta diez espacios de importe para pagos divididos. No es necesario ocupar todos los espacios en cada cobro.
+- Las cuentas se identifican por las claves estables `bank_account_1` y `bank_account_2`; su nombre y los colores opcionales se guardan en el JSON de pagos del restaurante. No se almacena número de cuenta ni credencial bancaria en esta configuración.
+- Cada cuenta bancaria admite registro manual y una modalidad automática que requiere dispositivo Culqi compatible configurado para esa cuenta concreta. El circuito de confirmación Culqi todavía no está implementado; una marca de configuración automática no equivale a un pago confirmado.
+- Al crear un restaurante, Yape y Plin quedan desactivados, Efectivo queda activo y ambos espacios bancarios quedan vacíos. La interfaz ofrece una tarjeta «＋» por cada espacio disponible.
 - Flujo de pedidos obtiene de esta configuración los métodos que ofrece al cobrar. Una actualización afecta operaciones nuevas, no reinterpreta movimientos históricos.
 - Cada movimiento conserva junto a su timestamp una copia ordenada de los tipos de método usados. Así se puede interpretar su desglose aunque más adelante cambie la configuración del restaurante.
 - El formato del desglose y las reglas de conciliación quedan por detallar en la especificación de Flujo de pedidos. Los métodos se configuran dentro del POS; no requieren una arquitectura ni un catálogo genérico.
@@ -106,3 +113,5 @@ Los controles por rol solo pueden referirse a roles disponibles y habilitados pa
 ## Pendientes
 
 Definir qué campos y tablas corresponden a cada ajuste, qué permisos tiene el administrador y qué dependencias entre necesidades opcionales y secciones fijas aplican.
+
+En pagos falta diseñar y conectar Culqi (dispositivo, cuenta de liquidación, confirmación y estados), habilitar con seguridad la modalidad automática y definir si más adelante Yape/Plin tendrán integración automática. Los reintentos y el pago dividido genérico también siguen pendientes.

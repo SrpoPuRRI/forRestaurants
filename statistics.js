@@ -675,10 +675,22 @@ export default function createStatistics({
       '<div class="empty">No hay ventas de este tipo en el periodo.</div>'
     );
   }
+  function paymentMethodLabel(method) {
+    const labels = { cash: "Efectivo", yape: "Yape", plin: "Plin" };
+    if (labels[method]) return labels[method];
+    const configured = state.restaurantSettings?.payment_configuration?.bank_accounts?.[method]?.name;
+    if (configured) return configured;
+    if (method === "bank_account_1" || method === "bank_transfer") return "Cuenta bancaria 1";
+    if (method === "bank_account_2" || method === "card") return "Cuenta bancaria 2";
+    return method;
+  }
+  function paymentMethodColor(method) {
+    const color = state.restaurantSettings?.payment_configuration?.colors?.[method];
+    return /^#[0-9a-f]{6}$/i.test(String(color || "")) ? color : null;
+  }
   function paymentSnapshotHtml(amounts = [], methods = []) {
     if (data.paymentMethods.length < 2) return "";
-    const labels = { cash: "Efectivo", yape: "Yape", plin: "Plin", bank_transfer: "Transferencia bancaria", card: "Tarjeta" };
-    return `<div class="stats-detail-split">${methods.map((method, index) => `<span>${esc(labels[method] || method)} ${money(amounts[index] || 0)}</span>`).join("")}</div>`;
+    return `<div class="stats-detail-split">${methods.map((method, index) => `<span ${paymentMethodColor(method) ? `style="border-left:2px solid ${paymentMethodColor(method)};padding-left:5px"` : ""}>${esc(paymentMethodLabel(method))} ${money(amounts[index] || 0)}</span>`).join("")}</div>`;
   }
   // Genera una descripcion de los articulos de un pedido.
   function itemDescription(order) {
@@ -724,10 +736,9 @@ export default function createStatistics({
       ? `<span class="stats-site-label">${esc(state.site)}</span>`
       : `<select class="select" id="stats-site-filter"><option value="">Todas las sedes</option>${data.locations.map((loc) => `<option value="${esc(loc.id)}" ${data.selectedLocation === loc.id ? "selected" : ""}>${esc(loc.name)}</option>`).join("")}</select>`;
     const showPaymentBreakdown = data.paymentMethods.length > 1;
-    const methodLabels = { cash: "Efectivo", yape: "Yape", plin: "Plin", bank_transfer: "Transferencia bancaria", card: "Tarjeta" };
     const paymentKeys = [...new Set(data.paymentMethods.map((row) => row.method_key))];
     const paymentBreakdown = paymentKeys
-      .map((method) => `<span>${esc(methodLabels[method] || method)} <strong>${money(summary.paymentTotals.get(method) || 0)}</strong></span>`)
+      .map((method) => `<span ${paymentMethodColor(method) ? `style="border-left:3px solid ${paymentMethodColor(method)};padding-left:6px"` : ""}>${esc(paymentMethodLabel(method))} <strong>${money(summary.paymentTotals.get(method) || 0)}</strong></span>`)
       .join("");
     const cards = `<div class="metrics"><article class="metric"><div class="metric-label">Saldo neto</div><div class="metric-value">${money(summary.total)}</div><div class="metric-foot">Solo pedidos correctos</div></article><article class="metric"><div class="metric-label">Pedidos pagados</div><div class="metric-value">${summary.valid.length}</div><div class="metric-foot neutral">${esc(dateText)}</div></article><article class="metric"><div class="metric-label">Promedio por pedido</div><div class="metric-value">${money(summary.average)}</div><div class="metric-foot neutral">Saldo neto / pedidos correctos</div></article>${showMinimumOrder ? `<article class="metric"><div class="metric-label">Pedido de menor importe</div><div class="metric-value">${summary.minimumCustomerOrder == null ? "—" : money(summary.minimumCustomerOrder)}</div><div class="metric-foot neutral">${summary.minimumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de menor importe"}</div></article>` : ""}${showMaximumOrder ? `<article class="metric"><div class="metric-label">Pedido de mayor importe</div><div class="metric-value">${summary.maximumCustomerOrder == null ? "—" : money(summary.maximumCustomerOrder)}</div><div class="metric-foot neutral">${summary.maximumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de mayor importe"}</div></article>` : ""}${showPaymentBreakdown ? `<article class="metric"><div class="metric-label">Desglose por medio de pago</div><div class="stats-payments">${paymentBreakdown || '<span>Sin movimientos en el periodo.</span>'}</div></article>` : ""}</div>`;
     const sections = [];

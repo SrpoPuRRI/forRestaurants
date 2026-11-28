@@ -59,8 +59,6 @@ export default function createOrderFlow({
     cash: "Efectivo",
     yape: "Yape",
     plin: "Plin",
-    bank_transfer: "Transferencia bancaria directa",
-    card: "Tarjetas",
   };
   const availableManualPaymentMethods = () => {
     const configured = data.paymentMethods.filter(
@@ -70,9 +68,11 @@ export default function createOrderFlow({
       configured.unshift({ method_key: "cash", enabled: true, manual_enabled: true });
     return configured.map((row) => ({
       key: row.method_key,
-      label: paymentMethodLabels[row.method_key] || row.method_key,
+      label: paymentMethodLabels[row.method_key] || state.restaurantSettings?.payment_configuration?.bank_accounts?.[row.method_key]?.name || (row.method_key === "bank_account_1" ? "Cuenta bancaria 1" : row.method_key === "bank_account_2" ? "Cuenta bancaria 2" : row.method_key),
+      color: /^#[0-9a-f]{6}$/i.test(String(state.restaurantSettings?.payment_configuration?.colors?.[row.method_key] || "")) ? state.restaurantSettings.payment_configuration.colors[row.method_key] : null,
     }));
   };
+  const paymentOptionStyle = (option) => option.color ? `style="--payment-method-color:${option.color}"` : "";
   async function refreshPaymentMethods() {
     const { data: rows, error } = await supabase
       .from("restaurant_payment_methods")
@@ -1069,7 +1069,7 @@ export default function createOrderFlow({
         .join("");
       d.innerHTML = `<form method="dialog"><div class="panel-title">${editing ? "Editar movimiento" : product.product_kind === "income" ? "Agregar ingreso" : "Agregar egreso"}</div><p class="meta">${esc(product.name)}</p><label class="dialog-label">Monto (S/)<input name="amount" required inputmode="decimal" type="number" min="${canCorrect ? "0" : "0.01"}" step="any" value="${esc(amountText)}" placeholder="0.00"></label>
         ${canCorrect ? `<section class="expense-corrections" data-correction-panel ${correctionMode ? "" : "hidden"}><div class="correction-heading"><strong>Corregir un pago</strong><span class="meta">Pagos correctos de hoy y ayer</span></div>${loadingCandidates ? '<div class="empty">Buscando pagos…</div>' : candidateError ? `<div class="correction-error">${esc(candidateError)}</div>` : rows || '<div class="empty">No hay pagos correctos de hoy ni de ayer en esta sede.</div>'}<button type="button" class="btn primary full" data-run-correction ${selectedCandidateId && !saving ? "" : "disabled"}>${saving ? "Corrigiendo…" : "Corregir pago seleccionado"}</button><p class="correction-warning">El pago se conservará en el historial y quedará marcado como erróneo.</p></section>` : ""}
-        <label class="dialog-label" data-concept-wrap ${correctionMode ? "hidden" : ""}>Concepto (opcional)<input name="concept" maxlength="120" value="${esc(conceptText)}" placeholder="Ej. compra de insumos"></label><div class="special-methods" data-method-wrap ${correctionMode ? "hidden" : ""}><span class="dialog-label">Medio de pago</span><div class="method-choice">${paymentMethods.map((option) => `<button type="button" data-method="${esc(option.key)}" class="${method === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div></div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-special>Cancelar</button><button type="submit" class="btn primary" data-add-special ${correctionMode ? "disabled" : ""} ${correctionMode ? 'aria-disabled="true"' : ""}>${editing ? "Guardar cambios" : "Agregar monto"}</button></div></form>`;
+        <label class="dialog-label" data-concept-wrap ${correctionMode ? "hidden" : ""}>Concepto (opcional)<input name="concept" maxlength="120" value="${esc(conceptText)}" placeholder="Ej. compra de insumos"></label><div class="special-methods" data-method-wrap ${correctionMode ? "hidden" : ""}><span class="dialog-label">Medio de pago</span><div class="method-choice">${paymentMethods.map((option) => `<button type="button" data-method="${esc(option.key)}" ${paymentOptionStyle(option)} class="${method === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div></div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-special>Cancelar</button><button type="submit" class="btn primary" data-add-special ${correctionMode ? "disabled" : ""} ${correctionMode ? 'aria-disabled="true"' : ""}>${editing ? "Guardar cambios" : "Agregar monto"}</button></div></form>`;
       d.querySelector("[data-cancel-special]").onclick = () => d.close();
       const amountInput = d.querySelector('[name="amount"]');
       amountInput.oninput = () => {
@@ -1312,11 +1312,11 @@ export default function createOrderFlow({
           specialMethods[index] = defaultMethod.key;
       });
       d.innerHTML = `<form method="dialog"><div class="panel-title">Registrar pago</div>
-        <div class="payment-global"><div class="payment-row"><div><div class="panel-title small-title">${universalize ? "Saldo sin productos especiales" : "Asignar Yape a productos"}</div><div class="payment-amount">${money(currentNormal)}</div></div>${universalize ? `<div class="method-choice large">${paymentMethods.map((option) => `<button type="button" data-global-method="${esc(option.key)}" class="${method === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div>` : `<label class="yape-input">Yape<input type="number" min="0" max="${currentNormal}" step="0.1" value="${yapeAmount.toFixed(2)}" data-yape-input></label>`}</div>
+        <div class="payment-global"><div class="payment-row"><div><div class="panel-title small-title">${universalize ? "Saldo sin productos especiales" : "Asignar Yape a productos"}</div><div class="payment-amount">${money(currentNormal)}</div></div>${universalize ? `<div class="method-choice large">${paymentMethods.map((option) => `<button type="button" data-global-method="${esc(option.key)}" ${paymentOptionStyle(option)} class="${method === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div>` : `<label class="yape-input">Yape<input type="number" min="0" max="${currentNormal}" step="0.1" value="${yapeAmount.toFixed(2)}" data-yape-input></label>`}</div>
         ${universalize ? "" : `<div class="split-control"><input type="range" min="0" max="${currentNormal}" step="0.01" value="${yapeAmount}" data-yape-range><div class="split-values"><span>Yape: <strong data-yape-value>${money(yapeAmount)}</strong></span><span>Efectivo: <strong data-cash-value>${money(currentNormal - yapeAmount)}</strong></span></div></div>`}
         <label class="toggle-row"><input type="checkbox" data-universalize ${universalize ? "checked" : ""} ${canSplitYapeCash ? "" : "disabled"}> Universalizar</label>
         ${universalize && specials.length ? `<label class="toggle-row"><input type="checkbox" data-sync ${syncSpecials ? "checked" : ""}> Sincronizar movimientos con el medio general</label>` : ""}</div>
-        ${specials.length ? `<section class="payment-specials"><div class="panel-title small-title">Productos especiales</div>${specials.map(({ item, index }) => `<div class="special-payment-row"><div><strong>${esc(lineName(item))}</strong><span class="meta">${money(Math.abs(lineAmount(item)))}</span></div><div class="method-choice">${paymentMethods.map((option) => `<button type="button" data-special-method="${esc(option.key)}" data-special-index="${index}" class="${specialMethods[index] === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div></div>`).join("")}</section>` : ""}
+        ${specials.length ? `<section class="payment-specials"><div class="panel-title small-title">Productos especiales</div>${specials.map(({ item, index }) => `<div class="special-payment-row"><div><strong>${esc(lineName(item))}</strong><span class="meta">${money(Math.abs(lineAmount(item)))}</span></div><div class="method-choice">${paymentMethods.map((option) => `<button type="button" data-special-method="${esc(option.key)}" data-special-index="${index}" ${paymentOptionStyle(option)} class="${specialMethods[index] === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div></div>`).join("")}</section>` : ""}
         <div class="payment-total"><span>Total del pedido</span><strong>${money(orderTotal(current.items))}</strong></div><p class="password-error payment-error" data-payment-error role="alert"></p>
         <div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-payment>Cancelar</button><button type="submit" class="btn primary" data-confirm-payment>Registrar</button></div></form>`;
       d.querySelector("[data-cancel-payment]").onclick = () => d.close();

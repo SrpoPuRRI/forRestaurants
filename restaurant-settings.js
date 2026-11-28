@@ -8,11 +8,103 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     { key: "cash", label: "Efectivo", manual: true, automatic: false },
     { key: "yape", label: "Yape", manual: true, automatic: true },
     { key: "plin", label: "Plin", manual: true, automatic: true },
-    { key: "bank_transfer", label: "Transferencia bancaria directa", manual: true, automatic: false },
-    { key: "card", label: "Tarjetas", manual: true, automatic: true },
+    { key: "bank_account_1", label: "Cuenta bancaria 1", manual: true, automatic: true, bank: true },
+    { key: "bank_account_2", label: "Cuenta bancaria 2", manual: true, automatic: true, bank: true },
   ];
+  const normalizePaymentConfiguration = (value = {}) => ({
+    bank_accounts: {
+      ...(value?.bank_accounts || {}),
+    },
+    colors: {
+      cash: null,
+      yape: null,
+      plin: null,
+      ...(value?.colors || {}),
+    },
+  });
+  const paymentInput = (key, field) => document.querySelector(`[data-setting="payment:${key}:${field}"]`);
+  const paymentEnabled = (key) => key === "cash" || Boolean(paymentInput(key, "enabled")?.checked ?? state.paymentSettings?.[key]?.enabled);
+  const paymentManual = (key) => key === "cash" || Boolean(paymentInput(key, "manual")?.checked ?? state.paymentSettings?.[key]?.manual_enabled);
+  const paymentAutomatic = (key) => Boolean(paymentInput(key, "automatic")?.checked ?? state.paymentSettings?.[key]?.automatic_enabled);
+  const paymentName = (key) => paymentInput(key, "name")?.value ?? state.restaurantSettings?.payment_configuration?.bank_accounts?.[key]?.name ?? "";
+  const paymentColor = (key) => {
+    const input = paymentInput(key, "color");
+    return input ? input.value : state.restaurantSettings?.payment_configuration?.colors?.[key] || "";
+  };
+  const paymentColorMarkup = (color) => color
+    ? `<span class="payment-color-dot" style="--payment-dot:${safeHex(color, "#888888")}" aria-label="Color configurado"></span>`
+    : '<span class="payment-color-none" aria-label="Sin color"></span>';
+  function renderPaymentCards() {
+    const cards = methods.map((method) => {
+      const title = method.bank ? (paymentName(method.key).trim() ? `Cuenta bancaria: ${paymentName(method.key).trim()}` : "Cuenta bancaria") : method.label;
+      return `<button type="button" class="payment-method-card ${paymentEnabled(method.key) ? "is-enabled" : ""}" data-edit-payment="${method.key}" aria-label="Configurar ${esc(title)}"><span class="payment-method-title">${esc(title)}</span><span class="payment-method-bottom">${paymentColorMarkup(paymentColor(method.key))}<span class="payment-method-switch ${paymentEnabled(method.key) ? "is-on" : ""}" aria-hidden="true"><i></i></span></span></button>`;
+    });
+    methods.filter((method) => method.bank && !paymentName(method.key).trim()).forEach((method) => {
+      cards.push(`<button type="button" class="payment-method-add" data-edit-payment="${method.key}" aria-label="Agregar cuenta bancaria"><span>＋</span></button>`);
+    });
+    return cards.join("") + methods.map((method) => {
+      const color = paymentColor(method.key);
+      return `<input type="checkbox" hidden data-setting="payment:${method.key}:enabled" ${paymentEnabled(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:manual" ${paymentManual(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:automatic" ${paymentAutomatic(method.key) ? "checked" : ""}><input type="text" hidden data-setting="payment:${method.key}:name" value="${esc(paymentName(method.key))}"><input type="text" hidden data-setting="payment:${method.key}:color" value="${esc(color)}">`;
+    }).join("");
+  }
+  function openPaymentMethodEditor(key) {
+    const method = methods.find((item) => item.key === key);
+    if (!method) return;
+    const required = key === "cash";
+    const currentName = paymentName(key);
+    const currentColor = paymentColor(key);
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog payment-method-dialog";
+    dialog.innerHTML = `<form method="dialog"><div class="panel-title">${method.bank && !currentName ? "Agregar cuenta bancaria" : `Configurar ${esc(currentName || method.label)}`}</div><p class="meta">Define cómo se registra este medio de pago en el restaurante.</p>${method.bank ? `<label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" required value="${esc(currentName)}" placeholder="Ej. BBVA"></label>` : `<div class="payment-method-editor-name">${esc(method.label)}</div>`}<div class="settings-checks payment-method-editor-options">${required ? '<label class="settings-check"><input type="checkbox" checked disabled><span>Siempre disponible</span></label>' : `<label class="settings-check"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span>Activado</span></label>`}<label class="settings-check"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""} ${required ? "disabled" : ""}><span>Manual</span></label>${method.automatic ? `<label class="settings-check"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""} ${method.bank || key === "yape" || key === "plin" ? "disabled title='Integración automática pendiente'" : ""}><span>Automático</span></label>` : ""}</div>${method.bank ? '<p class="meta">El modo automático requiere un dispositivo Culqi compatible y configurado para esta cuenta bancaria. La conexión Culqi aún está pendiente.</p>' : ""}${(key === "yape" || key === "plin") ? '<p class="meta">El cobro automático estará disponible al integrar un proveedor compatible.</p>' : ""}<label class="settings-field payment-color-field">Color del método<div><input name="color" type="color" value="${safeHex(currentColor, "#777777")}"><label class="settings-check"><input name="no_color" type="checkbox" ${currentColor ? "" : "checked"}><span>Sin color</span></label></div></label><p class="password-error" role="alert"></p><div class="dialog-actions">${method.bank && currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply>Aplicar</button></div></form>`;
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    const activeToggle = dialog.querySelector('[name="enabled"]');
+    const manualToggle = dialog.querySelector('[name="manual"]');
+    const autoToggle = dialog.querySelector('[name="automatic"]');
+    const colorToggle = dialog.querySelector('[name="no_color"]');
+    const syncOptions = () => {
+      if (manualToggle && !required) manualToggle.disabled = !activeToggle?.checked;
+    };
+    activeToggle?.addEventListener("change", syncOptions);
+    colorToggle?.addEventListener("change", () => dialog.querySelector('[name="color"]').disabled = colorToggle.checked);
+    syncOptions();
+    dialog.querySelector('[name="color"]').disabled = colorToggle.checked;
+    dialog.querySelector("[data-payment-cancel]").onclick = () => dialog.close();
+    dialog.querySelector("[data-payment-remove]")?.addEventListener("click", () => {
+      paymentInput(key, "name").value = "";
+      paymentInput(key, "enabled").checked = false;
+      paymentInput(key, "manual").checked = false;
+      paymentInput(key, "automatic").checked = false;
+      paymentInput(key, "color").value = "";
+      dialog.close();
+      const cards = document.getElementById("payment-method-cards");
+      if (cards) cards.innerHTML = renderPaymentCards();
+      bindPaymentCards();
+      syncSaveButton();
+    });
+    dialog.querySelector("[data-payment-apply]").onclick = () => {
+      const name = dialog.querySelector('[name="name"]')?.value.trim() || "";
+      const error = dialog.querySelector(".password-error");
+      if (method.bank && !name) { error.textContent = "Escribe el nombre de la cuenta bancaria."; return; }
+      if (method.bank) paymentInput(key, "name").value = name;
+      if (!required) paymentInput(key, "enabled").checked = Boolean(activeToggle?.checked);
+      paymentInput(key, "manual").checked = required || Boolean(manualToggle?.checked);
+      paymentInput(key, "automatic").checked = !required && Boolean(autoToggle?.checked);
+      paymentInput(key, "color").value = colorToggle.checked ? "" : dialog.querySelector('[name="color"]').value;
+      dialog.close();
+      const cards = document.getElementById("payment-method-cards");
+      if (cards) cards.innerHTML = renderPaymentCards();
+      bindPaymentCards();
+      syncSaveButton();
+    };
+    dialog.addEventListener("close", () => dialog.remove());
+  }
+  function bindPaymentCards() {
+    document.querySelectorAll("[data-edit-payment]").forEach((card) => card.addEventListener("click", () => openPaymentMethodEditor(card.dataset.editPayment)));
+  }
   const defaults = {
     appearance: { color_schemes: [], active_color_scheme_id: null },
+    payment_configuration: { bank_accounts: {}, colors: { cash: null, yape: null, plin: null } },
     employee_note_reset_mode: "manual", employee_note_reset_days: 30,
     rankings_enabled: false, rankings_products: false, rankings_variants: false, rankings_addons: false, rankings_categories: false,
     rankings_employees_enabled: false, rankings_same_for_all_roles: true,
@@ -64,6 +156,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const settingsData = { ...(restaurant.data || {}) };
     delete settingsData.available_role_ids;
     state.restaurantSettings = { ...defaults, ...settingsData };
+    state.restaurantSettings.payment_configuration = normalizePaymentConfiguration(state.restaurantSettings.payment_configuration);
     state.restaurantNeeds = restaurant.data?.needs || [];
     state.availableRoleIds = restaurant.data?.available_role_ids || [];
     const enabledRoleIds = new Set(state.availableRoleIds);
@@ -256,11 +349,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   function renderPage() {
     if (state.settingsLoading) return '<section class="panel"><div class="empty">Cargando configuración…</div></section>';
     const v = { ...defaults, ...(state.restaurantSettings || {}) };
-    const paymentCards = methods.map((m) => {
-      const p = state.paymentSettings?.[m.key] || {};
-      const requiredCash = m.key === "cash";
-      return `<article class="settings-option"><div><strong>${m.label}</strong><p class="meta">${requiredCash ? "Siempre disponible y obligatorio para todos los restaurantes." : m.automatic ? "El modo automático se habilitará al integrar un proveedor de pagos." : "Método disponible para registrar manualmente."}</p></div><div class="settings-checks">${check(`payment:${m.key}:enabled`, "Activado", requiredCash || p.enabled, requiredCash ? "disabled" : "")}${m.manual ? check(`payment:${m.key}:manual`, "Manual", requiredCash || p.manual_enabled, requiredCash || p.enabled ? (requiredCash ? "disabled" : "") : "disabled") : ""}${m.automatic ? check(`payment:${m.key}:automatic`, "Automático", p.automatic_enabled, "disabled title='Pendiente integrar proveedor de pagos'") : ""}</div></article>`;
-    }).join("");
+    const paymentCards = renderPaymentCards();
     const roleStatisticsRows = (state.settingRoles || []).filter((role) => role.key !== "admin").map((role) => {
       const rs = state.roleSettings?.[role.id] || roleDefaults(role);
       return `<details class="settings-role"><summary>${esc(role.name)} <span class="meta">Editar visibilidad</span></summary><div class="settings-checks">${check(`role:${role.id}:rankings_products`, "Productos más vendidos", rs.rankings_products)}${check(`role:${role.id}:rankings_variants`, "Variantes más vendidas", rs.rankings_variants)}${check(`role:${role.id}:rankings_addons`, "Agregados más vendidos", rs.rankings_addons)}${check(`role:${role.id}:rankings_categories`, "Categorías más vendidas", rs.rankings_categories)}${check(`role:${role.id}:order_minimum_allowed`, "Ver pedido de menor importe en Estadísticas", rs.order_minimum_allowed)}${check(`role:${role.id}:order_maximum_allowed`, "Ver pedido de mayor importe en Estadísticas", rs.order_maximum_allowed)}</div></details>`;
@@ -290,7 +379,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       ? `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Cocina y Salón</div><div class="meta">Estos ajustes aparecen solo para las necesidades activas.</div></div></div>${needs.includes("kitchen") ? `${check("kitchen_has_separate_bar", "Tengo una barra separada de la cocina", v.kitchen_has_separate_bar)}<label class="settings-field">Cocina integra pedidos desde<select data-setting="kitchen_entry_mode"><option value="open" ${v.kitchen_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.kitchen_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}${needs.includes("salon") ? `<label class="settings-field">Salón integra pedidos desde<select data-setting="salon_entry_mode"><option value="open" ${v.salon_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.salon_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label><div class="settings-checks">${check("salon_waiter_map_edit", "Mesero puede editar el mapa", v.salon_waiter_map_edit)}${check("salon_host_map_edit", "Portero puede editar el mapa", v.salon_host_map_edit)}${check("salon_show_seats", "Mostrar cantidad de sillas por piso", v.salon_show_seats)}</div><p class="meta">Define las sillas dentro de cada piso en el mapa. Es una referencia visual; no se editan posiciones de sillas.</p>` : ""}</section>`
       : comingSoon("Cocina y Salón");
     const statisticsSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Estadísticas</div><div class="meta">Configura rankings y los importes de los pedidos visibles por rol.</div></div></div><div class="settings-checks">${check("rankings_enabled", "Habilitar rankings", v.rankings_enabled)}${check("rankings_products", "Productos más vendidos", v.rankings_products)}${check("rankings_variants", "Variantes más vendidas", v.rankings_variants)}${check("rankings_addons", "Agregados más vendidos", v.rankings_addons)}${check("rankings_categories", "Categorías más vendidas", v.rankings_categories, "disabled title='Disponible cuando el catálogo multi-restaurante esté migrado'")}${check("rankings_employees_enabled", "Empleados ven rankings", v.rankings_employees_enabled)}${check("rankings_same_for_all_roles", "Mismo conjunto para todos los roles", v.rankings_same_for_all_roles, v.rankings_employees_enabled ? "" : "disabled")}</div><div class="settings-form-grid settings-stat-order-options"><div class="settings-stat-order-option"><strong>Pedido de menor importe</strong><div class="settings-checks">${check("order_minimum_enabled", "Mostrar en Estadísticas", v.order_minimum_enabled)}${check("order_minimum_admin", "Administrador puede verlo", v.order_minimum_admin)}${check("order_minimum_employees", "Empleados pueden verlo", v.order_minimum_employees)}</div></div><div class="settings-stat-order-option"><strong>Pedido de mayor importe</strong><div class="settings-checks">${check("order_maximum_enabled", "Mostrar en Estadísticas", v.order_maximum_enabled)}${check("order_maximum_admin", "Administrador puede verlo", v.order_maximum_admin)}${check("order_maximum_employees", "Empleados pueden verlo", v.order_maximum_employees)}</div></div></div><div class="settings-role-list" id="settings-role-options" ${showStatisticsRoles ? "" : "hidden"}><strong>Permisos de estadísticas por rol</strong>${roleStatisticsRows}</div></section>`;
-    const paymentSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Métodos de pago</div><div class="meta">Activa los métodos que tu negocio recibe.</div></div></div><div class="settings-options">${paymentCards}</div></section>`;
+    const paymentSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Métodos de pago</div><div class="meta">Selecciona un método para configurar sus opciones.</div></div></div><div class="payment-method-cards" id="payment-method-cards">${paymentCards}</div></section>`;
     const orderFlowSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Flujo de pedidos</div><div class="meta">Controla quién puede corregir pagos registrados por error.</div></div></div><div class="settings-checks">${check("corrections_admin", "Administrador puede corregir pagos", v.corrections_admin)}${check("corrections_employees", "Habilitar corrección de pagos a empleados", v.corrections_employees)}</div><div class="settings-role-list" id="settings-correction-role-options" ${showCorrectionRoles ? "" : "hidden"}><strong>Roles que pueden corregir pagos</strong>${correctionRoleRows}</div></section>`;
     const catalogSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Catálogo</div><div class="meta">Activa las herramientas que el restaurante necesita.</div></div></div><div class="settings-checks">${check("catalog_addons_enabled", "Agregados", v.catalog_addons_enabled)}${check("catalog_category_groups_enabled", "Grupos de categorías", v.catalog_category_groups_enabled)}${check("catalog_promotions_enabled", "Promociones", v.catalog_promotions_enabled)}</div><p class="meta">La administración y aplicación de promociones se habilitará junto con la migración del catálogo y el cobro.</p></section>`;
     return `<div class="settings-save-bar" id="settings-save-bar" hidden><div class="settings-save-bar-inner"><button class="btn primary" id="save-restaurant-settings" type="button">Guardar cambios</button></div></div><section class="page-head"><div><div class="eyebrow">Administración</div><h1>Configuración</h1><p class="desc">Ajustes de las secciones fijas de tu restaurante.</p></div></section>${state.settingsError ? `<div class="inline-error" role="alert">${esc(state.settingsError)}</div>` : ""}${generalSection}${accountsSettings}${crmSection}${statisticsSection}${paymentSection}${orderFlowSection}${deliverySection}${moduleSettings}${catalogSection}${printingSection}${sunatComingSoon}`;
@@ -1480,6 +1569,15 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       v.order_minimum_amount = null;
       v.order_maximum_amount = null;
       v.needs = [...document.querySelectorAll("[data-restaurant-need]:checked")].map((input) => input.dataset.restaurantNeed);
+      const paymentConfiguration = normalizePaymentConfiguration(v.payment_configuration);
+      for (const method of methods) {
+        paymentConfiguration.colors[method.key] = paymentInput(method.key, "color")?.value || null;
+        if (method.bank) {
+          const name = paymentInput(method.key, "name")?.value.trim() || "";
+          paymentConfiguration.bank_accounts[method.key] = name ? { name } : null;
+        }
+      }
+      v.payment_configuration = paymentConfiguration;
       v.appearance = {
         ...currentAppearance(),
         active_color_scheme_id: document.querySelector("[data-active-color-scheme]:checked")?.value || null,
@@ -1522,7 +1620,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       for (const method of methods) {
         const read = (suffix) => document.querySelector(`[data-setting="payment:${method.key}:${suffix}"]`)?.checked || false;
         const requiredCash = method.key === "cash";
-        const enabled = requiredCash || read("enabled");
+        const name = method.bank ? paymentInput(method.key, "name")?.value.trim() || "" : "";
+        const enabled = requiredCash || (method.bank ? Boolean(name) && read("enabled") : read("enabled"));
         const payload = { restaurant_id: state.restaurantId, method_key: method.key, enabled, manual_enabled: requiredCash || (enabled && read("manual")), automatic_enabled: !requiredCash && enabled && read("automatic"), updated_at: new Date().toISOString() };
         if (!method.automatic) payload.automatic_enabled = false;
         if (!method.manual) payload.manual_enabled = false;
@@ -1558,6 +1657,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     saveButton?.addEventListener("click", save);
     bindColorSchemeCards();
     bindPrintingSettings();
+    bindPaymentCards();
     document.querySelectorAll("[data-setting], [data-restaurant-need], #restaurant-logo-file, #restaurant-logo-remove").forEach((input) => {
       input.addEventListener("input", syncSaveButton);
       input.addEventListener("change", syncSaveButton);

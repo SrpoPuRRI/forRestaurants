@@ -51,6 +51,10 @@ El usuario confirmó que subió el commit `61a6ae4` a producción y que los camb
 - Cargar únicamente métodos de pago habilitados para cobro manual en Estadísticas. Mostrar el desglose cuando hay más de un método manual disponible; no renderizar el desglose ni los métodos desactivados si solo está activo Efectivo.
 - Actualizar los métodos manuales antes de abrir el modal de Ingreso/Egreso y antes de confirmar el pago, para que la lista refleje la configuración actual del restaurante.
 - El modal de pago ofrece opciones configuradas, no una lista fija de Yape/Efectivo.
+- Nuevo diseño pendiente de publicar: Efectivo, Yape, Plin y hasta dos cuentas bancarias (`bank_account_1`, `bank_account_2`); retirar Transferencia bancaria y Tarjetas como métodos separados. Cada método abre su editor al seleccionarlo; los colores y nombres de cuentas se guardan en `restaurants.payment_configuration`.
+- Los colores son opcionales por restaurante; todos empiezan en `null`. No asignar colores predeterminados por tipo de método.
+- La migración `202611280003_payment_bank_accounts_and_colors.sql` convierte la configuración anterior y las claves históricas de pago, y agrega los ajustes JSON de bancos/colores. Debe aplicarse junto con el despliegue web que la consume.
+- El editor reserva la opción automática para cada banco, pero se mantiene deshabilitada hasta implementar Culqi. Luego requerirá un dispositivo compatible configurado para la cuenta exacta y una confirmación segura; no afirmar que los cobros automáticos funcionan.
 
 **Producción:** según el propietario, los cambios recién publicados funcionan. El agente que retome no necesita volver a pedir que se repita esa prueba; si aparece un problema nuevo, leer primero el código exacto del commit publicado y comparar los datos de configuración.
 
@@ -127,7 +131,7 @@ El catálogo de administración solo crea productos estándar. Ingreso/Egreso se
 - Todo restaurante debe tener un producto **Ingreso** y uno **Egreso**, con variante **Monto variable** de precio cero. La migración `202611130001...` los siembra para restaurantes existentes y un trigger los crea al insertar futuros restaurantes.
 - Son obligatorios: no se crean a mano desde Catálogo, no se pueden eliminar, renombrar, cambiar de tipo ni desactivar. La variante también está protegida.
 - Al registrar un movimiento, el empleado introduce un monto mayor que cero y puede escribir concepto opcional. Ingreso suma; Egreso resta. Cada línea especial tiene cantidad uno, sin agregados.
-- El modal muestra métodos habilitados para cobro manual del restaurante. **Efectivo es obligatorio para todos los restaurantes** y la interfaz/base impiden desactivarlo. Yape, Plin, transferencia y tarjeta aparecen solo si se habilitaron para cobro manual.
+- El modal muestra métodos habilitados para cobro manual del restaurante. **Efectivo es obligatorio para todos los restaurantes** y la interfaz/base impiden desactivarlo. Yape, Plin y las cuentas bancarias aparecen solo si se habilitaron para cobro manual.
 - Corregir un pago no pide explicación. La base conserva actor y hora; el contexto del empleado pertenece a sus notas. La columna histórica `reason` de eventos de corrección puede quedar en `NULL` por compatibilidad.
 - Egreso no significa automáticamente devolución ni activa por sí mismo una corrección. Si el restaurante necesita simbolizar una devolución como movimiento, acuerda un producto/concepto separado según su política interna.
 
@@ -199,7 +203,7 @@ Antes de implementar un módulo, lee su spec y sus dependencias:
 ## Próximas verificaciones y trabajo posible
 
 1. Mantener este handoff y las specs sincronizados cuando una decisión cambie.
-2. Cuando se toque pagos, comprobar modal con solo Efectivo, con Efectivo+Yape y con un método alterno manual (Plin/transferencia/tarjeta); comprobar también cambio de configuración dentro de una sesión.
+2. Cuando se toque pagos, comprobar modal con solo Efectivo, con Efectivo+Yape y con Plin/cuenta bancaria manual; comprobar también cambio de configuración dentro de una sesión y que los nombres de banco aparezcan en pago e historial.
 3. Cuando se toque Estadísticas, comprobar que desactivar global/individualmente los rankings oculta por completo sus secciones, que empleados respeten su rol y que con solo Efectivo no aparezca desglose.
 4. Continuar definiendo y probando el ciclo abierto→cocina→salón→cobro, especialmente las combinaciones pendientes en la spec. El flujo de Caja y los turnos aún requiere discusión e implementación.
 5. Resolver la divergencia de la columna manual `accounts.passwords`: confirmar existencia/permisos/altas y errores en `app.js`; no afirmar que el valor se actualiza si el resultado de Supabase no se valida.
