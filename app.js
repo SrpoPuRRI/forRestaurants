@@ -2151,7 +2151,19 @@ function render() {
     s.page = defaultWorkspaceForAccount();
   applyDeviceClasses();
   let root = $("#app");
+  const workspaceNav = root.querySelector(".sidebar .nav");
+  const workspaceNavScrollTop = workspaceNav?.scrollTop ?? null;
   root.innerHTML = s.user ? shell() : login();
+  if (workspaceNavScrollTop !== null) {
+    const nextWorkspaceNav = root.querySelector(".sidebar .nav");
+    if (nextWorkspaceNav) {
+      nextWorkspaceNav.scrollTop = workspaceNavScrollTop;
+      requestAnimationFrame(() => {
+        if (nextWorkspaceNav.isConnected)
+          nextWorkspaceNav.scrollTop = workspaceNavScrollTop;
+      });
+    }
+  }
   appearance.apply();
   bind();
   requestAnimationFrame(adaptNewOrderButton);
