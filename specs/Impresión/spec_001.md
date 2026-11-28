@@ -158,6 +158,24 @@ los runs devueltos llamando a `publish_printing_flow_run`, que los reclama y
 materializa de forma idempotente. No se añade otro `setInterval` ni RPC
 periódico para mirar la cola.
 
+### Entrega de reportes al motor
+
+Decisión de producto: el reporte final de una ejecución debe mostrarse solo a la
+cuenta que actúa como motor de ese flujo; ninguna otra cuenta del restaurante
+debe recibir ese modal. El motor es también quien acepta/cierra el reporte. La
+notificación pertenece al run y a su cuenta motor, no a una difusión general
+del restaurante.
+
+Esta regla todavía no está aplicada en el código local: `operate_printing_web()`
+devuelve `completed_runs` de todo el restaurante y `printing-runtime.js` los
+presenta en cada sesión que sondea. Por eso debe implementarse un filtro
+autorizado por la base para entregar cada reporte solo al motor vigente antes
+de considerar terminada esta parte. El comportamiento ante una transferencia
+de motor mientras hay reportes sin aceptar debe definirse junto con ese cambio;
+no debe resolverse mostrando el mismo modal a todas las cuentas. La RPC local
+`acknowledge_printing_flow_run` también debe comprobar propiedad/rol de motor:
+hoy basta con tener uno de los permisos de impresión del restaurante.
+
 El indicador **Pausado** pertenece a `printing_flows.is_active`: no se activa ni
 se corrige con el heartbeat de una impresora. Un flujo pausado detiene su motor.
 Una impresora sin heartbeat aparece como inactiva y hace que una tarea falle al
@@ -308,6 +326,35 @@ Lista inicial deliberadamente genérica, sujeta a revisión del producto:
 
 Los trabajos contienen un `payload` JSON con una instantánea del evento y una instantánea de ruta/formato para que cambios futuros de configuración no alteren trabajos ya encolados. La base limita la clave a los eventos implementados; habilitar `cpe_accepted` requiere actualizar la validación en base, el emisor y el manejo del documento aprobado. Esta clave es una decisión de producto documentada, no un evento ya soportado.
 
+## Siguiente etapa: decidir eventos y reintentos
+
+El flujo de impresión se considera **pseudo completo**: la configuración, el
+motor web, la cola y el agente BPrint permiten recorrer el ciclo de software,
+pero quedan por cerrar decisiones de producto sobre qué eventos merecen una
+impresión y cómo recuperar tareas fallidas. La tabla anterior queda como el
+conjunto inicial de trabajo; se conserva sin añadir nuevas claves hasta revisar
+los eventos y estados reales de Caja, Pedidos, Cocina, Salón, Delivery y
+movimientos.
+
+Hoy una tarea `failed` es terminal. El reporte del run indica el error y al
+aceptarlo se eliminan sus filas de tarea; no hay una acción para reintentar una
+comanda fallida. `manual_reprint` puede producir una nueva solicitud desde un
+movimiento, pero no constituye un reintento selectivo de una tarea fallida y no
+debe confundirse con la corrección del movimiento original.
+
+El diseño de reintentos queda pendiente. Debe decidir al menos: reintentar solo
+las tareas fallidas sin repetir las exitosas; qué errores son recuperables
+(por ejemplo, impresora temporalmente inactiva o sin papel); quién puede
+solicitarlo; si se requiere confirmación; cuántos intentos y qué espera entre
+ellos; cómo se conserva el historial y el vínculo con el evento/run original; y
+cómo se comunica que una tarea podría haberse impreso físicamente aunque se haya
+perdido su confirmación. No se debe reencolar todo el run ni crear un movimiento
+financiero nuevo para reintentar una comanda.
+
+Orden de trabajo acordado: primero revisar y cerrar el catálogo de eventos
+escuchables manteniendo esta propuesta como punto de partida; luego definir el
+modelo y la experiencia de reintento antes de implementarlos.
+
 ## API de aplicación
 
 `printTicket(event, options)` es el punto de entrada común. Forma de llamada:
@@ -333,8 +380,8 @@ Referencias técnicas: [guía Epson TM-T20III](https://files.support.epson.com/p
 
 - Implementado en el código local: alta de punto con nombre e ID, validación de pertenencia al restaurante en UI y RPC, bloqueo de doble enlace, y vista de solo lectura con metadatos/estado de BPrint. SUNAT aparece como característica **Próximamente**, sin implementación funcional. También existen editores de flujos y formatos, cola idempotente, `printTicket()`, registro seguro de dispositivos, estados y monitor web.
 - Requiere las migraciones de impresión 007–011, `202611150001_printing_devices_and_operations.sql` y `202611240001_printing_agent_leases.sql`, además de publicar el frontend. El usuario confirmó que aplicó la migración de leases; el estado remoto no se verificó desde este entorno.
-- BPrint para Windows implementa el agente de escritorio multiimpresora y su impresión de prueba está lista, según confirmó el usuario. La arquitectura correspondiente a BPrint se da por completada; queda su protocolo de publicación: firmar con Authenticode mediante Velopack, generar los paquetes firmados, verificar firmas/hashes y confirmar la Edge Function desplegada. El certificado de firma aún no está disponible en el entorno.
-- El trabajo pendiente de Black&White web es completar la vista imprimible manual y validar el recorrido integrado de eventos/reportes con el agente provisionado. La integración SUNAT/PSE queda aplazada y separada, no bloquea el flujo automático.
+- BPrint para Windows implementa el agente de escritorio multiimpresora y su impresión de prueba está lista, según confirmó el usuario. El usuario dio por cerrado el alcance arquitectónico de BPrint y generó el paquete 1.0.2 sin Authenticode para distribuir con aviso de Windows; Setup, MSI y hashes están en `F:\PROYECTOS\BPrint\installer\artifacts`. No se declara compatibilidad física certificada sin probar impresoras reales.
+- El sistema de impresión queda en estado pseudo completo. La siguiente etapa de producto es revisar los eventos escuchables propuestos y diseñar reintentos selectivos para tareas `failed`; no hay reintento de una comanda desde la interfaz actualmente. La integración SUNAT/PSE queda aplazada y separada, no bloquea el flujo automático.
 - `restaurant_receipt_templates` se conserva durante el despliegue como tabla heredada, de solo compatibilidad. Nuevas escrituras deben usar `printing_ticket_templates`.
 
 ### Compatibilidad de datos heredados
@@ -623,6 +670,9 @@ dispositivos.
   exactamente una vez.
 - La web presenta un reporte cuando las tareas del run quedan terminales. Aceptar
   elimina las tareas de esa ejecución y conserva el resumen según el flujo actual.
+- El requisito es que ese reporte aparezca solo a la cuenta motor. El RPC local
+  actual devuelve todos los reportes no aceptados a cada sesión del restaurante;
+  el filtrado/autorización por motor está pendiente y debe corregirse.
 - La salida manual desde el navegador sigue pendiente; no confundirla con el
   transporte automático BPrint.
 

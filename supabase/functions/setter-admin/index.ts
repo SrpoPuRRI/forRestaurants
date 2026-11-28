@@ -61,6 +61,75 @@ Deno.serve(async (req) => {
   } catch { return reply(400, { error: "invalid_request_body" }); }
   const action = String(body.action ?? "");
   const restaurantId = String(body.restaurant_id ?? "");
+  if (action === "data_months") {
+    if (!/^[0-9a-f-]{36}$/i.test(restaurantId)) return reply(400, { error: "invalid_restaurant_id" });
+    const { data, error } = await db.rpc("setter_data_months", { p_restaurant_id: restaurantId });
+    if (error) return reply(400, { error: `data_months_read_failed: ${error.message}` });
+    return reply(200, { months: data || [], timezone: "America/Lima" });
+  }
+  if (action === "data_month") {
+    if (!/^[0-9a-f-]{36}$/i.test(restaurantId)) return reply(400, { error: "invalid_restaurant_id" });
+    const month = String(body.month ?? "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return reply(400, { error: "invalid_month" });
+    const [year, monthNumber] = month.split("-").map(Number);
+    const start = new Date(`${month}-01T00:00:00-05:00`).toISOString();
+    const end = new Date(Date.UTC(year, monthNumber, 1, 5)).toISOString();
+    const monthRows = async (table: string, column: string) => {
+      const rows: unknown[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await db.from(table).select("*").eq("restaurant_id", restaurantId)
+          .gte(column, start).lt(column, end).order(column, { ascending: true }).range(offset, offset + 999);
+        if (error) throw new Error(`${table}_read_failed: ${error.message}`);
+        rows.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return rows;
+    };
+    const fetchByIds = async (table: string, column: string, ids: string[]) => {
+      const rows: unknown[] = [];
+      for (let index = 0; index < ids.length; index += 100) {
+        const { data, error } = await db.from(table).select("*").eq("restaurant_id", restaurantId).in(column, ids.slice(index, index + 100));
+        if (error) throw new Error(`${table}_read_failed: ${error.message}`);
+        rows.push(...(data || []));
+      }
+      return rows;
+    };
+    try {
+      const [orders, attendanceOccurred, attendanceRecorded, history, correctionsByDate, createdOpenOrders, closedOpenOrders, kitchen, kitchenEvents, salon, salonLinks, printRuns, printJobs] = await Promise.all([
+        monthRows("orders", "paid_at"), monthRows("attendance_records", "occurred_at"), monthRows("attendance_records", "recorded_at"), monthRows("restaurant_data_audit_events", "occurred_at"), monthRows("order_correction_events", "corrected_at"),
+        monthRows("open_orders", "created_at"), monthRows("open_orders", "closed_at"), monthRows("kitchen_queue_entries", "queued_at"),
+        monthRows("kitchen_queue_events", "happened_at"), monthRows("salon_service_entries", "queued_at"), monthRows("salon_open_order_links", "created_at"),
+        monthRows("printing_flow_runs", "created_at"), monthRows("printing_jobs", "created_at"),
+      ]);
+      const openOrders = [...new Map([...createdOpenOrders, ...closedOpenOrders].map((row: any) => [row.id, row])).values()];
+      const orderIds = (orders as any[]).map((row) => row.id);
+      const items = await fetchByIds("order_items", "order_id", orderIds);
+      const itemIds = (items as any[]).map((row) => row.id);
+      const [addons, correctionsForOrders] = await Promise.all([
+        fetchByIds("order_item_addons", "order_item_id", itemIds),
+        fetchByIds("order_correction_events", "order_id", orderIds),
+      ]);
+      const attendance = [...new Map([...attendanceOccurred, ...attendanceRecorded].map((row: any) => [row.id, row])).values()];
+      const corrections = [...new Map([...correctionsByDate, ...correctionsForOrders].map((row: any) => [row.id, row])).values()];
+      return reply(200, { month, timezone: "America/Lima", sheets: {
+        paid_orders: orders, order_items: items, order_item_addons: addons, corrections,
+        attendance, account_and_location_history: history, open_orders: openOrders,
+        kitchen, kitchen_events: kitchenEvents, salon, salon_links: salonLinks,
+        printing_runs: printRuns, printing_jobs: printJobs,
+      }});
+    } catch (error) {
+      return reply(400, { error: error instanceof Error ? error.message : "data_month_export_read_failed" });
+    }
+  }
+  if (action === "purge_data_month") {
+    if (!/^[0-9a-f-]{36}$/i.test(restaurantId)) return reply(400, { error: "invalid_restaurant_id" });
+    const month = String(body.month ?? "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return reply(400, { error: "invalid_month" });
+    const monthStart = `${month}-01`;
+    const { data, error } = await db.rpc("setter_purge_data_month", { p_restaurant_id: restaurantId, p_month_start: monthStart });
+    if (error) return reply(400, { error: `data_month_delete_failed: ${error.message}` });
+    return reply(200, { success: true, result: data });
+  }
   if (action === "printing_devices") {
     if (!/^[0-9a-f-]{36}$/i.test(restaurantId)) return reply(400, { error: "invalid_restaurant_id" });
     const { data: rows, error: devicesError } = await db.from("printing_devices")

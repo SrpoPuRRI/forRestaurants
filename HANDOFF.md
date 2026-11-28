@@ -35,13 +35,13 @@ El POS autenticado muestra el nombre y logo del restaurante como marca principal
 
 ## Objetivos de arquitectura pendientes
 
-1. **Terminar el flujo de impresión** — foco de trabajo actual. BPrint aporta el agente y la impresión de prueba; completar la app web según `specs/Impresión/spec_001.md`.
+1. **Eventos y reintentos de impresión** — foco de trabajo actual. El módulo está pseudo completo; revisar el catálogo de eventos propuesto y diseñar cómo reintentar una tarea `failed` sin repetir las tareas exitosas. Consultar `specs/Impresión/spec_001.md`.
 2. **Terminar la arquitectura de SUNAT** — conexión fiscal del administrador y ciclo de emisión/aceptación/rechazo asociado a los movimientos; debe seguir separado del módulo de impresión.
 3. **Terminar la arquitectura de pagos automáticos** — definir proveedores, configuración, confirmación y registro conciliable de pagos antes de habilitar cobros automáticos.
 4. **Terminar la arquitectura de CRM** — definir datos, permisos y flujos necesarios para que deje de ser solo un prototipo visual.
 5. **Investigar la arquitectura de Delivery** — determinar las necesidades del restaurante, roles, estados y coordinación con pedidos, Cocina y Salón antes de implementarlo.
 
-El objetivo activo es cerrar primero el flujo de impresión. Los otros cuatro quedan en cola de diseño y no deben mezclarse en esta etapa.
+El objetivo activo es decidir el catálogo de eventos y el modelo de reintentos de impresión. SUNAT, pagos automáticos, CRM y Delivery quedan en cola y no deben mezclarse en esta etapa.
 
 ## Estado de producción más reciente
 
@@ -110,7 +110,7 @@ El propietario añadió manualmente una columna `accounts.passwords` en Supabase
 
 El catálogo multi-restaurante tiene productos estándar, categorías, etiquetas, variantes, agregados y disponibilidad por sede. `is_active` significa disponible para vender; lo inactivo sigue visible en la búsqueda, pero no se añade al pedido y la app presenta un diálogo propio. Desactivar no equivale a eliminar. No hay inventario por cantidad.
 
-El catálogo de administración solo crea productos estándar. Ingreso/Egreso se gestionan como productos especiales protegidos, descritos abajo. La necesidad **Sistemas de Impresión** muestra Puntos, Flujos y Formatos. El frontend local contiene CRUD de configuración y `printTicket(event)` crea trabajos cuando hay rutas configuradas. BPrint ya implementa el agente WPF multiimpresora y la impresión de prueba está lista según el usuario; la arquitectura BPrint queda cerrada. La parte web pendiente está listada en `specs/Impresión/spec_001.md`. No hay integración SUNAT/PSE implementada.
+El catálogo de administración solo crea productos estándar. Ingreso/Egreso se gestionan como productos especiales protegidos, descritos abajo. La necesidad **Sistemas de Impresión** muestra Puntos, Flujos y Formatos. El frontend local contiene CRUD de configuración y `printTicket(event)` crea trabajos cuando hay rutas configuradas. BPrint ya implementa el agente WPF multiimpresora y la impresión de prueba está lista según el usuario; la arquitectura BPrint queda cerrada. El flujo web de impresión se considera pseudo completo. El reporte final debe llegar solo a la cuenta motor, pero el RPC local todavía entrega runs completados a todas las sesiones del restaurante; ese filtro está pendiente. No hay interfaz para reintentar una tarea de impresión fallida; el catálogo actual de eventos queda como propuesta inicial para la siguiente etapa. No hay integración SUNAT/PSE implementada.
 
 ## Flujo de pedidos, pagos y productos especiales
 
@@ -224,3 +224,7 @@ The WPF agent and print-test flow are implemented. The user confirmed `202611240
 Setter now has an **Impresoras** tab on each restaurant. It loads a point-in-time list through the platform-operator-protected `setter-admin` Edge Function; there is no continuous polling. The status uses the POS thresholds (7 seconds with any `taken` job, otherwise 15 seconds). Inactive devices can be removed only after a final atomic recheck through `setter_delete_inactive_printing_device`; active devices remain and Setter refreshes their displayed state. The migration `202611260002_setter_printing_device_management.sql` and a later migration to grant activity-read permissions must be applied; `setter-admin` must be deployed with its device-listing actions. Removal preserves print points and run history and fails any still-pending print tasks as `printing_device_removed`.
 
 When an inactive device is removed from Setter, POS now keeps the old UUID on its `printing_points` row so it can display **Deprecated**. The deletion migration pauses any active flow whose live route uses that point. POS shows **Necesita actualizarse**, blocks reactivation, and lets an admin replace the device on the existing point; routes and templates stay attached. The migration `202611270003_deprecated_printing_points_and_flow_repair.sql` drops the point-to-device FK, replaces the Setter delete RPC to retain the point UUID, and adds the two authenticated repair/activation RPCs. POS queries devices separately and joins them by UUID because PostgREST can no longer infer that relationship.
+
+### Setter: Datos mensuales
+
+El detalle de restaurante en Setter tiene las pestañas Cuentas, Sedes, Necesidades, Datos e Impresoras. La sección Datos implementada localmente enumera meses con actividad (hora de Lima), permite descargar un XLSX y purgar meses anteriores; el mes actual está bloqueado también en la base. `specs/Setter/data-console.md` describe el esquema, contenido y límites. La migración `202611280001_setter_monthly_data_console.sql` crea eventos históricos de cuentas/sedes y RPCs protegidas; la Edge Function `setter-admin` contiene las acciones `data_months`, `data_month` y `purge_data_month`. Aplicar la migración y desplegar la Edge Function antes de publicar Setter actualizado. No existe actualmente tabla de apertura/cierre de caja, así que esa categoría no aparece en exportación. La purga conserva cuentas/sedes actuales, pedidos abiertos y tareas de impresión activas; borra movimientos e historial cerrado del mes, y es irreversible.
