@@ -35,7 +35,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     ? `<span class="payment-color-dot" style="--payment-dot:${safeHex(color, "#888888")}" aria-label="Color configurado"></span>`
     : '<span class="payment-color-none" aria-label="Sin color"></span>';
   function renderPaymentCards() {
-    const cards = methods.map((method) => {
+    const cards = methods.filter((method) => !method.bank || paymentName(method.key).trim()).map((method) => {
       const title = method.bank ? (paymentName(method.key).trim() ? `Cuenta bancaria: ${paymentName(method.key).trim()}` : "Cuenta bancaria") : method.label;
       return `<button type="button" class="payment-method-card ${paymentEnabled(method.key) ? "is-enabled" : ""}" data-edit-payment="${method.key}" aria-label="Configurar ${esc(title)}"><span class="payment-method-title">${esc(title)}</span><span class="payment-method-bottom">${paymentColorMarkup(paymentColor(method.key))}<span class="payment-method-switch ${paymentEnabled(method.key) ? "is-on" : ""}" aria-hidden="true"><i></i></span></span></button>`;
     });

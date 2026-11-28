@@ -8,7 +8,7 @@ import {
 } from "./supabase-config.js";
 import createOrderFlow from "./order-flow.js?v=20261128-payment-bank-labels-v1";
 import createStatistics from "./statistics.js?v=20261128-payment-bank-labels-v1";
-import createRestaurantSettings from "./restaurant-settings.js?v=20261128-payment-method-cards-v1";
+import createRestaurantSettings from "./restaurant-settings.js?v=20261128-payment-method-cards-v2";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
