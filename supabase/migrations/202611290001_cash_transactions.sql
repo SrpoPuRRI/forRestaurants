@@ -1,7 +1,7 @@
 -- Independent Caja transaction ledger. Paid orders remain the sales record;
 -- this table stores the money movements derived from each paid order's lines.
 
-create table public.cash_transactions (
+create table if not exists public.cash_transactions (
   id uuid primary key default gen_random_uuid(),
   restaurant_id uuid not null references public.restaurants(id) on delete cascade,
   location_id uuid not null,
@@ -33,13 +33,30 @@ create table public.cash_transactions (
   constraint cash_transactions_operator_not_blank check (btrim(operator_name_snapshot) <> '')
 );
 
-create index cash_transactions_restaurant_time_idx
+-- A prior failed deployment may have created the table before recording the
+-- migration. Remove the optional actor FK from that partial schema as well.
+do $$
+declare v_constraint record;
+begin
+  for v_constraint in
+    select c.conname
+    from pg_constraint c
+    where c.conrelid = 'public.cash_transactions'::regclass
+      and c.contype = 'f'
+      and pg_get_constraintdef(c.oid) ilike 'FOREIGN KEY (created_by, restaurant_id)%'
+  loop
+    execute format('alter table public.cash_transactions drop constraint %I', v_constraint.conname);
+  end loop;
+end;
+$$;
+
+create index if not exists cash_transactions_restaurant_time_idx
   on public.cash_transactions(restaurant_id, occurred_at desc, id desc);
-create index cash_transactions_location_time_idx
+create index if not exists cash_transactions_location_time_idx
   on public.cash_transactions(location_id, occurred_at desc, id desc);
-create index cash_transactions_order_idx
+create index if not exists cash_transactions_order_idx
   on public.cash_transactions(paid_order_id) where paid_order_id is not null;
-create unique index cash_transactions_provider_reference_idx
+create unique index if not exists cash_transactions_provider_reference_idx
   on public.cash_transactions(restaurant_id, provider_key, provider_transaction_id)
   where provider_key is not null and provider_transaction_id is not null;
 
