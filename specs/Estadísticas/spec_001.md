@@ -88,9 +88,11 @@ La sección Estadísticas está siempre disponible para todos los restaurantes. 
 
 Los reportes leen el timestamp de cada pedido pagado y el método histórico asociado a cada importe. No hace falta duplicar una fecha operativa en cada fila de pedidos pagados: la interfaz agrupa por la fecha de apertura de caja.
 
-Caja tiene un prototipo de interfaz accesible desde el botón circular del encabezado de Flujo de pedidos. En el prototipo comienza cerrada, solicita contraseña para abrir/cerrar y fondo inicial al abrir; muestra hora de apertura y fondo mientras permanece abierta. Su estado es temporal, no se persiste, y todavía no agrega transacciones. La lista de Pedidos pagados continúa siendo la vista estadística, separada de Caja.
+La interfaz de Caja se abre desde un botón circular del encabezado de Flujo de pedidos; en Caja, el mismo control vuelve al flujo. Caja empieza cerrada, solicita contraseña y fondo inicial al abrir, y contraseña al cerrar. En la interfaz abierta se resume quién abrió, el monto inicial y las transacciones por origen. El estado de apertura sigue siendo temporal y no se persiste.
 
-La arquitectura persistente de Caja sigue pendiente: crear el registro específico de transacciones, establecer su relación con pedidos pagados, validar permisos en servidor y decidir el cierre de turnos, arqueo y conservación mensual. La contraseña se valida al abrir y cerrar. Los turnos, cambios automáticos próximos al fin de turno y su regla de cancelación siguen según lo especificado arriba; el prototipo no los ejecuta.
+La migración `202611290001_cash_transactions.sql` crea `cash_transactions`, genera registros a partir de los pagos de cada pedido pagado y recupera los pedidos existentes. La tabla separa cada pago por método y modalidad, conserva el pedido asociado, sede, operador, tipo/dirección e instante; Ingreso y Egreso se registran como entradas/salidas. La función `list_cash_transactions` restringe la lectura al restaurante y sede permitidos. Caja lee hasta 100 registros recientes y ofrece actualización manual. Los pagos registrados al pagar pedidos se muestran aquí; el botón para registrar un pago manual directamente desde Caja sigue deshabilitado.
+
+La migración no persiste apertura/cierre de Caja ni fondo inicial, y no implementa aún el arqueo, cierre de turnos, cierre automático o conservación mensual. La contraseña se valida al abrir/cerrar. Los turnos, cambios automáticos próximos al fin de turno y su regla de cancelación siguen especificados arriba, pero no se ejecutan desde esta interfaz.
 
 Las devoluciones se registran como transacciones aparte y no se confunden con corregir el estado de un pedido pagado. El tipo y concepto de devolución lo determina el procedimiento del restaurante.
 

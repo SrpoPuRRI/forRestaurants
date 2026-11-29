@@ -6,9 +6,9 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261129-catalog-ui-v1";
+import createOrderFlow from "./order-flow.js?v=20261129-cash-nav-v1";
 import createStatistics from "./statistics.js?v=20261129-paid-orders-label-v1";
-import createCashier from "./cashier.js?v=20261129-cash-prototype-v1";
+import createCashier from "./cashier.js?v=20261129-cash-transactions-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261128-payment-method-cards-v2";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
@@ -289,6 +289,7 @@ orderFlow = createOrderFlow({
 });
 const cashier = createCashier({
   state: s,
+  supabase,
   render: () => render(),
   esc,
   money,
@@ -300,11 +301,6 @@ const cashier = createCashier({
       password,
     });
     if (error) throw new Error("La contraseña no es correcta.");
-  },
-  goToOrders: () => {
-    s.page = "orders";
-    render();
-    orderFlow.enter("orders");
   },
 });
 
@@ -774,7 +770,7 @@ function shell() {
     shownLabel +
     '</span></div></div><div class="top-right">' +
     (s.page === "account" ? appearance.buttonMarkup() : "") +
-    (s.page === "orders" ? cashier.headerButton() : "") +
+    (["orders", "cash"].includes(s.page) ? cashier.headerButton() : "") +
     '<button class="btn secondary" id="logout" style="padding:8px 10px;font-size:10px">Salir</button></div></header><div class="content">' +
     page() +
     '</div></main><nav class="mobile-nav ' +
@@ -2359,10 +2355,10 @@ function bind() {
           restaurantSettings.load().then(() => render());
       }),
   );
-  $("#open-cash")?.addEventListener("click", () => {
-    s.page = "cash";
+  $("#cash-nav")?.addEventListener("click", () => {
+    s.page = s.page === "cash" ? "orders" : "cash";
     render();
-    orderFlow.enter("cash");
+    orderFlow.enter(s.page);
   });
   $("#login-form")?.addEventListener("submit", (e) => {
     e.preventDefault();

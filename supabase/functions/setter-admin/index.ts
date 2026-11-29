@@ -95,8 +95,8 @@ Deno.serve(async (req) => {
       return rows;
     };
     try {
-      const [orders, attendanceOccurred, attendanceRecorded, history, correctionsByDate, createdOpenOrders, closedOpenOrders, kitchen, kitchenEvents, salon, salonLinks, printRuns, printJobs] = await Promise.all([
-        monthRows("orders", "paid_at"), monthRows("attendance_records", "occurred_at"), monthRows("attendance_records", "recorded_at"), monthRows("restaurant_data_audit_events", "occurred_at"), monthRows("order_correction_events", "corrected_at"),
+      const [orders, cashTransactions, attendanceOccurred, attendanceRecorded, history, correctionsByDate, createdOpenOrders, closedOpenOrders, kitchen, kitchenEvents, salon, salonLinks, printRuns, printJobs] = await Promise.all([
+        monthRows("orders", "paid_at"), monthRows("cash_transactions", "occurred_at"), monthRows("attendance_records", "occurred_at"), monthRows("attendance_records", "recorded_at"), monthRows("restaurant_data_audit_events", "occurred_at"), monthRows("order_correction_events", "corrected_at"),
         monthRows("open_orders", "created_at"), monthRows("open_orders", "closed_at"), monthRows("kitchen_queue_entries", "queued_at"),
         monthRows("kitchen_queue_events", "happened_at"), monthRows("salon_service_entries", "queued_at"), monthRows("salon_open_order_links", "created_at"),
         monthRows("printing_flow_runs", "created_at"), monthRows("printing_jobs", "created_at"),
@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
       const attendance = [...new Map([...attendanceOccurred, ...attendanceRecorded].map((row: any) => [row.id, row])).values()];
       const corrections = [...new Map([...correctionsByDate, ...correctionsForOrders].map((row: any) => [row.id, row])).values()];
       return reply(200, { month, timezone: "America/Lima", sheets: {
-        paid_orders: orders, order_items: items, order_item_addons: addons, corrections,
+        paid_orders: orders, cash_transactions: cashTransactions, order_items: items, order_item_addons: addons, corrections,
         attendance, account_and_location_history: history, open_orders: openOrders,
         kitchen, kitchen_events: kitchenEvents, salon, salon_links: salonLinks,
         printing_runs: printRuns, printing_jobs: printJobs,
@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
     const month = String(body.month ?? "");
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return reply(400, { error: "invalid_month" });
     const monthStart = `${month}-01`;
-    const { data, error } = await db.rpc("setter_purge_data_month", { p_restaurant_id: restaurantId, p_month_start: monthStart });
+    const { data, error } = await db.rpc("setter_purge_data_month_with_cash_transactions", { p_restaurant_id: restaurantId, p_month_start: monthStart });
     if (error) return reply(400, { error: `data_month_delete_failed: ${error.message}` });
     return reply(200, { success: true, result: data });
   }

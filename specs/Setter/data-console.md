@@ -27,7 +27,7 @@ Los meses y límites de mes se calculan con la zona horaria del negocio, inicial
 
 ## Exportación
 
-La exportación debe ser un `.xlsx` real, no un CSV renombrado. El libro tendrá hojas con nombres y columnas estables, al menos para pedidos, detalle de pedidos, pagos/correcciones, asistencia, cambios de cuentas/sedes y caja cuando exista. Debe incluir identificadores, fechas locales y UTC cuando ayude a auditar, nombres de referencia guardados en los registros, importes y estados. Una hoja de resumen indicará restaurante, mes, zona horaria, fecha de exportación y conteos por tipo.
+La exportación debe ser un `.xlsx` real, no un CSV renombrado. El libro tendrá hojas con nombres y columnas estables, al menos para pedidos, detalle de pedidos, transacciones de Caja, correcciones, asistencia y cambios de cuentas/sedes. Debe incluir identificadores, fechas locales y UTC cuando ayude a auditar, nombres de referencia guardados en los registros, importes y estados. Una hoja de resumen indicará restaurante, mes, zona horaria, fecha de exportación y conteos por tipo.
 
 El formato/versionado del libro se documentará para que exportaciones de meses distintos conserven el mismo esquema. La descarga no debe depender de que existan filas de todas las categorías.
 
@@ -37,11 +37,11 @@ La eliminación será una operación explícita, confirmada, acotada a un restau
 
 Antes de implementar la operación falta fijar una regla de producto: cuentas y sedes son entidades actuales, no simples movimientos. Sus filas contienen `created_at`, pero borrarlas por mes también podría eliminar accesos, relaciones operativas o referencias. La solución segura es registrar eventos históricos de alta y borrarlos por mes, manteniendo las cuentas/sedes actuales. Si se quiere que limpiar el mes elimine también cuentas o sedes creadas entonces, se debe definir explícitamente qué hacer con las entidades activas y sus referencias.
 
-La eliminación debe devolver un resumen de lo eliminado y no dejar pedidos parcialmente borrados. Se deben conservar las relaciones/cascadas correctas para `orders`, `order_items`, `order_item_addons`, `order_correction_events`, `open_orders`, asistencia y colas/eventos operativos.
+La eliminación debe devolver un resumen de lo eliminado y no dejar pedidos parcialmente borrados. Se deben conservar las relaciones/cascadas correctas para `orders`, `cash_transactions`, `order_items`, `order_item_addons`, `order_correction_events`, `open_orders`, asistencia y colas/eventos operativos.
 
 ## Estado observado en el esquema actual
 
-- Los pedidos pagados están en `orders` y `order_items`; complementos y correcciones tienen tablas propias.
+- Los pedidos pagados están en `orders` y `order_items`; `cash_transactions` contiene asignaciones de pago por pedido/método y sus filas se incluyen en la exportación y purga mensual.
 - Los pedidos abiertos están en `open_orders`; también existen registros para colas de cocina, servicio de salón y sus eventos.
 - La asistencia está en `attendance_records`, con `occurred_at` y `recorded_at`.
 - Cuentas y sedes tienen `created_at`, pero no existe un registro de auditoría independiente para su alta/baja/cambios.
@@ -65,6 +65,6 @@ Se implementó localmente la UI, la Edge Function `setter-admin` y la migración
 
 - En el esquema revisado no existe una tabla de turnos de caja; `closed_cashier` es un estado del pedido, no apertura/cierre de caja. Por tanto, no se puede exportar ni purgar historial de sesiones de caja hasta que esa arquitectura exista.
 - Los eventos de cuenta/sede comienzan a registrarse después de aplicar esta migración. No se reconstruye historia antigua que la base no guardó.
-- El XLSX `Black&White Setter Data v1` contiene hojas para pedidos pagados, líneas, agregados, correcciones, asistencia, historial de cuentas/sedes, pedidos abiertos/cerrados, cocina, salón e impresión. Fechas se exportan como valores ISO originales, con zona del libro identificada como `America/Lima`.
+- El XLSX `Black&White Setter Data v1` contiene hojas para pedidos pagados, transacciones de Caja, líneas, agregados, correcciones, asistencia, historial de cuentas/sedes, pedidos abiertos/cerrados, cocina, salón e impresión. Fechas se exportan como valores ISO originales, con zona del libro identificada como `America/Lima`.
 - **No desplegado ni aplicado en producción desde este entorno.** Antes de activar el botón de borrado en producción, respaldar/exportar meses necesarios, aplicar la migración y desplegar la Edge Function `setter-admin` actualizada. La purga es irreversible.
 
