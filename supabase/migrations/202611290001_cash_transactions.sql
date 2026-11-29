@@ -28,8 +28,8 @@ create table public.cash_transactions (
     references public.locations(id, restaurant_id) on delete restrict,
   foreign key (paid_order_id, restaurant_id)
     references public.orders(id, restaurant_id) on delete cascade,
-  foreign key (created_by, restaurant_id)
-    references public.accounts(auth_user_id, restaurant_id) on delete set null (created_by),
+  -- Keep the actor UUID as an audit snapshot; account deactivation/deletion
+  -- must not prevent preserving the transaction and operator name.
   constraint cash_transactions_operator_not_blank check (btrim(operator_name_snapshot) <> '')
 );
 
