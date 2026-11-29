@@ -749,6 +749,7 @@
     border:1px solid var(--line);
     border-radius:9px;
     background:var(--white);
+    color:var(--ink);
     padding:9px 13px;
     font-size:11px
 }
