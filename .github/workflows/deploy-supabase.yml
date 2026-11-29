@@ -23,7 +23,21 @@ jobs:
           SUPABASE_PROJECT_REF: yqrilxnldkzmbhxzagaz
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       - name: Apply database migrations
-        run: supabase db push --yes --linked
+        shell: bash
+        run: |
+          set +e
+          output=$(supabase db push --yes --linked 2>&1)
+          result=$?
+          printf '%s\n' "$output"
+          if [ "$result" -ne 0 ]; then
+            printf '%s\n' "$output" | grep -E '^(ERROR|DETAIL|HINT|LINE [0-9]+:|Failed to|Error:)' | while IFS= read -r line; do
+              safe_line=${line//'%'/'%25'}
+              safe_line=${safe_line//$'\r'/'%0D'}
+              safe_line=${safe_line//$'\n'/'%0A'}
+              echo "::error title=Supabase migration detail::$safe_line"
+            done
+            exit "$result"
+          fi
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       - name: Deploy Edge Functions
