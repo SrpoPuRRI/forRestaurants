@@ -7,7 +7,8 @@ import {
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
 import createOrderFlow from "./order-flow.js?v=20261129-catalog-ui-v1";
-import createStatistics from "./statistics.js?v=20261128-payment-bank-labels-v1";
+import createStatistics from "./statistics.js?v=20261129-paid-orders-label-v1";
+import createCashier from "./cashier.js?v=20261129-cash-prototype-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261128-payment-method-cards-v2";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
@@ -285,6 +286,26 @@ orderFlow = createOrderFlow({
   money,
   esc,
   workspaces,
+});
+const cashier = createCashier({
+  state: s,
+  render: () => render(),
+  esc,
+  money,
+  toast,
+  verifyPassword: async (password) => {
+    if (!supabase || !s.username) throw new Error("No hay una sesión autenticada.");
+    const { error } = await supabase.auth.signInWithPassword({
+      email: authEmailForUsername(s.username),
+      password,
+    });
+    if (error) throw new Error("La contraseña no es correcta.");
+  },
+  goToOrders: () => {
+    s.page = "orders";
+    render();
+    orderFlow.enter("orders");
+  },
 });
 
 //Formateo de las estadísticas
@@ -576,6 +597,7 @@ async function initializeApp() {
       printingRuntime.stop();
       orderFlow.cleanup();
       workspaces.cleanup();
+      cashier.reset();
       s.user = null;
       s.authUserId = null;
       s.locationId = null;
@@ -630,8 +652,8 @@ function canOpenWorkspace(page) {
   }[page];
   if (requiredNeed && !(s.restaurantNeeds || []).includes(requiredNeed))
     return false;
-  return ["orders", "crm", "delivery", "kitchen", "bar", "salon"].includes(page)
-    ? hasWorkspaceAccess(page)
+  return ["orders", "cash", "crm", "delivery", "kitchen", "bar", "salon"].includes(page)
+    ? hasWorkspaceAccess(page === "cash" ? "orders" : page)
     : true;
 }
 
@@ -698,6 +720,7 @@ function title() {
     bar: "Barra",
     salon: "Salón",
     delivery: "Delivery",
+    cash: "Caja",
   }[s.page];
 }
 // Presenta la marca del restaurante después de autenticar la cuenta.
@@ -751,6 +774,7 @@ function shell() {
     shownLabel +
     '</span></div></div><div class="top-right">' +
     (s.page === "account" ? appearance.buttonMarkup() : "") +
+    (s.page === "orders" ? cashier.headerButton() : "") +
     '<button class="btn secondary" id="logout" style="padding:8px 10px;font-size:10px">Salir</button></div></header><div class="content">' +
     page() +
     '</div></main><nav class="mobile-nav ' +
@@ -762,7 +786,9 @@ function shell() {
 }
 // Selecciona y renderiza el contenido de la página activa.
 function page() {
-  return s.page === "orders"
+  return s.page === "cash"
+    ? cashier.render()
+    : s.page === "orders"
     ? orderFlow.renderOrders()
     : s.page === "catalog"
       ? orderFlow.renderCatalog()
@@ -2333,6 +2359,11 @@ function bind() {
           restaurantSettings.load().then(() => render());
       }),
   );
+  $("#open-cash")?.addEventListener("click", () => {
+    s.page = "cash";
+    render();
+    orderFlow.enter("cash");
+  });
   $("#login-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     submitLogin();
@@ -2341,6 +2372,7 @@ function bind() {
     printingRuntime.stop();
     orderFlow.cleanup();
     workspaces.cleanup();
+    cashier.reset();
     if (supabase) await supabase.auth.signOut();
     s.user = null;
     s.authUserId = null;
@@ -2355,6 +2387,10 @@ function bind() {
   });
   if (s.page === "orders" || s.page === "catalog") {
     orderFlow.bind();
+    return;
+  }
+  if (s.page === "cash") {
+    cashier.bind();
     return;
   }
   if (s.page === "stats") {

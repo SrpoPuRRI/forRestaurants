@@ -30,9 +30,9 @@ Flujo de pedidos siempre está disponible. Las necesidades opcionales pueden cam
 
 Esta sección resume el comportamiento observado en el código y las migraciones locales de Kffe’to POS (solo lectura; no se modificó ese proyecto). Es una referencia para decidir el flujo de Black&White, no una aprobación para copiar su esquema de una sola cafetería.
 
-- El catálogo distingue productos normales de los productos especiales `income` (**Ingreso**) y `expense` (**Egreso**). Kffe’to crea un producto de cada tipo y una variante `Monto variable` con precio cero. El importe se introduce al añadir el movimiento; por eso no se trata como inventario ni como un precio fijo de catálogo.
-- En el pedido, los especiales aparecen primero en el menú sin filtros. Al seleccionar uno, se abre un formulario propio. Cada movimiento usa cantidad uno, no admite agregados y requiere un importe manual mayor que cero, con hasta dos decimales. El concepto es opcional y se conserva como snapshot.
-- Ingreso se guarda con importe positivo. Egreso se guarda con importe negativo. Ambos se pueden incluir junto con productos normales o en un pedido compuesto solo por movimientos. Su línea conserva el nombre del producto, variante, concepto, importe firmado y medio de pago.
+- El catálogo distingue productos normales de los productos especiales `income` (**Ingreso**) y `expense` (**Egreso**). Kffe’to crea un producto de cada tipo y una variante `Monto variable` con precio cero. El importe se introduce al añadir la transacción; por eso no se trata como inventario ni como un precio fijo de catálogo.
+- En el pedido, los especiales aparecen primero en el menú sin filtros. Al seleccionar uno, se abre un formulario propio. Cada transacción especial usa cantidad uno, no admite agregados y requiere un importe manual mayor que cero, con hasta dos decimales. El concepto es opcional y se conserva como snapshot.
+- Ingreso se guarda con importe positivo. Egreso se guarda con importe negativo. Ambos se pueden incluir junto con productos normales o en un pedido que solo contenga transacciones de ingreso/egreso. Su línea conserva el nombre del producto, variante, concepto, importe firmado y medio de pago.
 - En el pago, las líneas normales se pueden asignar a un solo medio global o dividir mediante porcentaje entre Yape y efectivo. Cada línea especial se asigna completa a Yape o a efectivo; no se reparte. Una opción de sincronización propaga el medio global a los especiales, y cada especial puede cambiarse individualmente.
 - La base vuelve a calcular precios de productos y agregados desde el catálogo, valida la cantidad, el tipo de producto, el importe manual y el método de pago, y registra cabecera y líneas en una transacción. La suma de asignaciones Yape/efectivo de todas las líneas debe coincidir con la cabecera. Los detalles pagados son inmutables.
 - Egreso tiene además un camino de corrección. Si se inicia en un pedido vacío y se deja el importe en cero/vacío, la interfaz muestra pagos Correctos de hoy y ayer para la sede permitida. Elegir uno no registra un nuevo egreso: la RPC marca Erróneo el pedido original e inserta un evento con autor, snapshot del nombre, motivo y hora. El importe original permanece en el historial y se excluye de métricas limpias. Si se introduce un importe mayor que cero, el formulario vuelve al egreso normal.
@@ -44,7 +44,7 @@ Las decisiones propias de B&W para los productos especiales son:
 
 - Cada restaurante nace con exactamente un producto **Ingreso** y uno **Egreso**, cada uno con su variante de monto variable. Son productos obligatorios: no se crean desde el editor normal del catálogo y no se pueden eliminar. La creación ocurre como parte de la creación del restaurante.
 - Para pagar el pedido, el modal muestra como opciones los métodos habilitados para cobro manual en ese restaurante. **Efectivo siempre está habilitado**; Yape y los demás medios dependen de la configuración. Cada línea especial se asigna completa a un medio.
-- Corregir un pago consiste en marcar el movimiento original como erróneo y conservarlo en el historial; no exige escribir un motivo. El contexto de desempeño o conducta se registra en las notas del empleado.
+- Corregir un pago consiste en marcar el pedido pagado original como erróneo y conservarlo en el historial; no exige escribir un motivo. El contexto de desempeño o conducta se registra en las notas del empleado.
 - Un Egreso no se interpreta automáticamente como una devolución ni activa por sí mismo una corrección. Si un restaurante acuerda representar devoluciones con un producto, ese producto/concepto se registra por separado según su procedimiento interno; su representación concreta en el catálogo queda pendiente de definir.
 
 La interfaz y Estadísticas consultan `public.orders`; el flujo de pago usa `record_paid_order`/`pay_open_order`. `202611120003_paid_orders_and_statistics.sql` implementa pedidos pagados, líneas, agregados, snapshots de pagos, eventos de corrección y RPC de pedidos abiertos. `202611130001_required_special_products_and_payment_rules.sql` agrega Ingreso/Egreso obligatorios, efectivo obligatorio y correcciones sin motivo. El propietario confirmó el 13 de noviembre de 2026 que los últimos cambios están en producción y funcionan; si un cambio posterior depende del estado del esquema, confirma la migración en el historial remoto.
@@ -82,26 +82,36 @@ Las reglas finales están pendientes de definición para estas combinaciones:
 
 Los datos y estados de una cola deben respetar el restaurante, sede, canal y permisos. Desactivar una necesidad oculta su cola y bloquea nuevas transiciones por ese flujo, pero conserva pedidos y registros existentes.
 
-## Registro de movimientos y pagos
+## Registro vigente de pedidos pagados
 
-Cada movimiento conserva un timestamp y el total, además del desglose de pagos. El modelo común permite pagar un movimiento con un método o dividirlo entre varios:
+El registro vigente persiste cada pedido pagado con su timestamp, total y desglose de pagos. El cobro permite asignar al pedido un método o dividir el importe entre varios:
 
-- Hay hasta diez espacios de importe por movimiento, cada uno expresado en soles con céntimos. Los espacios no usados quedan vacíos; no es obligatorio completar los diez.
+- Hay hasta diez espacios de importe por pedido pagado, cada uno expresado en soles con céntimos. Los espacios no usados quedan vacíos; no es obligatorio completar los diez.
 - Un arreglo ordenado junto al desglose identifica el método de pago correspondiente a cada espacio. La posición del elemento del arreglo corresponde a la posición del importe.
-- El arreglo guarda los tipos de método efectivos en el momento del movimiento, obtenidos de la configuración del restaurante. Es una instantánea histórica: cambiar después los métodos disponibles no altera cómo se interpretan movimientos anteriores.
-- El total del movimiento es igual a la suma de los importes usados. Cada importe y el total se representan con precisión de dos decimales, sin cálculos monetarios de punto flotante.
-- Un movimiento puede tener un solo importe ocupado o varios cuando se paga en partes. Los importes vacíos no cuentan para el total.
+- El arreglo guarda los tipos de método efectivos en el momento del pago, obtenidos de la configuración del restaurante. Es una instantánea histórica: cambiar después los métodos disponibles no altera cómo se interpretan pedidos pagados anteriores.
+- El total del pedido pagado es igual a la suma de los importes usados. Cada importe y el total se representan con precisión de dos decimales, sin cálculos monetarios de punto flotante.
+- Un pedido pagado puede tener un solo importe ocupado o varios cuando se paga en partes. Los importes vacíos no cuentan para el total.
 
 Configuración ofrece Efectivo (obligatorio), Yape, Plin y hasta dos cuentas bancarias opcionales (`bank_account_1`, `bank_account_2`). No existen métodos independientes de transferencia bancaria ni tarjeta. Una transferencia recibida se registra manualmente seleccionando la cuenta bancaria correspondiente. El editor reserva un modo automático para cada banco, pero está deshabilitado hasta implementar Culqi; cuando exista, exigirá un dispositivo compatible configurado para liquidar en esa cuenta y una integración que confirme el cobro. Yape y Plin empiezan desactivados; su modalidad automática también sigue pendiente de integración.
 
 La capacidad de persistencia admite hasta diez espacios de importe. El método y modalidad de cada método usado se guardan como instantánea histórica, y la migración valida en el servidor que las asignaciones sumen el total. La interfaz actual permite el pago global con cualquiera de los medios manuales activos o la división porcentual entre Yape y efectivo para productos normales. Faltan Culqi, pago dividido genérico entre cuentas/métodos y pagos parciales/reintentos del mismo método.
 
+## Caja y transacciones: dirección acordada
+
+- **Transacción** es el nombre explícito de cada evento/pago que entra o sale de Caja. No se usará «movimiento» como nombre alternativo para ese registro.
+- Caja será el espacio de trabajo para consultar transacciones recibidas automáticamente de un proveedor y para capturar pagos manuales. El registro manual desde Caja aún no está habilitado.
+- Al registrar el pago de un pedido, las transacciones manuales seleccionadas se podrán anexar al pedido. Las transacciones automáticas ya recibidas también podrán asociarse. El proceso de pago usará los datos de las transacciones asociadas para construir el registro coherente de **Pedido pagado**.
+- **Pedido pagado** es el registro del pedido para Estadísticas, historial, detalle de productos y análisis de ventas. **Transacción** es el registro de la operación de pago; puede relacionarse con un pedido, pero ambos conceptos no son intercambiables.
+- La estructura actual persiste el pedido pagado con sus importes y métodos en `orders`/tablas relacionadas. Aún no existe la arquitectura de una tabla de transacciones independiente; no se debe presentar el modelo actual como si ya la tuviera.
+- El prototipo visual de Caja empieza cerrada; solicita contraseña al abrir/cerrar y fondo inicial al abrir, muestra la hora de apertura y el fondo mientras está abierta. La vista prototipo no persiste el estado ni registra transacciones y no implementa todavía turnos, arqueo ni cierre automático.
+- El acceso a Caja se ubica en un botón circular del encabezado de Flujo de pedidos. El botón se denomina `circularOnHeader` según el vocabulario interno de interfaz.
+
 ## Ajustes de permisos desde Configuración
 
 - Los controles llamados antes importe mínimo/máximo pertenecen a Estadísticas: activan la vista del pedido de cliente Correcto de menor/mayor importe del periodo y los permisos para verlo. No definen topes de compra ni valores que bloqueen un pago.
-- El administrador puede habilitar correcciones de pagos para sí mismo y, de forma independiente, para empleados. Si se habilitan para empleados, selecciona explícitamente los roles autorizados. Las devoluciones registradas como movimientos se representan por separado, mediante el producto/concepto que acuerde cada restaurante.
+- El administrador puede habilitar correcciones de pagos para sí mismo y, de forma independiente, para empleados. Si se habilitan para empleados, selecciona explícitamente los roles autorizados. Las devoluciones registradas se representan como transacciones separadas, mediante el producto/concepto que acuerde cada restaurante.
 - Los permisos deben validarse en el servidor; ocultar o mostrar botones según el rol no es suficiente.
 
 ## Pendientes
 
-Definir el ciclo completo de borradores, estados de cocina/salón/delivery, anulaciones y comportamiento cuando falte conexión; también falta decidir pagos parciales/reintentos. Las correcciones no piden motivo. Si un restaurante registra una devolución como movimiento, usa un producto/concepto separado según su procedimiento. La migración actual registra pagos cerrados e ingresos/egresos, pero no implementa el ciclo de Caja ni todos los estados operativos.
+Definir el ciclo completo de borradores, estados de cocina/salón/delivery, anulaciones y comportamiento cuando falte conexión; también falta decidir pagos parciales/reintentos. Las correcciones no piden motivo. Si un restaurante registra una devolución, usa una transacción con producto/concepto separado según su procedimiento. La persistencia actual registra pedidos pagados con sus pagos e ingresos/egresos, pero no implementa la tabla independiente de transacciones ni el ciclo de Caja.

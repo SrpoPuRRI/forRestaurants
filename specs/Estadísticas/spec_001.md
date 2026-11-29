@@ -15,13 +15,13 @@ Estadísticas siempre está disponible. Qué datos aparecen y qué filtros o com
 
 La vista principal sigue las cuatro métricas de Kffe’to:
 
-1. **Saldo neto:** suma de los movimientos pagados correctos del periodo.
-2. **Pedidos pagados:** cantidad de movimientos correctos.
+1. **Saldo neto:** suma de los pedidos pagados correctos del periodo.
+2. **Pedidos pagados:** cantidad de pedidos correctos.
 3. **Promedio por pedido:** saldo neto dividido entre pedidos pagados correctos.
-4. **Desglose por método de pago:** total agrupado según los métodos guardados en cada movimiento.
+4. **Desglose por método de pago:** total agrupado según los métodos guardados en cada pedido pagado.
 5. **Pedido de menor importe y pedido de mayor importe:** se calculan sobre pedidos de clientes Correctos que tengan al menos una línea de producto, dentro del día o periodo seleccionado. Ingreso/Egreso independientes y pedidos Erróneos quedan fuera. Si no hay pedidos de clientes, el valor se muestra como «—».
 
-En B&W el desglose usa los métodos de pago habilitados para cobro manual y la instantánea histórica de importes/métodos de cada movimiento; un cambio posterior no reclasifica ventas pasadas. Solo se muestra la métrica de desglose cuando hay más de un método habilitado para cobro manual. Si solo está habilitado efectivo, la tarjeta no se renderiza ni aparecen métodos desactivados en ella.
+En B&W el desglose usa los métodos de pago habilitados para cobro manual y la instantánea histórica de importes/métodos de cada pedido pagado; un cambio posterior no reclasifica ventas pasadas. Solo se muestra la métrica de desglose cuando hay más de un método habilitado para cobro manual. Si solo está habilitado efectivo, la tarjeta no se renderiza ni aparecen métodos desactivados en ella.
 
 Los indicadores de menor y mayor importe no son topes de cobro: no modifican ni rechazan un pedido. Configuración permite activar cada indicador y decidir si lo ve el administrador y/o los empleados; para empleados se pueden autorizar roles concretos. Cuando están activos, los valores son el menor y mayor total de un pedido de cliente en el periodo seleccionado (si se consulta un solo día, corresponden a ese día). Solo se consideran pedidos Correctos con productos.
 
@@ -30,8 +30,8 @@ Los indicadores de menor y mayor importe no son topes de cobro: no modifican ni 
 - En una fecha, mostrar la cantidad de pedidos pagados por hora.
 - En un periodo, mostrar la cantidad por día.
 - Administrador puede elegir una fecha o un rango, usar accesos rápidos de hoy, ayer, últimos 7 días y últimos 30 días, y filtrar por sede.
-- Empleado ve el resumen y los movimientos de su sede para el día operativo de la caja.
-- La agrupación de la interfaz sigue la fecha en que se abrió la caja. Si la caja sigue abierta después de medianoche, las operaciones posteriores continúan dentro de ese día operativo. Cada movimiento conserva su hora real; no se reemplaza por la fecha de apertura.
+- Empleado ve el resumen y los pedidos pagados de su sede para el día operativo de la caja.
+- La agrupación de la interfaz sigue la fecha en que se abrió la caja. Si la caja sigue abierta después de medianoche, las operaciones posteriores continúan dentro de ese día operativo. Cada pedido pagado conserva su hora real; no se reemplaza por la fecha de apertura.
 - La zona horaria de presentación es **America/Lima**.
 
 ## Caja y agrupación por turnos
@@ -42,11 +42,11 @@ Cada apertura y cierre guarda su timestamp en un registro de aperturas de Caja. 
 
 El fin de un turno, por sí solo, no cierra Caja. Cuando el horario del turno termina, se muestra un aviso, pero se permite seguir registrando pagos si Caja continúa abierta: los restaurantes pueden operar fuera de horario o extender un turno.
 
-Un proceso automático, que funciona aunque no haya ninguna cuenta iniciada, revisa los horarios de turnos. Si detecta que el cambio a otro turno está a menos de cinco minutos y hay un periodo de Caja abierto, cierra ese periodo automáticamente y cancela la operación en curso. Así cada periodo de Caja abierta pertenece a un único turno. Los pagos se organizan en cajas temporales; cada turno consulta sus periodos de Caja para representar cuánto se registró en ese turno. Cada movimiento conserva su propio timestamp real.
+Un proceso automático, que funciona aunque no haya ninguna cuenta iniciada, revisa los horarios de turnos. Si detecta que el cambio a otro turno está a menos de cinco minutos y hay un periodo de Caja abierto, cierra ese periodo automáticamente y cancela la operación en curso. Así cada periodo de Caja abierta pertenece a un único turno. Los pagos se organizan en cajas temporales; cada turno consulta sus periodos de Caja para representar cuánto se registró en ese turno. Cada transacción conserva su propio timestamp real.
 
 La cancelación es una regla preventiva para operaciones pendientes que pudieran existir en otros flujos; no presupone que hoy haya una operación así. Si en el futuro un flujo depende de una operación pendiente al cerrarse Caja, esta se cancela y cualquier resultado que normalmente habría sido éxito/fecha devuelve `closedCashier`. Se considera un resultado erróneo, se conserva para el manejo del flujo pero no cuenta en ninguna métrica. Si una cola u otro flujo estaba esperando ese resultado, trata `closedCashier` como error y cierra esa espera. El camino normal no debería producir este estado. El administrador recibe un aviso sobre la importancia de respetar los horarios del restaurante.
 
-En Configuración de Estadísticas habrá una opción para mostrar separadores por turno. Es una vista: no cambia los importes, movimientos, pagos ni cálculos. El usuario puede reconocer visualmente qué ganancias corresponden a cada turno dentro del día de apertura de Caja.
+En Configuración de Estadísticas habrá una opción para mostrar separadores por turno. Es una vista: no cambia los importes, transacciones, pedidos pagados ni cálculos. El usuario puede reconocer visualmente qué ganancias corresponden a cada turno dentro del día de apertura de Caja.
 
 ## Rankings
 
@@ -57,15 +57,15 @@ Inspirados en Kffe’to, los rankings cuentan **unidades**, no importe de venta,
 - Agregados más vendidos.
 - Una clasificación elegida por configuración: categorías, grupos de categorías o etiquetas. Los grupos de categorías siguen la detección de Kffe’to a partir de las relaciones entre categorías y productos.
 
-Los rankings se calculan únicamente con movimientos correctos. Se mantienen las reglas de Configuración sobre qué rankings se muestran al administrador y cuáles puede ver cada rol. Cuando ningún ranking está habilitado o visible para el rol, no se renderiza sección ni mensaje vacío.
+Los rankings se calculan únicamente con pedidos pagados correctos. Se mantienen las reglas de Configuración sobre qué rankings se muestran al administrador y cuáles puede ver cada rol. Cuando ningún ranking está habilitado o visible para el rol, no se renderiza sección ni mensaje vacío.
 
 No se incluirán métricas de costos, márgenes, inventario ni mermas en este módulo: B&W no lleva inventario y esas métricas no forman parte del modelo actual de Kffe’to.
 
-## Historial de movimientos
+## Pedidos pagados
 
-El historial muestra los movimientos del periodo, incluidos los que fueron corregidos, devueltos o cerrados con error por Caja (`closedCashier`), con su timestamp real. Esos movimientos quedan claramente marcados y **no participan** en saldo neto, cantidad de pedidos, promedio, gráfica ni rankings. Al abrir su detalle se muestra el aviso correspondiente y el actor/timestamp; la corrección de pagos no lleva motivo.
+La sección visible se llama **Pedidos pagados** y muestra los pedidos del periodo, incluidos los que fueron corregidos o marcados erróneos. Conservan su timestamp real, quedan claramente marcados y los erróneos **no participan** en saldo neto, cantidad de pedidos, promedio, gráfica ni rankings. Al abrir el detalle se muestra el estado, el actor y el timestamp; la corrección de pagos no lleva motivo.
 
-Los pedidos erróneos se conservan en historial en vez de eliminarse. B&W muestra el estado erróneo, quién confirmó y cuándo; corregir un pago no exige motivo. El contexto del empleado va en sus notas.
+Los pedidos marcados erróneos se conservan en Pedidos pagados en vez de eliminarse. B&W muestra quién confirmó el cambio y cuándo; corregir un pago no exige motivo. El contexto del empleado va en sus notas.
 
 ## Rankings y acceso por rol
 
@@ -86,8 +86,12 @@ La visibilidad de rankings no amplía el acceso de los empleados a los datos dia
 
 La sección Estadísticas está siempre disponible para todos los restaurantes. Sus indicadores y filtros pueden configurarse; las necesidades opcionales solo pueden cambiar su comportamiento, no desactivarla.
 
-Los reportes leen los timestamps propios de cada movimiento y el método histórico asociado a cada importe. No hace falta duplicar una fecha operativa en cada fila de movimientos: la interfaz agrupa por la fecha de apertura de caja.
+Los reportes leen el timestamp de cada pedido pagado y el método histórico asociado a cada importe. No hace falta duplicar una fecha operativa en cada fila de pedidos pagados: la interfaz agrupa por la fecha de apertura de caja.
 
-Caja todavía no está implementada: falta definir cómo se valida la contraseña al cierre manual y si el reinicio mensual del JSON conserva el historial anterior en otra fila/archivo. Las devoluciones como movimiento se registran separadas de la corrección de un pago, según el producto/concepto que acuerde cada restaurante.
+Caja tiene un prototipo de interfaz accesible desde el botón circular del encabezado de Flujo de pedidos. En el prototipo comienza cerrada, solicita contraseña para abrir/cerrar y fondo inicial al abrir; muestra hora de apertura y fondo mientras permanece abierta. Su estado es temporal, no se persiste, y todavía no agrega transacciones. La lista de Pedidos pagados continúa siendo la vista estadística, separada de Caja.
+
+La arquitectura persistente de Caja sigue pendiente: crear el registro específico de transacciones, establecer su relación con pedidos pagados, validar permisos en servidor y decidir el cierre de turnos, arqueo y conservación mensual. La contraseña se valida al abrir y cerrar. Los turnos, cambios automáticos próximos al fin de turno y su regla de cancelación siguen según lo especificado arriba; el prototipo no los ejecuta.
+
+Las devoluciones se registran como transacciones aparte y no se confunden con corregir el estado de un pedido pagado. El tipo y concepto de devolución lo determina el procedimiento del restaurante.
 
 La configuración actual de base de datos solo guarda `rankings_categories`; falta migrar los ajustes para guardar qué tipo de clasificación se eligió (categorías, grupos o etiquetas) y los permisos por rol correspondientes.

@@ -15,6 +15,7 @@ Este directorio contiene las especificaciones del producto y decisiones que guí
 - [Estadísticas](Estad%C3%ADsticas/spec_001.md)
 - [Catálogo](Cat%C3%A1logo/spec_001.md)
 - [Configuración](Configuraci%C3%B3n/spec_001.md)
+- [Datáfonos y terminales de cobro](Datafonos.md): categorías de dispositivos y los cuatro modelos AllInOne objetivo de compatibilidad para Black&White.
 - [Decisiones pendientes por flujo](Pendientes%20por%20definir/spec_001.md): preguntas abiertas que debemos resolver antes de implementar cada módulo.
 - [Portafolio web](Portafolio/spec_001.md): alcance y publicación del sitio comercial de Black&White POS en GitHub Pages y su subdominio.
 
@@ -26,6 +27,6 @@ Las únicas necesidades opcionales son **CRM, Cocina, Salón, Delivery y Sistema
 
 La dirección de roles acordada e implementada por `202611120001_accounts_roles_attendance.sql` es un catálogo global de roles, un array de IDs habilitados en cada restaurante y un array de IDs asignados por cuenta. No hay roles mixtos predefinidos: la cuenta acumula permisos al tener varios roles. La app calcula los permisos con los roles, necesidades y configuración persistida; `Empleado` es un rol especial exclusivo que reúne los permisos disponibles en su restaurante. El mapeo de necesidades y configuraciones a roles/espacios de trabajo está en Cuentas y Configuración.
 
-Los movimientos del restaurante admiten hasta diez espacios de asignación de pago, no diez métodos distintos. El catálogo actual es Efectivo obligatorio, Yape, Plin y hasta dos cuentas bancarias opcionales. Cada movimiento guarda importes por espacio, un arreglo alineado con la clave del método, el total y la hora. El detalle de Configuración y Flujo de pedidos fija las reglas y la preservación histórica.
+El registro actual de pedidos pagados admite hasta diez espacios de asignación de pago, no diez métodos distintos. El catálogo actual es Efectivo obligatorio, Yape, Plin y hasta dos cuentas bancarias opcionales. Cada pedido pagado conserva importes por espacio, un arreglo alineado con la clave del método, el total y la hora. Caja tendrá registros de **transacciones** separados y asociados a pedidos pagados; esa tabla todavía no existe. El detalle de Configuración y Flujo de pedidos fija las reglas y la preservación histórica.
 
 Las especificaciones funcionales registran decisiones y pendientes; la existencia de una especificación no significa que el módulo esté implementado. El avance local de los espacios opcionales y las dependencias para probarlos se registra en `HANDOFF.md`.
