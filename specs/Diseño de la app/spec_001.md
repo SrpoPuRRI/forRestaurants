@@ -50,6 +50,7 @@ Las únicas necesidades opcionales son CRM, Cocina, Salón, Delivery y Sistemas 
 - El usuario inicia sesión en Black&White POS; no selecciona un restaurante en cada acceso. La pertenencia de su cuenta resuelve el restaurante y la sede correspondiente.
 - Salón y Cocina son módulos independientes; una cocina puede atender pedidos sin mesas.
 - La configuración de tickets e impresoras pertenece a **Configuración**, dentro de dispositivos e impresión; no pertenece a Catálogo.
+- En el vocabulario interno de diseño y documentación, los botones circulares colocados en el encabezado se llaman **`circularesOnHeader`**. El primer uso documentado es el botón personal para cambiar entre tema claro y oscuro en la pestaña Cuenta.
 - El flujo de impresión existente en Kffe’to POS es una referencia, no el flujo que B&W implementará por defecto.
 - La imagen de Kffe’to POS sirve como referencia de jerarquía y controles de navegación, no como identidad visual final.
 

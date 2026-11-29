@@ -116,11 +116,28 @@ export default function createOrderFlow({
   // Obtiene todas las variantes de un producto para editarlo.
   const variantsForEditor = (productId) =>
     data.variants.filter((v) => v.product_id === productId);
+  // Lee una función opcional del catálogo desde los ajustes persistidos del restaurante.
+  const catalogFeatureEnabled = (key) =>
+    state.restaurantSettings?.[key] === true;
+  // Aplica los controles del catálogo cada vez que se dibujan sus pantallas.
+  function syncCatalogFeatureState() {
+    if (catalogFeatureEnabled("catalog_category_groups_enabled")) {
+      data.groups = detectCategoryGroups();
+    } else {
+      data.groups = [];
+      data.groupId = "";
+      data.categoryAfterGroupId = "";
+    }
+    if (!catalogFeatureEnabled("catalog_addons_enabled") && data.catalogTab === "addons")
+      data.catalogTab = "products";
+  }
   // Obtiene todos los agregados del producto; fuera de stock siguen visibles.
   const addonsFor = (productId) =>
-    productAddonIds(productId)
+    catalogFeatureEnabled("catalog_addons_enabled")
+      ? productAddonIds(productId)
       .map((id) => byId(data.addons, id))
-      .filter(Boolean);
+      .filter(Boolean)
+      : [];
   // Obtiene la sede seleccionada para el pedido.
   const currentLocationId = () =>
     data.orderLocationId || state.locationId || data.locations[0]?.id || "";
@@ -310,7 +327,13 @@ export default function createOrderFlow({
         : state.locationId ||
           data.locations.find((x) => x.name === state.site)?.id ||
           "";
-    data.groups = detectCategoryGroups();
+    data.groups = catalogFeatureEnabled("catalog_category_groups_enabled")
+      ? detectCategoryGroups()
+      : [];
+    if (!catalogFeatureEnabled("catalog_category_groups_enabled")) {
+      data.groupId = "";
+      data.categoryAfterGroupId = "";
+    }
     data.loaded = true;
     await refreshOpenOrders(false);
     render();
@@ -698,6 +721,7 @@ export default function createOrderFlow({
 
   // Genera la vista completa del flujo de pedidos.
   function renderOrders() {
+    syncCatalogFeatureState();
     if (!data.loaded && data.loading)
       return '<section class="page-head"><div><div class="eyebrow">Punto de venta</div><h1>Flujo de pedidos</h1></div></section><div class="panel"><div class="empty">Cargando menú…</div></div>';
     if (data.error && !data.loaded)
@@ -773,14 +797,19 @@ export default function createOrderFlow({
 
   // Abre el selector de categorías.
   function chooseCategory() {
-    const groupSet = new Set(data.groups);
+    const groupsEnabled = catalogFeatureEnabled(
+      "catalog_category_groups_enabled",
+    );
+    const groupSet = new Set(groupsEnabled ? detectCategoryGroups() : []);
     const entries = data.categories.map((x) => ({
       id: x.id,
       name: x.name,
       group: groupSet.has(x.id),
     }));
     // Until multiple-group selection is clarified, allow at most one inferred group.
-    const allowed = data.groupId ? entries.filter((x) => !x.group) : entries;
+    const allowed = groupsEnabled && data.groupId
+      ? entries.filter((x) => !x.group)
+      : entries;
     pickerDialog("Agregar categoría", allowed, (entry) =>
       setSelection(
         entry.group
@@ -943,13 +972,17 @@ export default function createOrderFlow({
           showOutOfStockNotice("variante", variant.name);
           return;
         }
-        const selectedAddons = [...form.getAll("addon")]
-          .map((id) => byId(addons, id))
-          .filter(Boolean);
+        const selectedAddons = catalogFeatureEnabled("catalog_addons_enabled")
+          ? [...form.getAll("addon")]
+              .map((id) => byId(addons, id))
+              .filter(Boolean)
+          : (existing?.addons || []).map((addon) => ({ ...addon }));
         if (editingIndex == null)
           addConfiguredLine(product, variant, selectedAddons);
         else {
-          const unavailableAddon = selectedAddons.find((x) => !x.is_active);
+          const unavailableAddon = catalogFeatureEnabled("catalog_addons_enabled")
+            ? selectedAddons.find((x) => !x.is_active)
+            : null;
           if (unavailableAddon) {
             showOutOfStockNotice("agregado", unavailableAddon.name);
             return;
@@ -1879,6 +1912,7 @@ export default function createOrderFlow({
 
   // Genera la vista de administración del catálogo.
   function renderCatalog() {
+    syncCatalogFeatureState();
     if (!data.loaded && data.loading)
       return '<section class="page-head"><div><div class="eyebrow">Administración</div><h1>Catálogo</h1></div></section><div class="panel"><div class="empty">Cargando catálogo…</div></div>';
     if (data.error && !data.loaded)
@@ -1887,8 +1921,12 @@ export default function createOrderFlow({
       ["products", "Productos"],
       ["categories", "Categorías"],
       ["tags", "Etiquetas"],
-      ["addons", "Agregados"],
+      ...(catalogFeatureEnabled("catalog_addons_enabled")
+        ? [["addons", "Agregados"]]
+        : []),
     ];
+    if (!tabs.some(([id]) => id === data.catalogTab))
+      data.catalogTab = "products";
     let body = "";
     if (data.catalogTab === "products") {
       const products = ranked(
@@ -2031,6 +2069,7 @@ export default function createOrderFlow({
       modal.addEventListener("close", () => modal.remove());
     };
     const openAddonForm = (addon = null, onSave = null) => {
+      if (!catalogFeatureEnabled("catalog_addons_enabled")) return;
       const modal = document.createElement("dialog");
       modal.className = "password-dialog entity-dialog";
       modal.innerHTML = `<form method="dialog"><div class="panel-title">${addon ? "Editar agregado" : "Crear agregado"}</div><label class="dialog-label">Nombre<input name="name" maxlength="100" required value="${esc(addon?.name || "")}"></label><label class="dialog-label">Precio (S/)<input name="price" type="number" min="0" step="any" required placeholder="0.00" value="${esc(addon?.price ?? "")}"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel>Cancelar</button><button type="submit" class="btn primary">${addon ? "Guardar cambios" : "Crear agregado"}</button></div></form>`;
@@ -2092,6 +2131,7 @@ export default function createOrderFlow({
       modal.addEventListener("close", () => modal.remove());
     };
     const openAddonPicker = () => {
+      if (!catalogFeatureEnabled("catalog_addons_enabled")) return;
       const modal = document.createElement("dialog");
       modal.className = "password-dialog picker-dialog";
       const drawPicker = (query = "") => {
@@ -2172,7 +2212,7 @@ export default function createOrderFlow({
             .join("") ||
           '<div class="empty">Agrega al menos una variante.</div>'
         }</div></div>
-        <div class="editor-section"><div class="editor-heading"><strong>Agregados permitidos</strong><button type="button" class="rowaction" data-new-addon>＋ Agregar agregado</button></div><div class="product-addon-list">${
+        ${catalogFeatureEnabled("catalog_addons_enabled") ? `<div class="editor-section"><div class="editor-heading"><strong>Agregados permitidos</strong><button type="button" class="rowaction" data-new-addon>＋ Agregar agregado</button></div><div class="product-addon-list">${
           editor.addonIds
             .map((id) => byId(data.addons, id))
             .filter(Boolean)
@@ -2182,7 +2222,7 @@ export default function createOrderFlow({
             )
             .join("") ||
           '<div class="empty">Este producto aún no tiene agregados permitidos.</div>'
-        }</div></div>
+        }</div></div>` : ""}
         <p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-editor>Cancelar</button><button type="submit" class="btn primary" ${editor.busy ? "disabled" : ""}>Guardar producto</button></div></form>`;
       d.querySelector("[data-cancel-editor]").onclick = () => d.close();
       d.querySelector("[data-add-variant]").onclick = () => openVariantDialog();
@@ -2234,7 +2274,7 @@ export default function createOrderFlow({
             draw();
           }),
       );
-      d.querySelector("[data-new-addon]").onclick = openAddonPicker;
+      d.querySelector("[data-new-addon]")?.addEventListener("click", openAddonPicker);
       d.querySelectorAll("[data-unassign-addon]").forEach(
         (b) =>
           (b.onclick = () => {
@@ -2302,7 +2342,7 @@ export default function createOrderFlow({
             if (error) throw error;
             savedProduct = created;
           }
-          for (const pendingAddon of editor.newAddons.filter((x) =>
+          for (const pendingAddon of (catalogFeatureEnabled("catalog_addons_enabled") ? editor.newAddons : []).filter((x) =>
             addonIds.includes(x.id),
           )) {
             const { data: createdAddon, error } = await supabase
@@ -2337,14 +2377,16 @@ export default function createOrderFlow({
             "product_id",
           );
           if (tagsSync.error) throw tagsSync.error;
-          const addonsSync = await syncRelation(
-            "product_addons",
-            "addon_id",
-            savedProduct.id,
-            addonIds,
-            "product_id",
-          );
-          if (addonsSync.error) throw addonsSync.error;
+          if (catalogFeatureEnabled("catalog_addons_enabled")) {
+            const addonsSync = await syncRelation(
+              "product_addons",
+              "addon_id",
+              savedProduct.id,
+              addonIds,
+              "product_id",
+            );
+            if (addonsSync.error) throw addonsSync.error;
+          }
           for (const variant of editor.variants) {
             let savedVariant;
             if (variant.id.startsWith("new-")) {
@@ -2623,6 +2665,7 @@ export default function createOrderFlow({
 
   // Abre el administrador de agregados.
   function openAddonManager(addon = null) {
+    if (!catalogFeatureEnabled("catalog_addons_enabled")) return;
     const selected = addon ? productAddonIdsForAddon(addon.id) : [];
     const d = document.createElement("dialog");
     d.className = "password-dialog catalog-editor";
@@ -2720,6 +2763,7 @@ export default function createOrderFlow({
 
   // Elimina un agregado; las referencias históricas futuras quedarán protegidas por claves foráneas.
   async function deleteAddon(addon) {
+    if (!catalogFeatureEnabled("catalog_addons_enabled")) return;
     if (!(await confirmInApp("Eliminar agregado", `¿Eliminar ${addon.name} del catálogo?`, "Eliminar agregado"))) return;
     const { error: unlinkError } = await supabase
       .from("product_addons")

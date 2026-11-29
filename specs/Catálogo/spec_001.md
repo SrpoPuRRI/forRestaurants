@@ -9,7 +9,7 @@ Administrar la oferta que el restaurante vende en sus diferentes sedes y canales
 
 ## Decisión de disponibilidad
 
-Catálogo siempre está disponible. Las necesidades opcionales pueden cambiar disponibilidad, sedes o canales de venta; no convierten Catálogo en una sección opcional. Sus opciones propias se definirán desde Configuración.
+Catálogo siempre está disponible. Las necesidades opcionales pueden cambiar disponibilidad, sedes o canales de venta; no convierten Catálogo en una sección opcional. Sus opciones se administran desde Configuración > Catálogo y el POS debe obedecer los valores guardados en `restaurants`.
 
 ## Alcance por especificar
 
@@ -24,10 +24,10 @@ Catálogo siempre está disponible. Las necesidades opcionales pueden cambiar di
 El administrador puede habilitar o deshabilitar estas capacidades del Catálogo:
 
 - **Agregados:** administrar agregados que se ofrecen junto con productos y que pueden seleccionarse en un pedido.
-- **Grupos de categorías:** organizar categorías en grupos. La estructura y el uso de estos grupos quedan por definir.
-- **Promociones:** administrar promociones en Catálogo. Si esta opción está habilitada, los empleados pueden aplicar una promoción al cobrar un pedido cuando se cumplan sus condiciones; la validación debe hacerse también en el servidor.
+- **Grupos de categorías** (`catalog_category_groups_enabled`): cuando está habilitado, el POS puede inferir y ofrecer grupos en el selector de categorías. Cuando está apagado, el selector muestra categorías normales y no expone filtros ni etiquetas de grupo.
+- **Promociones** (`catalog_promotions_enabled`): opción reservada. La administración y aplicación de promociones todavía no está implementada; activarla no debe mostrar controles ni alterar pedidos o pagos.
 
-Estas opciones no convierten Catálogo en una necesidad opcional. Promociones se habilita desde Configuración y su definición/administración se realiza dentro de Catálogo.
+Estas opciones no convierten Catálogo en una necesidad opcional. Si **Agregados** (`catalog_addons_enabled`) está apagado, el POS oculta su pestaña de administración, impide asignarlos/crearlos desde el editor de productos y no los ofrece al configurar nuevas líneas de pedido. Los datos y relaciones existentes se conservan y los pedidos ya guardados mantienen sus instantáneas históricas de agregados.
 
 ## Límite acordado
 
@@ -43,4 +43,4 @@ El formato de comprobante se guarda por restaurante en `printing_ticket_template
 
 ## Pendientes
 
-Definir esquema de modificadores, combos, precios por canal, impuestos y compatibilidad entre productos y sedes. El catálogo implementado aún requiere aplicar la migración Supabase y conectarse al flujo de pedidos multi-restaurante cuando ese modelo esté disponible.
+Definir esquema de modificadores, combos, precios por canal, impuestos y compatibilidad entre productos y sedes. Las promociones siguen pendientes de implementación y de reglas de validación en servidor; el interruptor por sí solo no las habilita funcionalmente.

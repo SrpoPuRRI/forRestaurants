@@ -6,7 +6,7 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261128-payment-bank-labels-v1";
+import createOrderFlow from "./order-flow.js?v=20261129-catalog-settings-v1";
 import createStatistics from "./statistics.js?v=20261128-payment-bank-labels-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261128-payment-method-cards-v2";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js";

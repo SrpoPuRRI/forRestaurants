@@ -105,10 +105,14 @@ Los controles por rol solo pueden referirse a roles disponibles y habilitados pa
 
 ## Apariencia y tema personal
 
-- La app incluye tema Claro y tema Oscuro predeterminados. Cada usuario cambia entre ellos con el botón circular del encabezado. La preferencia es personal del navegador, se guarda en `localStorage` y se conserva al cambiar de cuenta en ese navegador.
+- La app incluye tema Claro y tema Oscuro predeterminados. Cada usuario cambia entre ellos con el botón circular del encabezado. En el vocabulario interno de diseño y documentación, estos controles se llaman **`circularesOnHeader`**. La preferencia es personal del navegador, se guarda en `localStorage` y se conserva al cambiar de cuenta en ese navegador.
 - El esquema de colores activo es compartido por el restaurante; los usuarios solo eligen cuál de los dos modos usar.
 - Los esquemas opcionales guardan valores separados para Claro y Oscuro: fondo, superficies, textos, bordes, botones, acento, tipografía permitida, tamaño de texto y tamaño de botones. Fuentes permitidas: DM Sans, Manrope, Lato, Nunito Sans, Montserrat y Poppins.
 - Guardar un esquema lo añade al JSON de `restaurants.appearance`; seleccionarlo cambia el borrador de Configuración y Guardar cambios activa el esquema para el restaurante. Sin esquemas, el POS funciona con sus temas integrados.
+
+## Catálogo
+
+Los interruptores de Agregados, Grupos de categorías y Promociones se guardan por restaurante y gobiernan la disponibilidad real de cada función. Si Agregados está apagado, no se pueden administrar, asignar ni seleccionar agregados en nuevos pedidos; las relaciones existentes y el detalle histórico de pedidos se conservan. Si Grupos de categorías está apagado, las categorías se muestran sin grupos ni filtros de grupo. Promociones todavía es una función pendiente: su interruptor no debe exponer una interfaz ni cambiar pedidos hasta que se implemente el flujo completo.
 
 ## Pendientes
 
