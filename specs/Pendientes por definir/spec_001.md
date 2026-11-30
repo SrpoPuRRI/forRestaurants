@@ -43,11 +43,8 @@ Este documento reúne las decisiones funcionales que todavía requieren conversa
 
 ## Salón
 
-- ¿Cómo se abren, transfieren, dividen y cierran las cuentas de mesa?
-- ¿Cómo se evita mostrar al mesero pedidos que todavía no están listos cuando Salón recibe pedidos abiertos?
-- La fusión de mesas es visual: conserva ambos números, agrupa las mesas vecinas y puede deshacerse desde el menú contextual; no crea una mesa física nueva.
-- ¿Cómo se identifican las mesas ocupadas, libres o con pedidos pendientes?
-- ¿Cómo se asignan pedidos y meseros a una mesa?
+- La interfaz y el comportamiento del editor están definidos en [Salón](../Sal%C3%B3n/spec_001.md): editor dedicado, borrador, herramientas laterales, drag inmediato, pisos, puertas, grilla y guardado explícito. Los gestos antiguos de mantener presionado y los botones fijos de añadir piso no aplican.
+- Pendientes de arquitectura operativa: reservas/lista de espera, anfitriones y asignaciones de meseros, transferencias/divisiones de cuentas, permisos por acción y reglas de llegada de pedidos abiertos según Cocina/Salón/Delivery.
 
 ## Combinaciones de Cocina, Salón y Delivery
 
