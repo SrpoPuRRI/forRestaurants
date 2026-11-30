@@ -1,7 +1,7 @@
 # Black&White POS — Salón 001
 
 **Tipo:** Necesidad opcional por restaurante.
-**Estado:** Mapa de mesas y cola operativos. Rediseño del editor implementado en el código local. La migración `202611300001_salon_visual_editor_tools.sql` fue aplicada en Supabase el 30/11/2026; el código web aún debe publicarse.
+**Estado:** Mapa de mesas y cola operativos. La migración `202611300001_salon_visual_editor_tools.sql` está aplicada; `202611300002_salon_inset_cells.sql` añade celdas que ocultan el borde y una RPC para guardar el nuevo perímetro. La segunda migración debe aplicarse antes de publicar esta versión.
 
 ## Propósito
 
@@ -10,7 +10,7 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 ## Diseño de la pantalla
 
 - El encabezado global conserva **Salón** y la fecha, sin el rótulo «Espacio de trabajo», un segundo título ni subtítulo dentro del contenido.
-- El encabezado tiene dos posiciones circulares estables. El primer `circularOnHeader` alterna entre visualizador (ojo) y editor (lápiz). El segundo se reserva para guardar (disquete) y aparece en edición. Al haber cambios sin guardar, Guardar es dorado y habilitado; sin cambios está deshabilitado. El control del visualizador conserva la posición del lápiz.
+- El encabezado tiene dos posiciones circulares estables. Guardar (disquete) va a la izquierda; el control visualizador/editor (ojo/lápiz) va a la derecha y conserva su posición. En edición, Guardar aparece deshabilitado sin cambios y dorado cuando hay cambios pendientes.
 - El visualizador presenta el plano y, al costado, la cola «Listos para entregar».
 - El editor es una vista dedicada al mapa. Oculta la lista de pedidos listos para que el espacio de edición se concentre en el plano. La barra lateral vertical contiene, en este orden, editar mesa, agregar mesa, puerta, cantidad de sillas, filas/columnas y lista de pisos.
 
@@ -23,6 +23,8 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 - La mesa se suelta en una celda libre. El movimiento que cruza otra mesa o sale del mapa se rechaza y conserva la posición anterior. Las mesas ocupadas no se mueven, redimensionan, fusionan ni eliminan.
 - El lápiz es la vía para ver las acciones; no se muestra un menú de contexto al mantener una mesa.
 - Mesas nuevas se colocan al seleccionar una celda vacía, se numeran usando el primer número libre del 1 al 100 y se seleccionan automáticamente.
+- La herramienta «Agregar mesa» permanece activa después de colocar cada mesa. Para volver a seleccionar/editar, se elige otra herramienta o se hace clic en una mesa existente.
+- Al seleccionar una mesa, el lápiz se activa visualmente. Su editor presenta primero el número y después las dimensiones de filas y columnas. Las acciones inferiores van en el orden Cancelar, Eliminar y Guardar. Si hay mesas contiguas libres, muestra un pequeño esquema para escoger la fusión; no presenta un selector de fusión cuando no hay opciones.
 
 ### Pisos
 
@@ -35,11 +37,13 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 - El control de silla abre un modal mínimo cuyo título es **Cantidad de sillas**, seguido de un único campo numérico entero moderno y los botones Cancelar/Guardar. El valor se aplica al piso actual.
 - La cantidad describe la capacidad visual del piso; no se persisten coordenadas de sillas.
 
-### Puertas
+### Puertas y perímetro
 
-- Se pueden colocar puertas en cualquiera de los cuatro bordes del mapa. Activar la herramienta muestra posiciones seleccionables sobre cada segmento; seleccionar una agrega o quita la puerta en el borrador.
-- Una puerta se representa como una interrupción ancha e intuitiva del borde. Las puertas se guardan por piso como una lista de borde (`top`, `bottom`, `left`, `right`) y posición de segmento.
-- Si se elimina una fila o columna que contiene posiciones de puerta, esas puertas se quitan del borrador al mismo tiempo para evitar posiciones fuera del plano.
+- La herramienta de puertas permanece activa después de colocar cada puerta. Los segmentos se ofrecen en todo el perímetro visible, incluidos los lados que aparecen junto a celdas ocultas. Las puertas usan un marcador de borde más visible; al hacer clic en una puerta se abre un menú con Eliminar y las opciones de fusión contiguas que sean posibles.
+- Las puertas se guardan por piso como segmentos `{row,column,side,span}`. El segmento debe coincidir con el perímetro visible. Al cambiar el tamaño de la grilla se eliminan las puertas que quedarían fuera.
+- Las celdas del borde pueden ocultarse con **Tragar borde**. La celda deja de formar parte del área del mapa y sus vecinas expuestas pasan a integrar el perímetro, donde pueden colocarse puertas. Una celda vacía ofrece **Restaurar**.
+- Solo se puede ocultar una celda del perímetro que no contenga una mesa o una puerta. El editor impide dejar toda una fila o columna oculta. Las celdas interiores no se pueden ocultar. Un clic fuera del mapa o Escape cierra el menú contextual.
+- El borde se dibuja por celda usando la geometría real de CSS Grid. Los controles de redimensionamiento siguen las divisiones de filas y columnas calculadas por `MutationObserver` y `ResizeObserver`, de modo que los nodos se recolocan durante el arrastre y al cambiar el tamaño del mapa.
 
 ### Tamaño de grilla
 
@@ -49,18 +53,18 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 
 ## Borrador, cancelar y guardar
 
-- Al entrar al editor se crea una copia local del mapa. Todos los cambios —pisos, mesas, sillas, proporciones de grilla y puertas— se muestran en vivo en esa copia y no se persisten automáticamente.
+- Al entrar al editor se crea una copia local del mapa. Todos los cambios —pisos, mesas, sillas, proporciones de grilla, puertas y celdas ocultas— se muestran en vivo en esa copia y no se persisten automáticamente.
 - El botón dorado de guardar solo se habilita si el borrador difiere del estado inicial. Durante el guardado se deshabilita.
 - Al volver al visualizador con cambios pendientes se ofrecen **Continuar editando** y **Salir sin guardar**. La primera opción conserva el borrador; la segunda lo descarta íntegramente. Cancelar un modal conserva el borrador sin aplicar los cambios internos a ese modal.
-- El guardado llama `salon_save_map_v2` en una sola transacción. La RPC valida actor/permisos, dimensiones, números, cruces, ocupación, actividad vinculada, eliminaciones explícitas y puertas. Un error conserva el borrador para corregir y volver a intentar.
+- El guardado llama `salon_save_map_v3` en una sola transacción. La RPC reutiliza las validaciones de `salon_save_map_v2` y valida además celdas ocultas, filas/columnas completas y puertas que sigan el perímetro real. Un error conserva el borrador para corregir y volver a intentar.
 - Una mesa o piso solo se elimina al guardar. La interfaz no supone que las filas omitidas deban borrarse: los identificadores a eliminar se envían explícitamente. Una mesa con pedido abierto o trabajo pendiente no se puede borrar.
 
 ## Datos
 
-- `salon_floors` guarda nombre, orden, dimensiones de grilla, número de sillas, pesos de filas/columnas y `doors jsonb`.
+- `salon_floors` guarda nombre, orden, dimensiones de grilla, número de sillas, pesos de filas/columnas, `doors jsonb` e `inset_cells jsonb`.
 - `salon_tables` guarda piso, número único por restaurante, posición, tamaño, grupo de fusión y estado de ocupación.
 - `salon_open_order_links` enlaza una cuenta abierta con su mesa; impide asignar otra cuenta abierta a una mesa ocupada y permite recuperar el vínculo. Al pagar o cancelar se elimina el vínculo. La mesa sigue ocupada mientras haya trabajo activo de Cocina o Salón.
-- La RPC `salon_save_map(jsonb,jsonb)` conserva la escritura base de pisos y mesas. La RPC pública del editor `salon_save_map_v2(jsonb,jsonb,uuid[],uuid[])` añade puertas y listas explícitas de eliminaciones, con validación/guardado atómico.
+- La RPC `salon_save_map(jsonb,jsonb)` conserva la escritura base de pisos y mesas. `salon_save_map_v2(jsonb,jsonb,uuid[],uuid[])` añade puertas y listas explícitas de eliminaciones. `salon_save_map_v3(jsonb,jsonb,uuid[],uuid[])` añade las celdas ocultas y permite puertas en el perímetro que estas generan, manteniendo el guardado atómico.
 
 ## Cola de servicio
 
