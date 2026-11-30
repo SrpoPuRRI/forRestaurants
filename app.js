@@ -6,9 +6,9 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261129-cash-close-cancel-v2";
+import createOrderFlow from "./order-flow.js?v=20261129-location-cash-hours-v3";
 import createStatistics from "./statistics.js?v=20261129-paid-orders-label-v1";
-import createCashier from "./cashier.js?v=20261129-cash-close-cancel-v2";
+import createCashier from "./cashier.js?v=20261129-location-cash-hours-v3";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261129-yape-plin-editor-v3";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261129-salon-header-edit-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
@@ -296,6 +296,8 @@ const cashier = createCashier({
   esc,
   money,
   toast,
+  getLocations: () => orderFlow.getLocations(),
+  getSelectedLocationId: () => orderFlow.currentLocationId(),
   onCashClosed: () => orderFlow.refreshOpenOrders(),
   verifyPassword: async (password) => {
     if (!supabase || !s.username) throw new Error("No hay una sesión autenticada.");
@@ -942,7 +944,7 @@ async function loadAccounts() {
     supabase
       .from("locations")
       .select(
-        "id,name,address,location_hours(weekday,opens_at,closes_at,closed)",
+        "id,name,address,location_hours(weekday,period_order,opens_at,closes_at,closed,ends_next_day)",
       )
       .eq("is_active", true)
       .order("name"),
@@ -1865,42 +1867,142 @@ const locationWeekdays = [
   [6, "Sábado"],
   [0, "Domingo"],
 ];
+function locationPeriodMarkup(label, period = {}) {
+  const overnight = Boolean(period.ends_next_day);
+  return `<div class="location-period" data-location-period><label><span>Entrada</span><input aria-label="Entrada ${label}" type="time" name="opens_at" value="${esc(String(period.opens_at || "").slice(0, 5))}"></label><label><span>Salida</span><input aria-label="Salida ${label}" type="time" name="closes_at" value="${esc(String(period.closes_at || "").slice(0, 5))}"></label><button type="button" class="location-next-day-toggle ${overnight ? "is-active" : ""}" data-toggle-next-day aria-pressed="${overnight}" title="${overnight ? "Termina al día siguiente" : "Termina el mismo día"}" aria-label="${overnight ? "Termina al día siguiente" : "Termina el mismo día"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6"/><path d="M4 5v3M4 16v3"/></svg></button><button type="button" class="location-period-remove" data-remove-location-period aria-label="Quitar periodo">×</button><span class="location-next-day-caption" data-next-day-caption ${overnight ? "" : "hidden"}>Termina al día siguiente</span></div>`;
+}
 function locationHoursMarkup(location) {
-  const byDay = new Map(
-    (location?.location_hours || []).map((item) => [
-      Number(item.weekday),
-      item,
-    ]),
-  );
-  return locationWeekdays
-    .map(([weekday, label]) => {
-      const item = byDay.get(weekday),
-        mode = item ? (item.closed ? "closed" : "open") : "unset";
-      return `<div class="schedule-row location-hours-row"><strong>${label}</strong><select name="hour_mode" data-weekday="${weekday}"><option value="unset" ${mode === "unset" ? "selected" : ""}>Sin definir</option><option value="open" ${mode === "open" ? "selected" : ""}>Abierto</option><option value="closed" ${mode === "closed" ? "selected" : ""}>Cerrado</option></select><input aria-label="Apertura ${label}" type="time" name="opens_at" value="${esc(String(item?.opens_at || "").slice(0, 5))}" ${mode === "open" ? "required" : "disabled"}><input aria-label="Cierre ${label}" type="time" name="closes_at" value="${esc(String(item?.closes_at || "").slice(0, 5))}" ${mode === "open" ? "required" : "disabled"}></div>`;
-    })
-    .join("");
+  const byDay = new Map();
+  for (const item of location?.location_hours || []) {
+    const day = Number(item.weekday), rows = byDay.get(day) || [];
+    rows.push(item); byDay.set(day, rows);
+  }
+  return locationWeekdays.map(([weekday, label]) => {
+    const items = (byDay.get(weekday) || []).sort((a, b) => Number(a.period_order || 1) - Number(b.period_order || 1));
+    const periods = items.filter((item) => !item.closed);
+    const priorDay = (weekday + 6) % 7;
+    const inherited = (byDay.get(priorDay) || []).some((item) => !item.closed && item.ends_next_day);
+    const mode = periods.length ? "open" : inherited ? "inherited" : items.some((item) => item.closed) ? "closed" : "unset";
+    return `<article class="location-day-card" data-location-day="${weekday}" data-weekday="${weekday}" data-day-label="${label}"><div class="location-day-head"><strong>${label}</strong><select name="hour_mode" aria-label="Estado del ${label}" data-weekday="${weekday}"><option value="unset" ${mode === "unset" ? "selected" : ""}>Sin definir</option><option value="open" ${mode === "open" ? "selected" : ""}>Abierto</option><option value="closed" ${mode === "closed" ? "selected" : ""}>Cerrado</option><option value="inherited" ${mode === "inherited" ? "selected" : ""} disabled>Abierto por horario anterior</option></select></div><div class="location-period-list" data-period-list ${mode === "open" ? "" : "hidden"}>${periods.map((item) => locationPeriodMarkup(label, item)).join("")}</div><button type="button" class="location-add-period" data-add-location-period ${mode === "open" ? "" : "hidden"}>＋ Agregar horario</button><p class="location-overnight-note" data-overnight-note ${inherited ? "" : "hidden"}>Este día cuenta como abierto hasta la salida del horario anterior.</p></article>`;
+  }).join("");
+}
+function collectLocationHours(form) {
+  const result = [], days = new Map(), errors = [];
+  for (const day of form.querySelectorAll("[data-location-day]")) {
+    const weekday = Number(day.dataset.weekday), mode = day.querySelector('[name="hour_mode"]').value;
+    if (mode === "unset") continue;
+    if (mode === "inherited") { days.set(weekday, []); continue; }
+    if (mode === "closed") { result.push({ weekday, period_order: 1, opens_at: null, closes_at: null, closed: true, ends_next_day: false }); days.set(weekday, []); continue; }
+    const periods = [...day.querySelectorAll("[data-location-period]")].map((row) => {
+      const start = row.querySelector('[name="opens_at"]').value, end = row.querySelector('[name="closes_at"]').value;
+      const endsNextDay = row.querySelector("[data-toggle-next-day]").getAttribute("aria-pressed") === "true";
+      return { weekday, period_order: 0, opens_at: start, closes_at: end, closed: false, ends_next_day: endsNextDay,
+        startMinute: start ? Number(start.slice(0, 2)) * 60 + Number(start.slice(3, 5)) : null,
+        endMinute: end ? Number(end.slice(0, 2)) * 60 + Number(end.slice(3, 5)) : null };
+    });
+    if (!periods.length) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: agrega al menos un horario.`);
+    if (periods.some((period) => !period.opens_at || !period.closes_at)) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: cada horario necesita entrada y salida.`);
+    for (const period of periods) {
+      if (period.startMinute == null || period.endMinute == null) continue;
+      if (period.startMinute === period.endMinute) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: entrada y salida no pueden ser iguales.`);
+      else if (!period.ends_next_day && period.startMinute >= period.endMinute) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: la salida debe ser posterior a la entrada o marcar “termina al día siguiente”.`);
+    }
+    const sorted = [...periods].sort((a, b) => (a.startMinute ?? Infinity) - (b.startMinute ?? Infinity));
+    let priorEnd = -1;
+    sorted.forEach((period, index) => {
+      if (period.startMinute == null || period.endMinute == null) return;
+      if (period.startMinute < priorEnd) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: los horarios se cruzan.`);
+      if (index < sorted.length - 1 && sorted.slice(index + 1).some((next) => next.startMinute != null && period.ends_next_day && next.startMinute >= period.startMinute)) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: no puede haber otro horario después de uno que termina al día siguiente.`);
+      priorEnd = period.ends_next_day ? 1440 : period.endMinute;
+    });
+    if (periods.filter((period) => period.ends_next_day).length > 1) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: solo puede haber un horario que termine al día siguiente.`);
+    periods.forEach((period, index) => { period.period_order = index + 1; delete period.startMinute; delete period.endMinute; result.push(period); });
+    days.set(weekday, periods);
+  }
+  for (const [weekday, periods] of days) {
+    const overnight = periods.filter((period) => period.ends_next_day);
+    const nextDay = (weekday + 1) % 7, nextPeriods = days.get(nextDay) || [];
+    if (overnight.length && nextPeriods.length) {
+      const firstStart = Math.min(...nextPeriods.map((period) => Number(period.opens_at.slice(0, 2)) * 60 + Number(period.opens_at.slice(3, 5))));
+      const overnightEnd = Number(overnight[0].closes_at.slice(0, 2)) * 60 + Number(overnight[0].closes_at.slice(3, 5));
+      const gap = firstStart - overnightEnd;
+      if (gap < 0 || gap > 60) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: la salida nocturna debe quedar entre la entrada del día siguiente y una hora antes.`);
+    }
+  }
+  return { hours: result, error: errors[0] || "" };
 }
 
 // Crea o edita los datos y el horario semanal de una sede.
 function editLocationDialog(location = null) {
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">${location ? "Editar sede" : "Crear sede"}</div><label class="dialog-label">Nombre de la sede<input name="name" maxlength="80" required placeholder="Ej. Centro" value="${esc(location?.name || "")}"></label><label class="dialog-label">Dirección (opcional)<input name="address" maxlength="250" value="${esc(location?.address || "")}" placeholder="Calle, distrito"></label><fieldset class="dialog-label"><legend>Horario semanal</legend><p class="meta">Puedes dejar un día sin definir, marcarlo cerrado o indicar su horario.</p><div class="location-hours-list">${locationHoursMarkup(location)}</div></fieldset><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-location" value="save">${location ? "Guardar cambios" : "Crear sede"}</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${location ? "Editar sede" : "Crear sede"}</div><label class="dialog-label">Nombre de la sede<input name="name" maxlength="80" required placeholder="Ej. Centro" value="${esc(location?.name || "")}"></label><label class="dialog-label">Dirección (opcional)<input name="address" maxlength="250" value="${esc(location?.address || "")}" placeholder="Calle, distrito"></label><fieldset class="dialog-label location-hours-field"><legend>Horario semanal</legend><p class="meta">Agrega los periodos en los que atiende cada día. Un horario puede terminar al día siguiente.</p><div class="location-hours-list">${locationHoursMarkup(location)}</div></fieldset><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-location" value="save">${location ? "Guardar cambios" : "Crear sede"}</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form");
-  const syncHours = (select) => {
-    const row = select.closest(".location-hours-row"),
-      enabled = select.value === "open";
-    row
-      .querySelectorAll('input[name="opens_at"],input[name="closes_at"]')
-      .forEach((input) => {
-        input.disabled = !enabled;
-        input.required = enabled;
-      });
+  const syncDay = (day) => {
+    const select = day.querySelector('[name="hour_mode"]');
+    let mode = select.value;
+    const previousDay = (Number(day.dataset.weekday) + 6) % 7;
+    const previousCard = f.querySelector(`[data-location-day="${previousDay}"]`);
+    const previousOvernight = previousCard?.querySelector('[name="hour_mode"]')?.value === "open" &&
+      [...(previousCard?.querySelectorAll("[data-location-period]") || [])].some((row) => row.querySelector("[data-toggle-next-day]").getAttribute("aria-pressed") === "true");
+    const inheritedOption = select.querySelector('option[value="inherited"]');
+    inheritedOption.disabled = true;
+    if (previousOvernight && mode !== "open" && mode !== "inherited") {
+      day.dataset.modeBeforeInherited = mode;
+      mode = "inherited";
+      select.value = mode;
+    } else if (!previousOvernight && mode === "inherited") {
+      mode = day.dataset.modeBeforeInherited || "unset";
+      select.value = mode;
+      delete day.dataset.modeBeforeInherited;
+    }
+    const visible = mode === "open";
+    day.querySelector("[data-period-list]").hidden = !visible;
+    day.querySelector("[data-add-location-period]").hidden = !visible;
+    const inherited = previousOvernight;
+    day.querySelectorAll("[data-location-period]").forEach((period) => {
+      const start = period.querySelector('[name="opens_at"]'), end = period.querySelector('[name="closes_at"]');
+      start.disabled = !visible; start.required = visible;
+      end.disabled = !visible; end.required = visible;
+    });
+    const note = day.querySelector("[data-overnight-note]");
+    note.hidden = !inherited;
+    note.textContent = inherited
+      ? mode === "open"
+        ? "Este día también queda abierto desde el horario nocturno anterior. La salida de ese horario debe quedar entre 0 y 60 minutos antes de la primera entrada de hoy."
+        : "Abierto por el horario del día anterior. No necesitas definir otra entrada; la salida se configura en ese horario."
+      : "";
   };
-  f.querySelectorAll('[name="hour_mode"]').forEach((select) => {
-    select.addEventListener("change", () => syncHours(select));
-    syncHours(select);
+  const bindPeriod = (day, row) => {
+    row.querySelector("[data-toggle-next-day]").addEventListener("click", (event) => {
+      const button = event.currentTarget, active = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", String(active)); button.classList.toggle("is-active", active);
+      button.title = active ? "Termina al día siguiente" : "Termina el mismo día"; button.setAttribute("aria-label", button.title);
+      row.querySelector("[data-next-day-caption]").hidden = !active;
+      const nextDay = f.querySelector(`[data-location-day="${(Number(day.dataset.weekday) + 1) % 7}"]`);
+      syncDay(day); syncDay(nextDay);
+    });
+    row.querySelector("[data-remove-location-period]").addEventListener("click", () => {
+      const list = day.querySelector("[data-period-list]"); row.remove();
+      if (!list.children.length) day.querySelector('[name="hour_mode"]').value = "unset";
+      syncDay(day); syncDay(f.querySelector(`[data-location-day="${(Number(day.dataset.weekday) + 1) % 7}"]`));
+    });
+    row.querySelectorAll("input").forEach((input) => input.addEventListener("input", () => {
+      syncDay(f.querySelector(`[data-location-day="${(Number(day.dataset.weekday) + 1) % 7}"]`));
+    }));
+  };
+  f.querySelectorAll("[data-location-day]").forEach((day) => {
+    day.querySelector('[name="hour_mode"]').addEventListener("change", () => {
+      syncDay(day);
+      syncDay(f.querySelector(`[data-location-day="${(Number(day.dataset.weekday) + 1) % 7}"]`));
+    });
+    day.querySelector("[data-add-location-period]").addEventListener("click", () => {
+      const element = document.createElement("div"); element.innerHTML = locationPeriodMarkup(day.dataset.dayLabel);
+      const period = element.firstElementChild; day.querySelector("[data-period-list]").append(period); bindPeriod(day, period); syncDay(day);
+    });
+    day.querySelectorAll("[data-location-period]").forEach((period) => bindPeriod(day, period));
+    syncDay(day);
   });
   d.showModal();
   f.addEventListener("submit", async (e) => {
@@ -1911,31 +2013,12 @@ function editLocationDialog(location = null) {
       err = f.querySelector(".password-error"),
       btn = f.querySelector("#save-location"),
       address = String(values.get("address") || "").trim(),
-      hours = [...f.querySelectorAll(".location-hours-row")].flatMap((row) => {
-        const mode = row.querySelector('[name="hour_mode"]').value;
-        if (mode === "unset") return [];
-        return [
-          {
-            location_id: location?.id,
-            weekday: Number(
-              row.querySelector('[name="hour_mode"]').dataset.weekday,
-            ),
-            opens_at:
-              mode === "open"
-                ? row.querySelector('[name="opens_at"]').value
-                : null,
-            closes_at:
-              mode === "open"
-                ? row.querySelector('[name="closes_at"]').value
-                : null,
-            closed: mode === "closed",
-          },
-        ];
-      });
+      schedule = collectLocationHours(f);
     if (!name) {
       err.textContent = "Escribe el nombre de la sede.";
       return;
     }
+    if (schedule.error) { err.textContent = schedule.error; return; }
     btn.disabled = true;
     let locationId = location?.id,
       locationError;
@@ -1959,33 +2042,14 @@ function editLocationDialog(location = null) {
       locationId = result.data?.id;
     }
     if (!locationError && locationId) {
-      const existingDays = (location?.location_hours || []).map((item) =>
-        Number(item.weekday),
-      );
-      const selectedDays = hours.map((item) => item.weekday);
-      const removedDays = existingDays.filter(
-        (day) => !selectedDays.includes(day),
-      );
-      if (hours.length) {
-        const result = await supabase.from("location_hours").upsert(
-          hours.map((item) => ({ ...item, location_id: locationId })),
-          { onConflict: "location_id,weekday" },
-        );
-        locationError = result.error;
-      }
-      if (!locationError && removedDays.length) {
-        const result = await supabase
-          .from("location_hours")
-          .delete()
-          .eq("location_id", locationId)
-          .in("weekday", removedDays);
-        locationError = result.error;
-      }
+      const result = await supabase.rpc("save_location_hours", { p_location_id: locationId, p_hours: schedule.hours });
+      locationError = result.error;
     }
     btn.disabled = false;
     if (locationError || !locationId) {
-      err.textContent =
-        locationError?.code === "23505"
+      err.textContent = locationError?.message?.includes("location_schedule_invalid")
+        ? "Revisa los horarios abiertos: define entrada y salida, evita cruces y marca si terminan al día siguiente."
+        : locationError?.code === "23505"
           ? "Ya existe una sede con ese nombre."
           : "No se pudieron guardar todos los datos de la sede. Revisa la conexión y vuelve a intentar.";
       return;
@@ -2360,7 +2424,9 @@ function bind() {
       }),
   );
   $("#cash-nav")?.addEventListener("click", () => {
-    s.page = s.page === "cash" ? "orders" : "cash";
+    const nextPage = s.page === "cash" ? "orders" : "cash";
+    if (nextPage === "cash") cashier.prepareLocation();
+    s.page = nextPage;
     render();
     orderFlow.enter(s.page);
   });

@@ -18,7 +18,7 @@ La siguiente tabla describe el modelo que ya se implementó y desplegó para el 
 | `restaurants.configuration` y `restaurants.configuration_keys` | Valores JSON actuales y copia de las claves disponibles para ese restaurante. |
 | `locations` | Sedes del restaurante, con dirección opcional y horario de atención. |
 | `printing_devices` | Dispositivos que BPrint registra para un restaurante; Setter debe mostrar todos los de ese restaurante con su UUID `id` y datos de conexión/último latido. Que exista aquí no significa que se haya creado un punto de impresión ni que el dispositivo pertenezca a un flujo. |
-| `location_hours` | Horario de atención estructurado por día de la semana. |
+| `location_hours` | Uno o más periodos de atención por día de la semana; admite intervalos que terminan al día siguiente. Caja consulta estos periodos para validar la apertura de cada sede. |
 | `account_schedules` | Uno o más horarios de entrada y salida asignados a una cuenta de empleado. |
 | Asistencia (propuesta) | Marcas de entrada/salida con actor, sede efectiva, turno y auditoría; el mapa de calor es un resumen derivado. |
 | Movimientos y pagos (propuesta) | Registro común para todos los restaurantes, con timestamp, total, hasta diez importes y un arreglo ordenado que identifica el método usado en cada espacio. |

@@ -33,6 +33,12 @@ El administrador configura los métodos desde tarjetas seleccionables; al abrir 
 
 Las diferencias propias de cada método se insertan dentro de esta estructura sin alterar su jerarquía: por ejemplo, el campo de nombre de cuenta para una cuenta bancaria, la descripción de la integración automática pendiente o controles de activación para Yape, Plin y bancos. Efectivo siempre está disponible y opera en modo manual; no tiene switch de activación ni muestra la etiqueta «Obligatorio». Yape y Plin empiezan apagados. Hay dos espacios bancarios opcionales como máximo; al inicio ambos aparecen como tarjetas vacías para agregar una cuenta. Una cuenta bancaria configurada muestra el nombre que el restaurante le asignó.
 
+## Horarios de sede y apertura de Caja
+
+El horario semanal se edita en Cuentas → Sedes, dentro del formulario de cada sede. Cada día puede quedar sin definir, cerrado o abierto con uno o más periodos. Un periodo exige entrada y salida; horas iguales o una salida anterior a la entrada son inválidas salvo que se active el control circular para indicar que termina al día siguiente. Los periodos del día no se pueden cruzar.
+
+El cruce de medianoche abre el día siguiente hasta la salida indicada, sin exigirle una segunda entrada cuando ese día no tiene periodos propios. Si el día siguiente sí tiene periodos, la salida nocturna debe coincidir con la primera entrada o quedar entre 0 y 60 minutos antes. Se pueden guardar cambios con la semana aún sin configurar, pero no se puede abrir Caja hasta que exista por lo menos un periodo abierto, completo y válido. Al intentar abrir, el servidor comprueba también que la hora de Lima esté dentro del horario vigente de la sede.
+
 ### Editor de Yape y Plin
 
 Yape y Plin usan el mismo editor compacto: el nombre del método encabeza el panel sin repetir «Configurar [método]» ni el subtítulo genérico. El selector de color va primero; debajo aparece el switch que activa el método. Al activarlo se revelan dos filas con switches independientes: **Manual** y **Automático**. Para aceptar o guardar el método activado se requiere que al menos uno de los dos modos esté encendido. Si el método está apagado, no se muestran las filas de modos. El modo Manual habilita el método como opción de cobro manual en el flujo de pedidos después de guardar Configuración. El switch Automático puede configurarse, pero la integración de un proveedor que confirme automáticamente el pago sigue pendiente; activarlo no es evidencia de que un cobro haya sucedido.

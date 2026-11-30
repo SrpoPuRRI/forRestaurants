@@ -267,7 +267,7 @@ export default function createOrderFlow({
     data.error = "";
     render();
     const results = await Promise.all([
-      supabase.from("locations").select("id,name").order("name"),
+      supabase.from("locations").select("id,name").eq("is_active", true).order("name"),
       supabase
         .from("products")
         .select("id,name,description,category_id,product_kind,is_active")
@@ -3205,6 +3205,8 @@ export default function createOrderFlow({
     cleanup,
     hasActiveOrder: () => Boolean(data.activeDraft || data.activeOpen),
     refreshOpenOrders: () => refreshOpenOrders(false),
+    currentLocationId,
+    getLocations: () => data.locations,
     printTicket,
   };
 }
