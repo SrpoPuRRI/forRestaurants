@@ -2243,6 +2243,16 @@ button.salon-grid-void:hover{background:color-mix(in srgb,var(--coffee) 8%,var(-
 .salon-door-slot.is-active{background:transparent;box-shadow:none;opacity:0;pointer-events:none}
 .salon-table-size-counts{margin:14px 0 18px}
 .salon-table-size-counts button:disabled{opacity:.35;cursor:not-allowed}
+button.salon-map-cell{cursor:default}
+.salon-map-grid.is-editing[data-editor-tool="table"] button.salon-map-cell{cursor:crosshair}
+.salon-map-grid.is-editing[data-editor-tool="door"] button.salon-map-cell{cursor:copy}
+.salon-tool{background:#efede7!important;color:#242521!important;border:1px solid #d8d5cd!important;opacity:1}
+.salon-tool svg{display:block;visibility:visible;fill:none!important;stroke:currentColor!important;stroke-width:1.9;opacity:1}
+.salon-tool.is-active{background:#242521!important;color:#fffefa!important;border-color:#242521!important}
+.salon-tool:disabled{background:#efede7!important;color:#77756f!important;border-color:#d8d5cd!important;opacity:.72}
+:root[data-theme="dark"] .salon-tool{background:#30312e!important;color:#f3f0e9!important;border-color:#4a4b45!important}
+:root[data-theme="dark"] .salon-tool.is-active{background:#a07a45!important;color:#fffefa!important;border-color:#a07a45!important}
+:root[data-theme="dark"] .salon-tool:disabled{background:#292a27!important;color:#aaa79e!important;border-color:#41423c!important;opacity:.78}
 .salon-table-dialog .dialog-label{display:grid;gap:7px;margin:14px 0}
 .salon-table-dialog select,.salon-table-dialog input{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
 .salon-table-dimensions{display:grid;grid-template-columns:1fr 1fr;gap:12px}

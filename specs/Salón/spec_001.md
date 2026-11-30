@@ -24,6 +24,7 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 - El lápiz es la vía para ver las acciones; no se muestra un menú de contexto al mantener una mesa.
 - Mesas nuevas se colocan al seleccionar una celda vacía y se numeran usando el primer número libre del 1 al 100. Después de colocar una mesa, se desactiva la herramienta y no queda ninguna mesa seleccionada; el cursor vuelve a la normalidad. Esto aplica también en móvil.
 - Escape desactiva la herramienta activa y cierra los menús contextuales del mapa. Si hay un diálogo abierto, Escape conserva el comportamiento propio del diálogo.
+- Con herramienta desactivada, el cursor del mapa y sus celdas vuelve al cursor normal. La cruz solo aparece al usar «Agregar mesa»; los SVG de la barra conservan contraste en tema claro y oscuro.
 - El tamaño de una mesa se modifica con controles `+`/`−` para filas y columnas, con el mismo estilo del selector de tamaño del piso.
 - Al seleccionar una mesa, el lápiz se activa visualmente. Su editor presenta primero el número y después las dimensiones de filas y columnas. Las acciones inferiores van en el orden Cancelar, Eliminar y Guardar. Si hay mesas contiguas libres, muestra un pequeño esquema para escoger la fusión; no presenta un selector de fusión cuando no hay opciones.
 
