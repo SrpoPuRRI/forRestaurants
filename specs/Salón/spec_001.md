@@ -1,7 +1,7 @@
 # Black&White POS — Salón 001
 
 **Tipo:** Necesidad opcional por restaurante.
-**Estado:** Mapa de mesas y cola operativos. La migración `202611300001_salon_visual_editor_tools.sql` está aplicada; `202611300002_salon_inset_cells.sql` añade celdas que ocultan el borde y una RPC para guardar el nuevo perímetro. La segunda migración debe aplicarse antes de publicar esta versión.
+**Estado:** Mapa de mesas y cola operativos. `202611300003_salon_location_maps_and_save.sql` añade mapas separados por sede y el guardado por sede; se debe aplicar antes de publicar el código que usa el selector de sedes.
 
 ## Propósito
 
@@ -12,6 +12,7 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 - El encabezado global conserva **Salón** y la fecha, sin el rótulo «Espacio de trabajo», un segundo título ni subtítulo dentro del contenido.
 - El encabezado tiene dos posiciones circulares estables. Guardar (disquete) va a la izquierda; el control visualizador/editor (ojo/lápiz) va a la derecha y conserva su posición. En edición, Guardar aparece deshabilitado sin cambios y dorado cuando hay cambios pendientes.
 - El visualizador presenta el plano y, al costado, la cola «Listos para entregar».
+- Si el restaurante tiene más de una sede disponible para la cuenta, el encabezado superior derecho muestra un selector entero moderno (1…N) junto al nombre de la sede actual. Cambiarlo carga los pisos, mesas y estados de esa sede; el control no aparece si solo hay una sede. Las cuentas de empleado solo ven su sede asignada; administración puede cambiar entre todas las sedes activas.
 - El editor es una vista dedicada al mapa. Oculta la lista de pedidos listos para que el espacio de edición se concentre en el plano. La barra lateral vertical contiene, en este orden, editar mesa, agregar mesa, puerta, cantidad de sillas, filas/columnas y lista de pisos.
 
 ## Herramientas del editor
@@ -57,17 +58,18 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 ## Borrador, cancelar y guardar
 
 - Al entrar al editor se crea una copia local del mapa. Todos los cambios —pisos, mesas, sillas, proporciones de grilla, puertas y celdas ocultas— se muestran en vivo en esa copia y no se persisten automáticamente.
+- Cada mapa se guarda bajo `location_id`. Los cambios de sede se bloquean mientras haya un borrador modificado para evitar perder trabajo sin avisar.
 - El botón dorado de guardar solo se habilita si el borrador difiere del estado inicial. Durante el guardado se deshabilita.
 - Al volver al visualizador con cambios pendientes se ofrecen **Continuar editando** y **Salir sin guardar**. La primera opción conserva el borrador; la segunda lo descarta íntegramente. Cancelar un modal conserva el borrador sin aplicar los cambios internos a ese modal.
-- El guardado usa `salon_save_map_v2` para mapas básicos sin puertas ni celdas ocultas. Si el mapa incluye esos elementos, llama `salon_save_map_v3`, que valida el perímetro extendido en una sola transacción. Un error conserva el borrador para corregir y volver a intentar.
+- El cliente guarda mediante `salon_save_map_for_location`, que establece y valida la sede antes de delegar al guardado atómico: mapa básico sin eliminaciones usa la RPC base; eliminaciones explícitas usan `salon_save_map_v2`; puertas/celdas ocultas usan `salon_save_map_v3`. Las validaciones y eliminaciones quedan limitadas al mapa de esa sede. Un error conserva el borrador para corregir y volver a intentar.
 - Una mesa o piso solo se elimina al guardar. La interfaz no supone que las filas omitidas deban borrarse: los identificadores a eliminar se envían explícitamente. Una mesa con pedido abierto o trabajo pendiente no se puede borrar.
 
 ## Datos
 
-- `salon_floors` guarda nombre, orden, dimensiones de grilla, número de sillas, pesos de filas/columnas, `doors jsonb` e `inset_cells jsonb`.
-- `salon_tables` guarda piso, número único por restaurante, posición, tamaño, grupo de fusión y estado de ocupación.
+- `salon_floors` guarda sede, nombre, orden, dimensiones de grilla, número de sillas, pesos de filas/columnas, `doors jsonb` e `inset_cells jsonb`.
+- `salon_tables` guarda sede y piso, número único por sede, posición, tamaño, grupo de fusión y estado de ocupación.
 - `salon_open_order_links` enlaza una cuenta abierta con su mesa; impide asignar otra cuenta abierta a una mesa ocupada y permite recuperar el vínculo. Al pagar o cancelar se elimina el vínculo. La mesa sigue ocupada mientras haya trabajo activo de Cocina o Salón.
-- La RPC `salon_save_map(jsonb,jsonb)` conserva la escritura base de pisos y mesas. `salon_save_map_v2(jsonb,jsonb,uuid[],uuid[])` añade puertas y listas explícitas de eliminaciones. `salon_save_map_v3(jsonb,jsonb,uuid[],uuid[])` añade las celdas ocultas y permite puertas en el perímetro que estas generan, manteniendo el guardado atómico.
+- `salon_save_map_for_location(uuid,jsonb,jsonb,uuid[],uuid[])` es la RPC web para guardar el plano de una sede. Las RPC base/v2/v3 siguen haciendo la validación atómica correspondiente; su ámbito de validación respeta la sede seleccionada durante esa operación. Los mapas existentes se asignan a la primera sede activa del restaurante durante la migración.
 
 ## Cola de servicio
 

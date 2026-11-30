@@ -1,6 +1,6 @@
 // Workspaces opcionales: CRM demostrativo, Delivery próximamente, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket }) {
-  const data = { page: "", loading: false, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes" };
+  const data = { page: "", loading: false, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsRestaurantId: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes" };
   const needs = () => state.restaurantNeeds || [];
   const has = (need) => needs().includes(need);
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
@@ -83,10 +83,22 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   async function loadSalon() {
     if (!supabase || data.loading) return;
     data.loading = true; data.error = ""; if (!data.editingMap) refreshView();
+    if (!data.locationsLoaded || data.locationsRestaurantId !== state.restaurantId) {
+      const locationsResult = await supabase.from("locations").select("id,name,is_active").eq("restaurant_id", state.restaurantId).eq("is_active", true).order("created_at").order("name");
+      if (locationsResult.error) { data.loading = false; data.error = "No se pudieron cargar las sedes de Salón."; if (!data.editingMap) refreshView(); return; }
+      const allLocations = locationsResult.data || [];
+      data.locations = isAdmin() ? allLocations : allLocations.filter((location) => location.id === state.locationId);
+      if (!data.locations.length && state.locationId && !isAdmin()) data.locations = [{ id: state.locationId, name: "Mi sede", is_active: true }];
+      data.locationsLoaded = true;
+      data.locationsRestaurantId = state.restaurantId;
+    }
+    if (!data.locations.some((location) => location.id === data.locationId)) data.locationId = data.locations.find((location) => location.id === state.locationId)?.id || data.locations[0]?.id || null;
+    data.locationIndex = Math.max(1, data.locations.findIndex((location) => location.id === data.locationId) + 1);
+    const scoped = (query) => data.locationId ? query.eq("location_id", data.locationId) : query.is("location_id", null);
     const [floors, tables, queue] = await Promise.all([
-      supabase.from("salon_floors").select("id,name,sort_order,grid_rows,grid_columns,seat_count,row_sizes,column_sizes,doors,inset_cells").order("sort_order"),
-      supabase.from("salon_tables").select("id,floor_id,table_number,grid_row,grid_column,row_span,column_span,fusion_group_id,status").order("table_number"),
-      supabase.from("salon_service_entries").select("id,kitchen_entry_id,source_order_id,source_order_kind,location_id,table_id,table_label,order_note,items,status,queued_at,delivered_at").eq("status","ready").order("queued_at"),
+      scoped(supabase.from("salon_floors").select("id,name,sort_order,grid_rows,grid_columns,seat_count,row_sizes,column_sizes,doors,inset_cells,location_id")).order("sort_order"),
+      scoped(supabase.from("salon_tables").select("id,floor_id,table_number,grid_row,grid_column,row_span,column_span,fusion_group_id,status,location_id")).order("table_number"),
+      scoped(supabase.from("salon_service_entries").select("id,kitchen_entry_id,source_order_id,source_order_kind,location_id,table_id,table_label,order_note,items,status,queued_at,delivered_at").eq("status","ready")).order("queued_at"),
     ]);
     const failure = floors.error || tables.error || queue.error;
     if (failure) data.error = "No se pudo cargar Salón. Aplica la migración de espacios de trabajo y vuelve a intentarlo.";
@@ -234,13 +246,15 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
   function headerButton() {
     if (state.page !== "salon") return "";
+    const selectedLocation = data.locations.find((location) => location.id === data.locationId);
+    const locationPicker = data.locations.length > 1 ? `<label class="salon-location-picker" title="Cambiar sede"><span>Sede</span><input id="salon-location-index" type="number" inputmode="numeric" min="1" max="${data.locations.length}" step="1" value="${data.locationIndex}" aria-label="Número de sede, ${escText(selectedLocation?.name || "Sede")}"><strong>${escText(selectedLocation?.name || "Sede")}</strong><small>de ${data.locations.length}</small></label>` : "";
     const canEdit = isAdmin() || (isEmployee() && (data.settings.salon_waiter_map_edit || data.settings.salon_host_map_edit));
-    if (!canEdit) return "";
+    if (!canEdit) return locationPicker;
     const label = data.editingMap ? "Ver mapa" : "Editar mapa";
     const editToggle = `<button class="circular-on-header salon-edit-map-header ${!data.editingMap ? "is-active" : ""}" id="salon-edit-map" type="button" aria-label="${label}" title="${label}">${data.editingMap ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15.8 5.2 3 3M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z"/><path d="M4 20h6"/></svg>'}</button>`;
     const changed = mapHasChanges();
     const saveButton = data.editingMap ? `<button class="circular-on-header salon-save-map-header ${changed && !data.savingMap ? "is-active" : ""}" id="salon-save-map" type="button" aria-label="Guardar cambios" title="${data.savingMap ? "Guardando cambios" : "Guardar cambios"}" ${!changed || data.savingMap ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-7h10v7"/></svg></button>` : "";
-    return saveButton + editToggle;
+    return locationPicker + saveButton + editToggle;
   }
   function renderWorkspace(page = data.page) {
     if (page === "crm") return renderCrm();
@@ -290,8 +304,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     try {
       const p_floors = data.draftFloors.map(({ id, name, sort_order, grid_rows, grid_columns, seat_count, row_sizes, column_sizes, doors, inset_cells }) => ({ id, name, sort_order, grid_rows, grid_columns, seat_count, row_sizes, column_sizes, doors: (doors || []).map((door) => normalizeDoor(door, { grid_rows, grid_columns })), inset_cells: inset_cells || [] }));
       const p_tables = data.draftTables.map(({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id }) => ({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id: fusion_group_id || null }));
-      const needsInsetRpc = p_floors.some((floor) => floor.inset_cells.length || floor.doors.length);
-      const { error } = await supabase.rpc(needsInsetRpc ? "salon_save_map_v3" : "salon_save_map_v2", {
+      const { error } = await supabase.rpc("salon_save_map_for_location", {
+        p_location_id: data.locationId,
         p_floors,
         p_tables,
         p_delete_floor_ids: data.deletingFloorIds,
@@ -307,7 +321,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       data.deletingTableIds = [];
       toast("Mapa de Salón guardado.");
     } catch (error) {
-      console.error("salon_map_save_failed", { code: error?.code || null, message: error?.message || String(error), details: error?.details || null, hint: error?.hint || null });
+      console.error("salon_map_save_failed", JSON.stringify({ code: error?.code || null, message: error?.message || String(error), details: error?.details || null, hint: error?.hint || null }));
       toast(mapErrorMessage(error));
     } finally {
       data.savingMap = false;
@@ -325,6 +339,9 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     if (message.includes("salon_floor_dimensions_invalid") || message.includes("salon_table_dimensions_invalid") || message.includes("salon_map_payload_invalid")) return "El mapa tiene dimensiones inválidas. Revisa el piso y sus mesas.";
     if (message.includes("salon_floor_name_taken")) return "Ya existe un piso con ese nombre.";
     if (message.includes("salon_map_permission_denied")) return "Tu cuenta no tiene permiso para editar el mapa.";
+    if (message.includes("salon_location_required")) return "Selecciona una sede para guardar su mapa.";
+    if (message.includes("salon_location_invalid")) return "La sede seleccionada ya no está disponible. Actualiza la pantalla e inténtalo de nuevo.";
+    if (message.includes("salon_location_forbidden")) return "Tu cuenta solo puede administrar el mapa de su sede asignada.";
     return message || "No se pudo guardar el mapa.";
   }
   function addDraftFloor({ name = "", rows = 8, columns = 8 } = {}) {
@@ -679,6 +696,19 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.querySelectorAll("[data-table]").forEach((el)=>el.onclick=()=>{const table=(data.editingMap?mapTables():data.tables).find((item)=>item.id===el.dataset.table);if(!table)return;if(data.editingMap){if(data.editorTool==="table"){toast("Elige una celda libre para agregar una mesa.");return;}data.selectedTableId=table.id;data.editorTool="select";data.cellMenu=null;data.doorMenu=null;refreshView();return;}const floor=data.floors.find((item)=>item.id===table.floor_id);if(table.status==="occupied"){toast("Mesa ocupada. Revisa el pedido desde Flujo de pedidos.");return;}if(hasActiveOrder?.()){toast("Termina, publica o cancela el pedido actual antes de abrir otra mesa.");return;}state.orderTableId=table.id;state.orderTableLabel=data.floors.length>1?`${floor?.name || "Piso"} · Mesa ${table.table_number}`:`Mesa ${table.table_number}`;navigate("orders");});
     document.getElementById("salon-edit-map")?.addEventListener("click",()=>data.editingMap?requestMapExit():startMapEdit());
     document.getElementById("salon-save-map")?.addEventListener("click",saveMapDraft);
+    document.getElementById("salon-location-index")?.addEventListener("change", async (event) => {
+      const index = Number(event.target.value);
+      if (!Number.isInteger(index) || index < 1 || index > data.locations.length) { event.target.value = String(data.locationIndex); return; }
+      if (data.editingMap && mapHasChanges()) { toast("Guarda o descarta los cambios del mapa antes de cambiar de sede."); event.target.value = String(data.locationIndex); return; }
+      const location = data.locations[index - 1];
+      if (!location || location.id === data.locationId) return;
+      data.locationIndex = index;
+      data.locationId = location.id;
+      data.floorId = "";
+      data.floors = []; data.tables = []; data.service = [];
+      if (data.editingMap) discardMapDraft();
+      await loadSalon();
+    });
     document.querySelectorAll("[data-salon-tool]").forEach((button) => button.onclick = () => { const tool = button.dataset.salonTool; if (tool === "select") { openTableEditor(mapTables().find((table) => table.id === data.selectedTableId)); return; } if (tool === "seats") { openSeatDialog(); return; } if (tool === "grid") { openGridDialog(); return; } if (tool === "floors") { openFloorsDialog(); return; } data.editorTool = tool; data.placingDoor = tool === "door"; data.cellMenu = null; data.doorMenu = null; refreshView(); });
     document.querySelectorAll("[data-add-track]").forEach((button) => button.onclick = () => changeGridCount(button.dataset.addTrack, 1));
     document.querySelectorAll("[data-door-cell]").forEach((button) => button.onclick = (event) => { event.stopPropagation(); if (!data.editingMap) return; const floor = mapFloors().find((item) => item.id === data.floorId); const [row, column, side] = button.dataset.doorCell.split(":").map((value, index) => index < 2 ? Number(value) : value); const segment = { row, column, side }; const span = Number(button.dataset.doorSpan) || 1; if (span > 1) { const horizontal = side === "top" || side === "bottom"; const rect = button.getBoundingClientRect(); const offset = horizontal ? Math.floor((event.clientX - rect.left) / rect.width * span) : Math.floor((event.clientY - rect.top) / rect.height * span); if (horizontal) segment.column += Math.max(0, Math.min(span - 1, offset)); else segment.row += Math.max(0, Math.min(span - 1, offset)); } const doors = floor.doors || []; const existing = doors.findIndex((raw) => doorHasSegment(normalizeDoor(raw, floor), segment)); if (existing < 0 && data.editorTool === "door") { if (tableCoversCell(floor.id, segment.row, segment.column)) return toast("No se puede colocar una puerta sobre una mesa."); doors.push({ ...segment, span: 1 }); floor.doors = doors; data.doorMenu = null; data.cellMenu = null; refreshView(); return; } data.cellMenu = null; data.doorMenu = { floorId: floor.id, segment, directions: doorMergeDirections(floor, segment) }; refreshView(); });
