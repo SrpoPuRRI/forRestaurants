@@ -2,6 +2,8 @@
 
 La pantalla de Salón usa el título y la fecha del encabezado global; no repite el rótulo «Espacio de trabajo», el título «Salón» ni un subtítulo dentro del contenido. La acción «Editar mapa» vive en el encabezado global como un **circularOnHeader** con SVG de lápiz y etiqueta accesible. Al activar la edición, las acciones para crear piso/mesa y ajustar el piso aparecen junto al mapa.
 
+El modo edición trabaja sobre un borrador local: crear pisos o mesas, mover, renombrar, redimensionar o fusionar mesas no persiste nada hasta guardar. En el encabezado aparece un segundo **circularOnHeader** para guardar; permanece deshabilitado mientras el borrador coincide con el mapa cargado y se activa al detectar cambios. El guardado persiste pisos y mesas en una sola operación transaccional. Si se pulsa el circularOnHeader que vuelve al visualizador con cambios pendientes, se muestra «Continuar editando» y «Salir sin guardar»; la segunda opción descarta el borrador. Las mesas ocupadas no se pueden mover ni editar.
+
 **Estado:** Especificación parcial; mapa, edición y cola implementados localmente, pendientes de aplicar y verificar en Supabase  
 **Tipo:** Pestaña opcional por restaurante.
 

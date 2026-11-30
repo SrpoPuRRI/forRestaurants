@@ -93,6 +93,7 @@ Migraciones presentes en este repositorio, en orden:
 - `202611250002_ticket_canvas_assets_and_template_delete.sql`: añade Storage privado de imágenes de ticket, RPC de borrado de formato que impide eliminar formatos enlazados, libera referencias históricas conservando snapshots y quita el requisito `is_active` al guardar rutas.
 - `202611290001_cash_transactions.sql`, `202611290002_cash_sessions_and_order_gates.sql` y `202611290003_cancel_open_orders_on_cash_close.sql`: movimientos de Caja, sesiones y requisitos de Caja abierta; cerrar Caja cancela los pedidos abiertos de esa sede.
 - `202611290004_location_hours_gate_cash.sql`: periodos múltiples/nocturnos de sede, sesiones de Caja y pedidos asociados por sede, y validación de horario al abrir Caja. Aplicar en orden junto con el frontend actual.
+- `202611290005_salon_map_editor_atomic_save.sql`: guarda el borrador completo de pisos/mesas de Salón en una RPC atómica, valida colisiones y mantiene las mesas ocupadas protegidas.
 
 El usuario indicó que desplegó los últimos cambios y que funcionan. Aun así, el Handoff no reemplaza la evidencia del historial remoto: si una nueva tarea depende de una columna/función específica, verifica `supabase_migrations.schema_migrations` o consulta el esquema remoto antes de proponer otra migración. Nunca edites migraciones ya aplicadas; agrega una con timestamp posterior.
 
