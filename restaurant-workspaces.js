@@ -1,10 +1,13 @@
 // Workspaces opcionales: CRM demostrativo, Delivery próximamente, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket }) {
-  const data = { page: "", loading: false, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsRestaurantId: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes" };
+  const data = { page: "", loading: false, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes" };
   const needs = () => state.restaurantNeeds || [];
   const has = (need) => needs().includes(need);
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
-  const isEmployee = () => state.roleKey === "employee" || state.role === "Empleado";
+  const hasRole = (key) => (state.roleKeys || []).includes(key) || state.roleKey === key;
+  const canEditSalonMap = () => Boolean(data.locationId) && (isAdmin() ||
+    (hasRole("waiter") && data.settings.salon_waiter_map_edit) ||
+    (hasRole("host") && data.settings.salon_host_map_edit));
   const escText = (value) => esc(String(value ?? ""));
   const mapFloors = () => data.editingMap && data.draftFloors ? data.draftFloors : data.floors;
   const mapTables = () => data.editingMap && data.draftTables ? data.draftTables : data.tables;
@@ -83,14 +86,23 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   async function loadSalon() {
     if (!supabase || data.loading) return;
     data.loading = true; data.error = ""; if (!data.editingMap) refreshView();
-    if (!data.locationsLoaded || data.locationsRestaurantId !== state.restaurantId) {
-      const locationsResult = await supabase.from("locations").select("id,name,is_active").eq("restaurant_id", state.restaurantId).eq("is_active", true).order("created_at").order("name");
+    const locationAccessKey = `${state.authUserId || ""}:${state.restaurantId}:${isAdmin() ? "admin" : "assigned"}:${state.locationId || ""}`;
+    if (!data.locationsLoaded || data.locationsAccessKey !== locationAccessKey) {
+      let locationQuery = supabase.from("locations").select("id,name,is_active").eq("restaurant_id", state.restaurantId).eq("is_active", true).order("created_at").order("name");
+      if (!isAdmin()) locationQuery = state.locationId ? locationQuery.eq("id", state.locationId) : locationQuery.limit(0);
+      const locationsResult = await locationQuery;
       if (locationsResult.error) { data.loading = false; data.error = "No se pudieron cargar las sedes de Salón."; if (!data.editingMap) refreshView(); return; }
       const allLocations = locationsResult.data || [];
       data.locations = isAdmin() ? allLocations : allLocations.filter((location) => location.id === state.locationId);
       if (!data.locations.length && state.locationId && !isAdmin()) data.locations = [{ id: state.locationId, name: "Mi sede", is_active: true }];
       data.locationsLoaded = true;
-      data.locationsRestaurantId = state.restaurantId;
+      data.locationsAccessKey = locationAccessKey;
+    }
+    if (!data.locations.length) {
+      data.floors = []; data.tables = []; data.service = []; data.loading = false;
+      data.error = "No hay una sede asignada y activa para mostrar el mapa de Salón.";
+      if (!data.editingMap) refreshView();
+      return;
     }
     if (!data.locations.some((location) => location.id === data.locationId)) data.locationId = data.locations.find((location) => location.id === state.locationId)?.id || data.locations[0]?.id || null;
     data.locationIndex = Math.max(1, data.locations.findIndex((location) => location.id === data.locationId) + 1);
@@ -202,7 +214,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const floorTables = mapTables();
     const floor = floors.find((x) => x.id === data.floorId);
     const tables = floorTables.filter((x) => x.floor_id === floor?.id);
-    const canEdit = isAdmin() || (isEmployee() && (data.settings.salon_waiter_map_edit || data.settings.salon_host_map_edit));
+    const canEdit = canEditSalonMap();
     const tracks = (axis) => {
       const values = axis === "row" ? (floor?.row_sizes || []) : (floor?.column_sizes || []);
       const total = values.reduce((sum, value) => sum + Number(value || 1), 0) || 1;
@@ -247,14 +259,40 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   function headerButton() {
     if (state.page !== "salon") return "";
     const selectedLocation = data.locations.find((location) => location.id === data.locationId);
-    const locationPicker = data.locations.length > 1 ? `<label class="salon-location-picker" title="Cambiar sede"><span>Sede</span><input id="salon-location-index" type="number" inputmode="numeric" min="1" max="${data.locations.length}" step="1" value="${data.locationIndex}" aria-label="Número de sede, ${escText(selectedLocation?.name || "Sede")}"><strong>${escText(selectedLocation?.name || "Sede")}</strong><small>de ${data.locations.length}</small></label>` : "";
-    const canEdit = isAdmin() || (isEmployee() && (data.settings.salon_waiter_map_edit || data.settings.salon_host_map_edit));
+    const locationPicker = isAdmin() && !data.editingMap && data.locations.length > 1 ? `<button class="circular-on-header salon-location-header" id="salon-location-picker" type="button" aria-label="Cambiar sede. Sede actual: ${escText(selectedLocation?.name || "Sede")}" title="Cambiar sede"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.2"/><path d="M4 21h16"/></svg></button>` : "";
+    const canEdit = canEditSalonMap();
     if (!canEdit) return locationPicker;
     const label = data.editingMap ? "Ver mapa" : "Editar mapa";
     const editToggle = `<button class="circular-on-header salon-edit-map-header ${!data.editingMap ? "is-active" : ""}" id="salon-edit-map" type="button" aria-label="${label}" title="${label}">${data.editingMap ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15.8 5.2 3 3M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z"/><path d="M4 20h6"/></svg>'}</button>`;
     const changed = mapHasChanges();
     const saveButton = data.editingMap ? `<button class="circular-on-header salon-save-map-header ${changed && !data.savingMap ? "is-active" : ""}" id="salon-save-map" type="button" aria-label="Guardar cambios" title="${data.savingMap ? "Guardando cambios" : "Guardar cambios"}" ${!changed || data.savingMap ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-7h10v7"/></svg></button>` : "";
     return locationPicker + saveButton + editToggle;
+  }
+  function headerLabel() {
+    if (state.page !== "salon") return "";
+    if (!isAdmin()) return state.site || "Mi sede";
+    const selectedLocation = data.locations.find((location) => location.id === data.locationId);
+    return selectedLocation?.name || "Selecciona una sede";
+  }
+  function openLocationPicker() {
+    if (!isAdmin() || data.editingMap || data.locations.length < 2) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog salon-dialog salon-location-dialog";
+    dialog.innerHTML = `<div class="panel-title">Elegir sede</div><p class="meta">Abre el mapa de Salón de una sede.</p><div class="salon-location-options">${data.locations.map((location, index) => `<button type="button" class="salon-location-option ${location.id === data.locationId ? "is-selected" : ""}" data-location-id="${escText(location.id)}"><span>${escText(location.name)}</span><small>Sede ${index + 1}</small></button>`).join("")}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cancelar</button></div>`;
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-close]").onclick = () => dialog.close();
+    dialog.querySelectorAll("[data-location-id]").forEach((button) => button.onclick = async () => {
+      const location = data.locations.find((item) => item.id === button.dataset.locationId);
+      if (!location || location.id === data.locationId) return dialog.close();
+      data.locationId = location.id;
+      data.locationIndex = data.locations.findIndex((item) => item.id === location.id) + 1;
+      data.floorId = "";
+      data.floors = []; data.tables = []; data.service = [];
+      dialog.close();
+      await loadSalon();
+    });
+    dialog.addEventListener("close", () => dialog.remove());
   }
   function renderWorkspace(page = data.page) {
     if (page === "crm") return renderCrm();
@@ -696,19 +734,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.querySelectorAll("[data-table]").forEach((el)=>el.onclick=()=>{const table=(data.editingMap?mapTables():data.tables).find((item)=>item.id===el.dataset.table);if(!table)return;if(data.editingMap){if(data.editorTool==="table"){toast("Elige una celda libre para agregar una mesa.");return;}data.selectedTableId=table.id;data.editorTool="select";data.cellMenu=null;data.doorMenu=null;refreshView();return;}const floor=data.floors.find((item)=>item.id===table.floor_id);if(table.status==="occupied"){toast("Mesa ocupada. Revisa el pedido desde Flujo de pedidos.");return;}if(hasActiveOrder?.()){toast("Termina, publica o cancela el pedido actual antes de abrir otra mesa.");return;}state.orderTableId=table.id;state.orderTableLabel=data.floors.length>1?`${floor?.name || "Piso"} · Mesa ${table.table_number}`:`Mesa ${table.table_number}`;navigate("orders");});
     document.getElementById("salon-edit-map")?.addEventListener("click",()=>data.editingMap?requestMapExit():startMapEdit());
     document.getElementById("salon-save-map")?.addEventListener("click",saveMapDraft);
-    document.getElementById("salon-location-index")?.addEventListener("change", async (event) => {
-      const index = Number(event.target.value);
-      if (!Number.isInteger(index) || index < 1 || index > data.locations.length) { event.target.value = String(data.locationIndex); return; }
-      if (data.editingMap && mapHasChanges()) { toast("Guarda o descarta los cambios del mapa antes de cambiar de sede."); event.target.value = String(data.locationIndex); return; }
-      const location = data.locations[index - 1];
-      if (!location || location.id === data.locationId) return;
-      data.locationIndex = index;
-      data.locationId = location.id;
-      data.floorId = "";
-      data.floors = []; data.tables = []; data.service = [];
-      if (data.editingMap) discardMapDraft();
-      await loadSalon();
-    });
+    document.getElementById("salon-location-picker")?.addEventListener("click", openLocationPicker);
     document.querySelectorAll("[data-salon-tool]").forEach((button) => button.onclick = () => { const tool = button.dataset.salonTool; if (tool === "select") { openTableEditor(mapTables().find((table) => table.id === data.selectedTableId)); return; } if (tool === "seats") { openSeatDialog(); return; } if (tool === "grid") { openGridDialog(); return; } if (tool === "floors") { openFloorsDialog(); return; } data.editorTool = tool; data.placingDoor = tool === "door"; data.cellMenu = null; data.doorMenu = null; refreshView(); });
     document.querySelectorAll("[data-add-track]").forEach((button) => button.onclick = () => changeGridCount(button.dataset.addTrack, 1));
     document.querySelectorAll("[data-door-cell]").forEach((button) => button.onclick = (event) => { event.stopPropagation(); if (!data.editingMap) return; const floor = mapFloors().find((item) => item.id === data.floorId); const [row, column, side] = button.dataset.doorCell.split(":").map((value, index) => index < 2 ? Number(value) : value); const segment = { row, column, side }; const span = Number(button.dataset.doorSpan) || 1; if (span > 1) { const horizontal = side === "top" || side === "bottom"; const rect = button.getBoundingClientRect(); const offset = horizontal ? Math.floor((event.clientX - rect.left) / rect.width * span) : Math.floor((event.clientY - rect.top) / rect.height * span); if (horizontal) segment.column += Math.max(0, Math.min(span - 1, offset)); else segment.row += Math.max(0, Math.min(span - 1, offset)); } const doors = floor.doors || []; const existing = doors.findIndex((raw) => doorHasSegment(normalizeDoor(raw, floor), segment)); if (existing < 0 && data.editorTool === "door") { if (tableCoversCell(floor.id, segment.row, segment.column)) return toast("No se puede colocar una puerta sobre una mesa."); doors.push({ ...segment, span: 1 }); floor.doors = doors; data.doorMenu = null; data.cellMenu = null; refreshView(); return; } data.cellMenu = null; data.doorMenu = { floorId: floor.id, segment, directions: doorMergeDirections(floor, segment) }; refreshView(); });
@@ -756,5 +782,5 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.querySelectorAll("[data-product-stock]").forEach((b)=>b.onclick=async()=>{const {error}=await supabase.rpc("set_catalog_stock_availability",{p_entity:"product",p_entity_id:b.dataset.productStock,p_is_available:false});if(error)toast(error.message||"No se pudo marcar fuera de stock.");else{toast("Producto marcado fuera de stock.");await refreshCatalog?.();}});
     document.querySelectorAll("[data-salon-delivered]").forEach((b)=>b.onclick=async()=>{const entry=data.service.find((item)=>item.id===b.dataset.salonDelivered);const {error}=await supabase.rpc("salon_mark_delivered",{p_entry_id:b.dataset.salonDelivered});if(error)toast(error.message);else{if(entry&&has("printing_systems"))await printTicket?.({type:"salon_order_delivered",data:{queue_entry_id:entry.id,source_order_id:entry.source_order_id,source_order_kind:entry.source_order_kind,location_id:entry.location_id,table_label:entry.table_label,note:entry.order_note,items:entry.items}});toast("Pedido marcado como entregado.");await loadSalon();}});
   }
-  return { enter, cleanup, render: renderWorkspace, bind, headerButton, enqueueOrder, cancelOrder, linkOpenOrder, getOpenOrderTable, clearOpenOrderTable, hasOpenOrderQueue, has, state: data };
+  return { enter, cleanup, render: renderWorkspace, bind, headerButton, headerLabel, enqueueOrder, cancelOrder, linkOpenOrder, getOpenOrderTable, clearOpenOrderTable, hasOpenOrderQueue, has, state: data };
 }

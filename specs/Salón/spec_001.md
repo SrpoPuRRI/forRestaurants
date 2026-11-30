@@ -9,10 +9,12 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 
 ## Diseño de la pantalla
 
-- El encabezado global conserva **Salón** y la fecha, sin el rótulo «Espacio de trabajo», un segundo título ni subtítulo dentro del contenido.
+- El encabezado global muestra **Salón** y, debajo, el nombre de la sede cuyo mapa está abierto (no la fecha), sin el rótulo «Espacio de trabajo», un segundo título ni subtítulo dentro del contenido.
 - El encabezado tiene dos posiciones circulares estables. Guardar (disquete) va a la izquierda; el control visualizador/editor (ojo/lápiz) va a la derecha y conserva su posición. En edición, Guardar aparece deshabilitado sin cambios y dorado cuando hay cambios pendientes.
 - El visualizador presenta el plano y, al costado, la cola «Listos para entregar».
-- Si el restaurante tiene más de una sede disponible para la cuenta, el encabezado superior derecho muestra un selector entero moderno (1…N) junto al nombre de la sede actual. Cambiarlo carga los pisos, mesas y estados de esa sede; el control no aparece si solo hay una sede. Las cuentas de empleado solo ven su sede asignada; administración puede cambiar entre todas las sedes activas.
+- La sede es el ámbito obligatorio del mapa: cada sede tiene sus propios pisos, mesas, puertas y estados. Un restaurante agrupa sedes, pero el mapa nunca se comparte a nivel restaurante.
+- El administrador puede consultar y editar mapas de todas las sedes activas. Si hay varias, en modo visualizador aparece un `circularOnHeader` de sede a la izquierda del botón de editar; al pulsarlo se abre una lista de sedes. El selector desaparece dentro del editor y no se muestra si solo existe una sede.
+- Los empleados solo consultan el mapa y la cola de servicio de su sede asignada. No ven el selector de sedes; el encabezado indica **Salón** y el nombre de su sede. Los permisos de configuración pueden habilitar la edición del mapa para meseros o porteros; en ese caso siguen limitados a su propia sede. La lectura y escritura quedan limitadas también por políticas y validaciones de base de datos, no solo por la interfaz.
 - El editor es una vista dedicada al mapa. Oculta la lista de pedidos listos para que el espacio de edición se concentre en el plano. La barra lateral vertical contiene, en este orden, editar mesa, agregar mesa, puerta, cantidad de sillas, filas/columnas y lista de pisos.
 
 ## Herramientas del editor
