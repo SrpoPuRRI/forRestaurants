@@ -160,6 +160,10 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     refreshView();
   }
   function requestMapExit() {
+    if (data.savingMap) {
+      toast("Espera a que termine el guardado antes de salir del editor.");
+      return;
+    }
     if (!mapHasChanges()) {
       discardMapDraft();
       return;

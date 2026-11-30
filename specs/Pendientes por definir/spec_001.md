@@ -45,7 +45,7 @@ Este documento reúne las decisiones funcionales que todavía requieren conversa
 
 - ¿Cómo se abren, transfieren, dividen y cierran las cuentas de mesa?
 - ¿Cómo se evita mostrar al mesero pedidos que todavía no están listos cuando Salón recibe pedidos abiertos?
-- ¿Qué significa fusionar mesas en los datos: cuál conserva el número y cómo se deshace?
+- La fusión de mesas es visual: conserva ambos números, agrupa las mesas vecinas y puede deshacerse desde el menú contextual; no crea una mesa física nueva.
 - ¿Cómo se identifican las mesas ocupadas, libres o con pedidos pendientes?
 - ¿Cómo se asignan pedidos y meseros a una mesa?
 
