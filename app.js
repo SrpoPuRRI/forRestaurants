@@ -10,7 +10,7 @@ import createOrderFlow from "./order-flow.js?v=20261129-salon-editor-v2";
 import createStatistics from "./statistics.js?v=20261129-paid-orders-label-v1";
 import createCashier from "./cashier.js?v=20261129-salon-editor-v2";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261129-yape-plin-editor-v3";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261130-salon-map-insets-v3";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261130-salon-map-insets-v4";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 

@@ -2237,6 +2237,12 @@ button.salon-grid-void:hover{background:color-mix(in srgb,var(--coffee) 8%,var(-
 .salon-map-context button{padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--ink);text-align:left;white-space:nowrap;cursor:pointer}
 .salon-map-context button:hover{background:color-mix(in srgb,var(--coffee) 12%,var(--surface))}
 .salon-table-dialog{width:min(440px,calc(100% - 32px));padding:24px}
+.salon-map-grid.is-editing{cursor:default}
+.salon-map-grid.is-editing[data-editor-tool="table"]{cursor:crosshair}
+.salon-map-grid.is-editing[data-editor-tool="door"]{cursor:copy}
+.salon-door-slot.is-active{background:transparent;box-shadow:none;opacity:0;pointer-events:none}
+.salon-table-size-counts{margin:14px 0 18px}
+.salon-table-size-counts button:disabled{opacity:.35;cursor:not-allowed}
 .salon-table-dialog .dialog-label{display:grid;gap:7px;margin:14px 0}
 .salon-table-dialog select,.salon-table-dialog input{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
 .salon-table-dimensions{display:grid;grid-template-columns:1fr 1fr;gap:12px}

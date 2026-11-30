@@ -22,8 +22,9 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 - Una mesa se mueve de inmediato al hacer clic, mantener presionado y arrastrar. No existe espera ni menú activado por mantenerla presionada. El cursor no cambia al pasar sobre una mesa; se convierte en mano agarrando solo durante el arrastre.
 - La mesa se suelta en una celda libre. El movimiento que cruza otra mesa o sale del mapa se rechaza y conserva la posición anterior. Las mesas ocupadas no se mueven, redimensionan, fusionan ni eliminan.
 - El lápiz es la vía para ver las acciones; no se muestra un menú de contexto al mantener una mesa.
-- Mesas nuevas se colocan al seleccionar una celda vacía, se numeran usando el primer número libre del 1 al 100 y se seleccionan automáticamente.
-- La herramienta «Agregar mesa» permanece activa después de colocar cada mesa. Para volver a seleccionar/editar, se elige otra herramienta o se hace clic en una mesa existente.
+- Mesas nuevas se colocan al seleccionar una celda vacía y se numeran usando el primer número libre del 1 al 100. Después de colocar una mesa, se desactiva la herramienta y no queda ninguna mesa seleccionada; el cursor vuelve a la normalidad. Esto aplica también en móvil.
+- Escape desactiva la herramienta activa y cierra los menús contextuales del mapa. Si hay un diálogo abierto, Escape conserva el comportamiento propio del diálogo.
+- El tamaño de una mesa se modifica con controles `+`/`−` para filas y columnas, con el mismo estilo del selector de tamaño del piso.
 - Al seleccionar una mesa, el lápiz se activa visualmente. Su editor presenta primero el número y después las dimensiones de filas y columnas. Las acciones inferiores van en el orden Cancelar, Eliminar y Guardar. Si hay mesas contiguas libres, muestra un pequeño esquema para escoger la fusión; no presenta un selector de fusión cuando no hay opciones.
 
 ### Pisos
@@ -39,7 +40,7 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 
 ### Puertas y perímetro
 
-- La herramienta de puertas permanece activa después de colocar cada puerta. Los segmentos se ofrecen en todo el perímetro visible, incluidos los lados que aparecen junto a celdas ocultas. Las puertas usan un marcador de borde más visible; al hacer clic en una puerta se abre un menú con Eliminar y las opciones de fusión contiguas que sean posibles.
+- La herramienta de puertas permanece activa después de colocar cada puerta. Los segmentos se ofrecen en todo el perímetro visible, incluidos los lados que aparecen junto a celdas ocultas. Al fusionar puertas contiguas del mismo lado, se guardan como un tramo y se dibujan como una sola puerta continua; al abrir su menú, se calcula la fusión desde el segmento que se pulsa.
 - Las puertas se guardan por piso como segmentos `{row,column,side,span}`. El segmento debe coincidir con el perímetro visible. Al cambiar el tamaño de la grilla se eliminan las puertas que quedarían fuera.
 - Las celdas del borde pueden ocultarse con **Tragar borde**. La celda deja de formar parte del área del mapa y sus vecinas expuestas pasan a integrar el perímetro, donde pueden colocarse puertas. Una celda vacía ofrece **Restaurar**.
 - Solo se puede ocultar una celda del perímetro que no contenga una mesa o una puerta. El editor impide dejar toda una fila o columna oculta. Las celdas interiores no se pueden ocultar. Un clic fuera del mapa o Escape cierra el menú contextual.
