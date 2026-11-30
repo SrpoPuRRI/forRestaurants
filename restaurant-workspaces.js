@@ -307,6 +307,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       data.deletingTableIds = [];
       toast("Mapa de Salón guardado.");
     } catch (error) {
+      console.error("salon_map_save_failed", { code: error?.code || null, message: error?.message || String(error), details: error?.details || null, hint: error?.hint || null });
       toast(mapErrorMessage(error));
     } finally {
       data.savingMap = false;
