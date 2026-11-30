@@ -1,5 +1,7 @@
 # Black&White POS — Salón 001
 
+La pantalla de Salón usa el título y la fecha del encabezado global; no repite el rótulo «Espacio de trabajo», el título «Salón» ni un subtítulo dentro del contenido. La acción «Editar mapa» vive en el encabezado global como un **circularOnHeader** con SVG de lápiz y etiqueta accesible. Al activar la edición, las acciones para crear piso/mesa y ajustar el piso aparecen junto al mapa.
+
 **Estado:** Especificación parcial; mapa, edición y cola implementados localmente, pendientes de aplicar y verificar en Supabase  
 **Tipo:** Pestaña opcional por restaurante.
 

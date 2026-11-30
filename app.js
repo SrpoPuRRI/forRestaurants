@@ -10,7 +10,7 @@ import createOrderFlow from "./order-flow.js?v=20261129-cash-close-cancel-v2";
 import createStatistics from "./statistics.js?v=20261129-paid-orders-label-v1";
 import createCashier from "./cashier.js?v=20261129-cash-close-cancel-v2";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261129-yape-plin-editor-v3";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261129-salon-header-edit-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -773,6 +773,7 @@ function shell() {
     shownLabel +
     '</span></div></div><div class="top-right">' +
     (s.page === "account" ? appearance.buttonMarkup() : "") +
+    (s.page === "salon" ? workspaces.headerButton() : "") +
     (["orders", "cash"].includes(s.page) ? cashier.headerButton() : "") +
     '<button class="btn secondary" id="logout" style="padding:8px 10px;font-size:10px">Salir</button></div></header><div class="content">' +
     page() +
