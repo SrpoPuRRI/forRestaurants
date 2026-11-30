@@ -37,7 +37,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   function renderPaymentCards() {
     const cards = methods.filter((method) => !method.bank || paymentName(method.key).trim()).map((method) => {
       const title = method.bank ? (paymentName(method.key).trim() ? `Cuenta bancaria: ${paymentName(method.key).trim()}` : "Cuenta bancaria") : method.label;
-      return `<button type="button" class="payment-method-card ${paymentEnabled(method.key) ? "is-enabled" : ""}" data-edit-payment="${method.key}" aria-label="Configurar ${esc(title)}"><span class="payment-method-title">${esc(title)}</span><span class="payment-method-bottom">${paymentColorMarkup(paymentColor(method.key))}${method.key === "cash" ? '<span class="payment-required-label">Obligatorio</span>' : `<span class="payment-method-switch ${paymentEnabled(method.key) ? "is-on" : ""}" aria-hidden="true"><i></i></span>`}</span></button>`;
+      return `<button type="button" class="payment-method-card ${paymentEnabled(method.key) ? "is-enabled" : ""}" data-edit-payment="${method.key}" aria-label="Configurar ${esc(title)}"><span class="payment-method-title">${esc(title)}</span><span class="payment-method-bottom">${paymentColorMarkup(paymentColor(method.key))}${method.key === "cash" ? "" : `<span class="payment-method-switch ${paymentEnabled(method.key) ? "is-on" : ""}" aria-hidden="true"><i></i></span>`}</span></button>`;
     });
     methods.filter((method) => method.bank && !paymentName(method.key).trim()).forEach((method) => {
       cards.push(`<button type="button" class="payment-method-add" data-edit-payment="${method.key}" aria-label="Agregar cuenta bancaria"><span>＋</span></button>`);
@@ -55,7 +55,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const currentColor = paymentColor(key);
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog payment-method-dialog";
-    dialog.innerHTML = `<form method="dialog"><div class="panel-title">${method.bank && !currentName ? "Agregar cuenta bancaria" : `Configurar ${esc(currentName || method.label)}`}</div><p class="meta">Define cómo se registra este medio de pago en el restaurante.</p>${method.bank ? `<label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" required value="${esc(currentName)}" placeholder="Ej. BBVA"></label>` : `<div class="payment-method-editor-name">${esc(method.label)}</div>`}<div class="settings-checks payment-method-editor-options">${required ? '<span class="payment-method-fixed">Siempre disponible · Manual</span>' : `<label class="settings-check"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span>Activado</span></label><label class="settings-check"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span>Manual</span></label>`}${method.automatic ? `<label class="settings-check"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""} ${method.bank || key === "yape" || key === "plin" ? "disabled title='Integración automática pendiente'" : ""}><span>Automático</span></label>` : ""}</div>${method.bank ? '<p class="meta">El modo automático requiere un dispositivo Culqi compatible y configurado para esta cuenta bancaria. La conexión Culqi aún está pendiente.</p>' : ""}${(key === "yape" || key === "plin") ? '<p class="meta">El cobro automático estará disponible al integrar un proveedor compatible.</p>' : ""}<div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece este método.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><label class="settings-field payment-color-picker" ${currentColor ? "" : "hidden"}><span>Seleccionar color</span><input name="color" type="color" value="${safeHex(currentColor, "#777777")}"></label></div><p class="password-error" role="alert"></p><div class="dialog-actions">${method.bank && currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply>Aceptar</button></div></form>`;
+    dialog.innerHTML = `<form method="dialog">${required ? "" : `<div class="panel-title">${method.bank && !currentName ? "Agregar cuenta bancaria" : `Configurar ${esc(currentName || method.label)}`}</div><p class="meta">Define cómo se registra este medio de pago en el restaurante.</p>`}${method.bank ? `<label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" required value="${esc(currentName)}" placeholder="Ej. BBVA"></label>` : `<div class="payment-method-editor-name">${esc(method.label)}</div>`}<div class="settings-checks payment-method-editor-options">${required ? '<span class="payment-method-fixed">Siempre disponible · Manual</span>' : `<label class="settings-check"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span>Activado</span></label><label class="settings-check"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span>Manual</span></label>`}${method.automatic ? `<label class="settings-check"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""} ${method.bank || key === "yape" || key === "plin" ? "disabled title='Integración automática pendiente'" : ""}><span>Automático</span></label>` : ""}</div>${method.bank ? '<p class="meta">El modo automático requiere un dispositivo Culqi compatible y configurado para esta cuenta bancaria. La conexión Culqi aún está pendiente.</p>' : ""}${(key === "yape" || key === "plin") ? '<p class="meta">El cobro automático estará disponible al integrar un proveedor compatible.</p>' : ""}<div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece este método.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div><p class="password-error" role="alert"></p><div class="dialog-actions">${method.bank && currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply>Aceptar</button></div></form>`;
     document.body.appendChild(dialog);
     dialog.showModal();
     const activeToggle = dialog.querySelector('[name="enabled"]');
@@ -66,9 +66,11 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (manualToggle && !required) manualToggle.disabled = !activeToggle?.checked;
     };
     activeToggle?.addEventListener("change", syncOptions);
-    colorToggle?.addEventListener("change", () => dialog.querySelector(".payment-color-picker").hidden = !colorToggle.checked);
+    const colorPicker = dialog.querySelector(".payment-color-picker");
+    colorToggle?.addEventListener("change", () => colorPicker.hidden = !colorToggle.checked);
     syncOptions();
-    dialog.querySelector(".payment-color-picker").hidden = !colorToggle.checked;
+    colorPicker.hidden = !colorToggle.checked;
+    bindBWColorSelector(colorPicker, currentColor);
     dialog.querySelector("[data-payment-cancel]").onclick = () => dialog.close();
     dialog.querySelector("[data-payment-remove]")?.addEventListener("click", () => {
       paymentInput(key, "name").value = "";
@@ -90,7 +92,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (!required) paymentInput(key, "enabled").checked = Boolean(activeToggle?.checked);
       paymentInput(key, "manual").checked = required || Boolean(manualToggle?.checked);
       paymentInput(key, "automatic").checked = !required && Boolean(autoToggle?.checked);
-      paymentInput(key, "color").value = colorToggle.checked ? dialog.querySelector('[name="color"]').value : "";
+      paymentInput(key, "color").value = colorToggle.checked ? colorPicker.querySelector('[data-bw-color-value]').value : "";
       dialog.close();
       const cards = document.getElementById("payment-method-cards");
       if (cards) cards.innerHTML = renderPaymentCards();
@@ -120,6 +122,60 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   const roleDefaults = (role) => ({ restaurant_id: state.restaurantId, role_id: role.id, rankings_products: false, rankings_variants: false, rankings_addons: false, rankings_categories: false, order_minimum_allowed: false, order_maximum_allowed: false, corrections_allowed: false });
   const check = (key, label, value, extra = "") => `<label class="settings-check"><input type="checkbox" data-setting="${key}" ${value ? "checked" : ""} ${extra}><span>${label}</span></label>`;
   const safeHex = (value, fallback) => /^#[0-9a-f]{6}$/i.test(String(value || "")) ? value : fallback;
+  const rgbToHsv = (hex) => {
+    const value = safeHex(hex, "#777777").slice(1);
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
+    let h = 0;
+    if (delta) h = max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+    return { h: (h * 60 + 360) % 360, s: max ? delta / max : 0, v: max };
+  };
+  const hsvToHex = (h, s, v) => {
+    const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+    const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return `#${[r, g, b].map((n) => Math.round((n + m) * 255).toString(16).padStart(2, "0")).join("")}`;
+  };
+  function renderBWColorSelector(color) {
+    const initial = safeHex(color, "#9b7847");
+    return `<div class="bw-color-selector" data-bw-color-selector><div class="bw-color-plane" data-bw-color-plane role="slider" tabindex="0" aria-label="Saturación y luminosidad"><i data-bw-color-marker></i></div><div class="bw-color-controls"><div class="bw-color-hue-row"><span class="bw-color-preview" data-bw-color-preview></span><input data-bw-color-hue type="range" min="0" max="359" value="28" aria-label="Tono"></div><label class="bw-color-hex"><span>HEX</span><input data-bw-color-hex maxlength="7" value="${initial}" spellcheck="false" aria-label="Código hexadecimal del color"></label></div><input type="hidden" data-bw-color-value value="${initial}"></div>`;
+  }
+  function bindBWColorSelector(root, initial) {
+    const plane = root.querySelector("[data-bw-color-plane]"), hue = root.querySelector("[data-bw-color-hue]"), marker = root.querySelector("[data-bw-color-marker]"), hex = root.querySelector("[data-bw-color-hex]"), value = root.querySelector("[data-bw-color-value]"), preview = root.querySelector("[data-bw-color-preview]");
+    const hsv = rgbToHsv(initial || "#9b7847");
+    let saturation = hsv.s, brightness = hsv.v, hueValue = hsv.h;
+    const sync = (updateHex = true) => {
+      const color = hsvToHex(hueValue, saturation, brightness);
+      plane.style.setProperty("--bw-hue", `hsl(${hueValue} 100% 50%)`);
+      marker.style.left = `${saturation * 100}%`; marker.style.top = `${(1 - brightness) * 100}%`;
+      preview.style.background = color; value.value = color;
+      if (updateHex) hex.value = color;
+      hue.value = String(Math.round(hueValue));
+    };
+    const point = (event) => {
+      const rect = plane.getBoundingClientRect();
+      saturation = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      brightness = 1 - Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+      sync();
+    };
+    plane.addEventListener("pointerdown", (event) => { plane.setPointerCapture(event.pointerId); point(event); });
+    plane.addEventListener("pointermove", (event) => { if (plane.hasPointerCapture(event.pointerId)) point(event); });
+    plane.addEventListener("keydown", (event) => {
+      const step = event.shiftKey ? 0.05 : 0.01;
+      if (event.key === "ArrowLeft") saturation -= step;
+      else if (event.key === "ArrowRight") saturation += step;
+      else if (event.key === "ArrowUp") brightness += step;
+      else if (event.key === "ArrowDown") brightness -= step;
+      else return;
+      event.preventDefault(); saturation = Math.max(0, Math.min(1, saturation)); brightness = Math.max(0, Math.min(1, brightness)); sync();
+    });
+    hue.addEventListener("input", () => { hueValue = Number(hue.value); sync(); });
+    hex.addEventListener("change", () => {
+      const normalized = hex.value.startsWith("#") ? hex.value : `#${hex.value}`;
+      if (!/^#[0-9a-f]{6}$/i.test(normalized)) { hex.value = value.value; return; }
+      const next = rgbToHsv(normalized); hueValue = next.h; saturation = next.s; brightness = next.v; sync();
+    });
+    sync();
+  }
   const TICKET_FORMAT_DEFAULTS = Object.freeze({
     margin_top_mm: 0, margin_right_mm: 0, margin_bottom_mm: 0, margin_left_mm: 0,
     min_height_mm: 0, font_family: "device", font_size_pt: 12,

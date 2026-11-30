@@ -1,4 +1,4 @@
-export default function createCashier({ state, supabase, render: rerender, esc, money, verifyPassword, toast }) {
+export default function createCashier({ state, supabase, render: rerender, esc, money, verifyPassword, toast, onCashClosed = () => {} }) {
   const data = {
     session: { is_open: false },
     busy: false,
@@ -140,6 +140,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         if (closing) {
           const { error: closeError } = await supabase.rpc("close_cash_session");
           if (closeError) throw closeError;
+          await onCashClosed();
           toast("Caja cerrada.");
         } else {
           const { error: openError } = await supabase.rpc("open_cash_session", { p_opening_amount: openingAmount });

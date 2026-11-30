@@ -3204,6 +3204,7 @@ export default function createOrderFlow({
     reloadCatalog: loadCatalog,
     cleanup,
     hasActiveOrder: () => Boolean(data.activeDraft || data.activeOpen),
+    refreshOpenOrders: () => refreshOpenOrders(false),
     printTicket,
   };
 }

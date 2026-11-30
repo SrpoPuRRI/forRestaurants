@@ -24,7 +24,7 @@ Configuración siempre está disponible. Además de ajustes generales, administr
 
 ## Métodos de pago configurables
 
-El administrador configura los métodos desde tarjetas seleccionables; al abrir una tarjeta aparece su editor. Efectivo es obligatorio y no tiene interruptor para desactivarlo; su operación es siempre manual. Su color sí es opcional: un switch de color muestra u oculta el selector, y al apagarlo el color vuelve a `null`. Yape y Plin empiezan apagados. Hay dos espacios bancarios opcionales como máximo; al inicio ambos aparecen como tarjetas vacías para agregar una cuenta. Una cuenta bancaria configurada muestra el nombre que el restaurante le asignó.
+El administrador configura los métodos desde tarjetas seleccionables; al abrir una tarjeta aparece su editor. Efectivo siempre está disponible y opera en modo manual; la interfaz no le muestra la etiqueta «Obligatorio» ni permite apagarlo. Su color es opcional: un switch muestra u oculta el componente propio **B&WColorSelector**; al apagarlo, el color vuelve a `null`. El selector permite elegir color con un plano de saturación/luminosidad, una barra de tono y un campo HEX, sin abrir el selector nativo del navegador. Yape y Plin empiezan apagados. Hay dos espacios bancarios opcionales como máximo; al inicio ambos aparecen como tarjetas vacías para agregar una cuenta. Una cuenta bancaria configurada muestra el nombre que el restaurante le asignó.
 
 | Método | Manual | Automático |
 | --- | --- | --- |
