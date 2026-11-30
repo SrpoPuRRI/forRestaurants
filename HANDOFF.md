@@ -139,7 +139,8 @@ El catálogo de administración solo crea productos estándar. Ingreso/Egreso se
 
 - La UI permite elegir cualquier método manual habilitado para un pago global y para los movimientos especiales. El pago dividido de productos estándar sigue siendo específicamente entre Yape y Efectivo; un split genérico entre cualquier pareja de métodos no está implementado.
 - Métodos automáticos no tienen proveedor integrado y siguen deshabilitados.
-- No hay ciclo completo de anulaciones, devolución financiera, caja ni control de turnos.
+- Caja y cobros de pedidos: se implementan con `202611290001_cash_transactions.sql` y `202611290002_cash_sessions_and_order_gates.sql`. La caja persiste apertura/cierre por turno numerado, requiere contraseña desde la interfaz, y la base bloquea crear/modificar/pagar pedidos si no existe una sesión abierta. Si Salón es una necesidad activa, se requiere tener al menos una mesa configurada. El pago crea movimientos positivos por método de pago; Pedidos pagados sigue siendo la fuente del total vendido y se muestra aparte del saldo de caja. Los movimientos del pedido no llevan concepto.
+- Pendiente: automatizar el cierre cinco minutos antes del siguiente turno y reabrir turnos cerrados. No hay todavía una configuración de turnos de caja; `account_schedules` es horario individual de asistencia y no se debe usar como sustituto sin decisión del producto. El cierre automático necesita un horario explícito de turnos y un proceso programado. También sigue pendiente registrar pagos manuales de Caja que no estén asociados a un pedido y el arqueo.
 - Los switches de importe menor/mayor son visibilidad de Estadísticas, no límites de cobro. La migración `202611130006_statistics_order_extremes.sql` limpia valores numéricos heredados y elimina su validación de `record_paid_order`.
 
 ## Estadísticas y Caja
@@ -150,7 +151,7 @@ El catálogo de administración solo crea productos estándar. Ingreso/Egreso se
 - El desglose lista métodos activos para cobro manual; con solo efectivo se oculta, y no deben aparecer métodos desactivados.
 - El historial sí conserva movimientos Erróneos con aviso. Ingreso/Egreso participa en saldo neto con signo; productos especiales no cuentan como unidades de productos vendidos.
 
-**Caja aún es diseño/spec, no flujo terminado:** hay una propuesta de boolean abierta/cerrada, registro mensual por turnos con timestamps, cierre manual con contraseña y cierre automático cerca del siguiente turno. El fin de turno no debe cerrar automáticamente la caja. No decir que esto ya existe en producción. Ver `specs/Estadísticas/spec_001.md`.
+**Caja:** apertura/cierre persistidos y asociación de movimientos a la sesión ya están implementados localmente mediante `cash_sessions`; el backend bloquea pedidos sin Caja abierta. La automatización de turnos aún no está implementada porque falta definir la fuente y el editor de horarios de turno de Caja. Ver `specs/Estadísticas/spec_001.md`.
 
 La migración `202611130003_restaurant_color_schemes.sql` es necesaria para la última versión de Configuración; no se aplicó desde este entorno. El esquema activo es compartido por restaurante y el tema claro/oscuro es una preferencia personal por navegador (`localStorage`). El botón para cambiar tema solo aparece en la pestaña Cuenta.
 

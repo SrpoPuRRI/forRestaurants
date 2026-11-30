@@ -20,7 +20,7 @@ El mes actual solo se puede exportar. No se debe ofrecer ni aceptar su eliminaci
 - Pedidos abiertos, su cierre/cancelación y datos relacionados con cocina, salón y delivery que tengan fecha de actividad.
 - Asistencia: entradas, salidas y correcciones, usando la fecha efectiva del evento y conservando también cuándo se registró/corrigió.
 - Alta de cuentas y sedes como eventos históricos.
-- Apertura y cierre de caja cuando exista un registro de turno/caja.
+- Apertura y cierre persistidos de Caja (`cash_sessions`).
 - Otros registros operativos con fecha y relación al restaurante que se incorporen a la arquitectura.
 
 Los meses y límites de mes se calculan con la zona horaria del negocio, inicialmente `America/Lima`; no con la zona horaria del navegador ni con UTC. El inventario debe considerar tanto la fecha del suceso como la fecha de registro cuando ambas sean relevantes para auditoría.
@@ -45,9 +45,9 @@ La eliminación debe devolver un resumen de lo eliminado y no dejar pedidos parc
 - Los pedidos abiertos están en `open_orders`; también existen registros para colas de cocina, servicio de salón y sus eventos.
 - La asistencia está en `attendance_records`, con `occurred_at` y `recorded_at`.
 - Cuentas y sedes tienen `created_at`, pero no existe un registro de auditoría independiente para su alta/baja/cambios.
-- En las migraciones revisadas no se encontró una tabla de sesiones/turnos de caja con eventos de apertura y cierre. `closed_cashier` es un estado de pedido, no un historial de turno de caja.
+- `cash_sessions` conserva desde su despliegue las aperturas y cierres; `closed_cashier` sigue siendo un estado de pedido, no un historial de turno de caja.
 
-Por esto, el inventario mensual puede derivar varias categorías del esquema existente, pero el historial de altas/cambios de cuentas y sedes, y las aperturas/cierres de caja, requieren instrumentación propia antes de poder exportarse fielmente. No se debe inventar esa historia a partir del estado actual.
+El inventario mensual incluye sesiones de Caja por hora de apertura o cierre, además de las transacciones. No se debe inventar historia anterior al despliegue de `cash_sessions`.
 
 ## Implementación entregada localmente
 
@@ -63,7 +63,7 @@ Se implementó localmente la UI, la Edge Function `setter-admin` y la migración
 
 ## Límites que deben comunicarse
 
-- En el esquema revisado no existe una tabla de turnos de caja; `closed_cashier` es un estado del pedido, no apertura/cierre de caja. Por tanto, no se puede exportar ni purgar historial de sesiones de caja hasta que esa arquitectura exista.
+- `cash_sessions` ya se exporta en una hoja propia y se incluye en el conteo mensual. La purga elimina sesiones históricas solo cuando ya no están referenciadas por pedidos o movimientos de otra fecha.
 - Los eventos de cuenta/sede comienzan a registrarse después de aplicar esta migración. No se reconstruye historia antigua que la base no guardó.
 - El XLSX `Black&White Setter Data v1` contiene hojas para pedidos pagados, transacciones de Caja, líneas, agregados, correcciones, asistencia, historial de cuentas/sedes, pedidos abiertos/cerrados, cocina, salón e impresión. Fechas se exportan como valores ISO originales, con zona del libro identificada como `America/Lima`.
 - **No desplegado ni aplicado en producción desde este entorno.** Antes de activar el botón de borrado en producción, respaldar/exportar meses necesarios, aplicar la migración y desplegar la Edge Function `setter-admin` actualizada. La purga es irreversible.

@@ -6,10 +6,10 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261129-cash-nav-v1";
+import createOrderFlow from "./order-flow.js?v=20261129-cash-session-gate-v1";
 import createStatistics from "./statistics.js?v=20261129-paid-orders-label-v1";
-import createCashier from "./cashier.js?v=20261129-cash-transactions-v1";
-import createRestaurantSettings from "./restaurant-settings.js?v=20261128-payment-method-cards-v2";
+import createCashier from "./cashier.js?v=20261129-persistent-cash-sessions-v1";
+import createRestaurantSettings from "./restaurant-settings.js?v=20261129-cash-payment-color-v1";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
@@ -190,6 +190,7 @@ const s = {
   settingsLoading: false,
   settingsError: "",
   printingDeviceStatuses: [],
+  cashSession: null,
 };
 
 //Función de formateo de textos: Fuente W3WSchools
@@ -286,6 +287,7 @@ orderFlow = createOrderFlow({
   money,
   esc,
   workspaces,
+  ensureCashOpen: () => cashier.ensureOpen(),
 });
 const cashier = createCashier({
   state: s,

@@ -1,8 +1,6 @@
 export default function createCashier({ state, supabase, render: rerender, esc, money, verifyPassword, toast }) {
   const data = {
-    isOpen: false,
-    openedAt: null,
-    openingAmount: 0,
+    session: { is_open: false },
     busy: false,
     transactions: [],
     loadingTransactions: false,
@@ -32,30 +30,13 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     return `<button type="button" class="circular-on-header cash-header-button" id="cash-nav" aria-label="${returning ? "Volver al flujo de pedidos" : "Abrir Caja"}" title="${returning ? "Flujo de pedidos" : "Caja"}">${returning ? ordersIcon() : cajaIcon()}</button>`;
   }
 
-  function sessionTransactions() {
-    if (!data.openedAt) return data.transactions;
-    const opened = new Date(data.openedAt).getTime();
-    return data.transactions.filter((tx) => new Date(tx.occurred_at).getTime() >= opened);
-  }
-
-  function amountFor(source) {
-    return sessionTransactions()
-      .filter((tx) => tx.source === source)
-      .reduce((sum, tx) => sum + (tx.direction === "out" ? -Number(tx.amount) : Number(tx.amount)), 0);
-  }
-
-  function sessionTotal() {
-    return sessionTransactions().reduce(
-      (sum, tx) => sum + (tx.direction === "out" ? -Number(tx.amount) : Number(tx.amount)),
-      Number(data.openingAmount || 0),
-    );
-  }
-
   function render() {
+    const session = data.session || { is_open: false };
+    const isOpen = Boolean(session.is_open);
     return `<section class="cash-page">
-      <section class="cash-overview ${data.isOpen ? "is-open" : "is-closed"}">
-        <div class="cash-overview-name"><strong>Caja</strong><span class="cash-state-pill">${data.isOpen ? "ABIERTA" : "CAJA CERRADA"}</span></div>
-        ${data.isOpen ? `<div class="cash-summary"><article><span>Abierto por</span><strong>${esc(state.user || "—")}</strong></article><article><span>Abierta el</span><strong>${esc(formatTimestamp(data.openedAt))}</strong></article><article><span>Monto al iniciar</span><strong>${money(data.openingAmount)}</strong></article><article><span>Pagos automáticos</span><strong data-cash-summary="provider">${money(amountFor("provider"))}</strong></article><article><span>Pagos manuales</span><strong data-cash-summary="manual">${money(amountFor("manual"))}</strong></article><article><span>Pagos al registrar pedidos</span><strong data-cash-summary="order_payment">${money(amountFor("order_payment"))}</strong></article><article><span>Total</span><strong data-cash-summary="total">${money(sessionTotal())}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>` : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
+      <section class="cash-overview ${isOpen ? "is-open" : "is-closed"}">
+        <div class="cash-overview-name"><strong>Caja</strong><span class="cash-state-pill">${isOpen ? `ABIERTA · TURNO ${Number(session.shift_number) || 1}` : "CAJA CERRADA"}</span></div>
+        ${isOpen ? `<div class="cash-summary"><article><span>Abierto por</span><strong>${esc(session.opened_by || "—")}</strong></article><article><span>Abierta el</span><strong>${esc(formatTimestamp(session.opened_at))}</strong></article><article><span>Monto al iniciar</span><strong>${money(session.opening_amount)}</strong></article><article><span>Pedidos pagados</span><strong>${money(session.sales_total)}</strong></article><article><span>Movimientos netos</span><strong>${money(session.net_movements)}</strong></article><article><span>Efectivo esperado</span><strong>${money(session.cash_balance)}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>` : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
       </section>
       <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">Transacciones</div><div class="meta">Pagos automáticos recibidos y pagos manuales asociados a pedidos.</div></div><div class="cash-transaction-actions"><span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn secondary" disabled title="El registro manual desde Caja aún no está habilitado">Registrar pago manual</button></div></div>
         <div class="cash-table-wrap"><table class="cash-transactions-table"><thead><tr><th>Fecha y hora</th><th>Tipo</th><th>Detalle</th><th>Sede</th><th>Pedido</th><th>Registrado por</th><th class="numeric">Importe</th></tr></thead><tbody id="cash-transactions-body">${renderRows()}</tbody></table></div>
@@ -81,10 +62,36 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     if (body) body.innerHTML = renderRows();
     const count = document.querySelector(".cash-count");
     if (count) count.textContent = String(data.transactions.length);
-    document.querySelector('[data-cash-summary="provider"]')?.replaceChildren(document.createTextNode(money(amountFor("provider"))));
-    document.querySelector('[data-cash-summary="manual"]')?.replaceChildren(document.createTextNode(money(amountFor("manual"))));
-    document.querySelector('[data-cash-summary="order_payment"]')?.replaceChildren(document.createTextNode(money(amountFor("order_payment"))));
-    document.querySelector('[data-cash-summary="total"]')?.replaceChildren(document.createTextNode(money(sessionTotal())));
+  }
+
+  function explainCashError(error) {
+    const message = String(error?.message || error || "");
+    if (message.includes("cash_session_closed")) return "Abre la caja antes de crear o pagar pedidos.";
+    if (message.includes("cash_session_already_open")) return "La caja ya está abierta en este restaurante.";
+    if (message.includes("cash_opening_amount_invalid")) return "Ingresa un monto inicial válido.";
+    if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
+    if (message.includes("cash_permission_denied")) return "Tu rol no tiene permiso para operar la caja.";
+    if (message.includes("active_account_required")) return "Tu cuenta no está activa en este restaurante.";
+    return message || "No se pudo completar la operación de caja.";
+  }
+
+  async function refreshStatus() {
+    if (!supabase) throw new Error("No hay conexión con la base de datos.");
+    const { data: status, error } = await supabase.rpc("get_cashier_status");
+    if (error) throw error;
+    const prior = JSON.stringify(data.session);
+    data.session = status && typeof status === "object" ? status : { is_open: false };
+    state.cashSession = data.session;
+    return { ...data.session, _changed: prior !== JSON.stringify(data.session) };
+  }
+
+  async function ensureOpen() {
+    let session;
+    try { session = await refreshStatus(); }
+    catch (error) { throw new Error(explainCashError(error)); }
+    if (!session.is_open) throw new Error("Abre la caja antes de crear o pagar pedidos.");
+    if (session.salon_required && !session.salon_tables_configured) throw new Error("Configura al menos una mesa en Salón antes de tomar pedidos.");
+    return session;
   }
 
   async function loadTransactions(force = false) {
@@ -131,21 +138,23 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       try {
         await verifyPassword(password);
         if (closing) {
-          data.isOpen = false;
-          data.openedAt = null;
-          data.openingAmount = 0;
+          const { error: closeError } = await supabase.rpc("close_cash_session");
+          if (closeError) throw closeError;
           toast("Caja cerrada.");
         } else {
-          data.isOpen = true;
-          data.openedAt = new Date().toISOString();
-          data.openingAmount = openingAmount;
+          const { error: openError } = await supabase.rpc("open_cash_session", { p_opening_amount: openingAmount });
+          if (openError) throw openError;
           toast("Caja abierta.");
         }
+        await refreshStatus();
+        await loadTransactions(true);
         d.close();
         data.busy = false;
         rerender();
       } catch (cause) {
-        error.textContent = cause?.message || "No se pudo validar la contraseña.";
+        error.textContent = cause?.message && !cause.message.includes("cash_") && !cause.message.includes("active_account_required")
+          ? cause.message
+          : explainCashError(cause);
         button.disabled = false;
       } finally {
         data.busy = false;
@@ -157,14 +166,22 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   function bind() {
     document.querySelector("#start-cash")?.addEventListener("click", () => dialog());
     document.querySelector("#close-cash")?.addEventListener("click", () => dialog({ closing: true }));
-    document.querySelector("#refresh-cash-transactions")?.addEventListener("click", () => loadTransactions(true));
-    loadTransactions();
+    document.querySelector("#refresh-cash-transactions")?.addEventListener("click", async () => {
+      const button = document.querySelector("#refresh-cash-transactions");
+      if (button) button.disabled = true;
+      try { await Promise.all([refreshStatus(), loadTransactions(true)]); }
+      catch (error) { data.transactionError = explainCashError(error); }
+      finally { if (button) button.disabled = false; }
+      rerender();
+    });
+    Promise.all([refreshStatus().catch((error) => { data.transactionError = explainCashError(error); return { _changed: false }; }), loadTransactions()]).then(([status]) => {
+      if (state.page === "cash" && status?._changed) rerender();
+    });
   }
 
   function reset() {
-    data.isOpen = false;
-    data.openedAt = null;
-    data.openingAmount = 0;
+    data.session = { is_open: false };
+    state.cashSession = null;
     data.busy = false;
     data.transactions = [];
     data.loadingTransactions = false;
@@ -172,5 +189,5 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     data.transactionsLoaded = false;
   }
 
-  return { headerButton, render, bind, reset };
+  return { headerButton, render, bind, reset, ensureOpen, refreshStatus };
 }

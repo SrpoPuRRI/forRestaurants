@@ -7,6 +7,7 @@ export default function createOrderFlow({
   money,
   esc,
   workspaces,
+  ensureCashOpen,
 }) {
   const data = {
     loading: false,
@@ -55,6 +56,18 @@ export default function createOrderFlow({
     const decimals = text.split(".")[1] || "";
     return decimals.length <= 1 || /^0+$/.test(decimals.slice(1));
   };
+  async function requireOpenCash() {
+    if (typeof ensureCashOpen === "function") return ensureCashOpen();
+    if (!state.cashSession?.is_open) throw new Error("Abre la caja antes de crear o pagar pedidos.");
+    return state.cashSession;
+  }
+  function explainOrderOperationError(error) {
+    const message = String(error?.message || error || "");
+    if (message.includes("cash_session_closed")) return "Abre la caja antes de crear o pagar pedidos.";
+    if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
+    if (message.includes("cash_permission_denied")) return "Tu rol no tiene permiso para operar la caja.";
+    return message || "No se pudo completar la operación.";
+  }
   const paymentMethodLabels = {
     cash: "Efectivo",
     yape: "Yape",
@@ -1286,6 +1299,8 @@ export default function createOrderFlow({
       toast("Agrega al menos un producto o movimiento.");
       return;
     }
+    try { await requireOpenCash(); }
+    catch (error) { toast(explainOrderOperationError(error)); return; }
     try {
       await refreshPaymentMethods();
     } catch (error) {
@@ -1513,9 +1528,7 @@ export default function createOrderFlow({
 
         } catch (error) {
           button.disabled = false;
-          errorBox.textContent =
-            error?.message ||
-            "No se pudo registrar el pago. Revisa tu conexión e inténtalo otra vez.";
+          errorBox.textContent = explainOrderOperationError(error) || "No se pudo registrar el pago. Revisa tu conexión e inténtalo otra vez.";
           if (error?.code === "40001") {
             errorBox.textContent =
               "El pedido cambió mientras registrabas el pago. Se actualizará; vuelve a intentarlo.";
@@ -1732,13 +1745,15 @@ export default function createOrderFlow({
       toast("Agrega al menos un producto antes de registrar el pedido.");
       return;
     }
+    try { await requireOpenCash(); }
+    catch (error) { toast(explainOrderOperationError(error)); return; }
     const { data: id, error } = await supabase.rpc("create_open_order", {
       p_location_id: data.activeDraft.location_id || currentLocationId(),
       p_note: data.activeDraft.note || null,
       p_items: toRpcItems(data.activeDraft.items),
     });
     if (error) {
-      toast(error.message || "No se pudo publicar el pedido.");
+      toast(explainOrderOperationError(error));
       return;
     }
     data.activeOpen = {
@@ -1801,7 +1816,7 @@ export default function createOrderFlow({
           toast(
             error.code === "40001"
               ? "Otra persona modificó este pedido; se cargará la versión más reciente."
-              : error.message || "No se pudo guardar el pedido compartido.",
+              : explainOrderOperationError(error),
           );
           await refreshActiveOpenOrder(false);
           break;
@@ -1833,6 +1848,8 @@ export default function createOrderFlow({
       render();
       return;
     }
+    try { await requireOpenCash(); }
+    catch (error) { toast(explainOrderOperationError(error)); return; }
     const order = data.openOrders.find((x) => x.order_id === id);
     if (!order) return;
     data.activeOpen = {
@@ -2902,13 +2919,10 @@ export default function createOrderFlow({
           render();
         }),
     );
-    document.getElementById("new-order")?.addEventListener("click", () => {
-      data.activeDraft = {
-        location_id: currentLocationId(),
-        items: [],
-        note: "",
-        showNotes: false,
-      };
+    document.getElementById("new-order")?.addEventListener("click", async () => {
+      try { await requireOpenCash(); }
+      catch (error) { toast(explainOrderOperationError(error)); return; }
+      data.activeDraft = { location_id: currentLocationId(), items: [], note: "", showNotes: false };
       data.activeOpen = null;
       render();
     });
