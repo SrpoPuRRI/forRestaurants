@@ -32,6 +32,7 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 
 - No hay botón «Añadir piso» fijo en el mapa. El control de lista abre una interfaz compacta con todos los pisos; seleccionar uno abre ese piso. Desde la lista se pueden agregar y eliminar pisos.
 - La creación solicita nombre y dimensiones iniciales. Se pueden eliminar pisos vacíos; primero se deben eliminar o mover sus mesas.
+- El modal de creación presenta filas y columnas con controles `+ / valor / −`, entre 3 y 30, en vez de los controles numéricos nativos del navegador.
 - Las operaciones se mantienen en el borrador hasta guardar. El último piso también se puede quitar si el borrador queda sin mesas.
 
 ### Sillas
@@ -58,7 +59,7 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 - Al entrar al editor se crea una copia local del mapa. Todos los cambios —pisos, mesas, sillas, proporciones de grilla, puertas y celdas ocultas— se muestran en vivo en esa copia y no se persisten automáticamente.
 - El botón dorado de guardar solo se habilita si el borrador difiere del estado inicial. Durante el guardado se deshabilita.
 - Al volver al visualizador con cambios pendientes se ofrecen **Continuar editando** y **Salir sin guardar**. La primera opción conserva el borrador; la segunda lo descarta íntegramente. Cancelar un modal conserva el borrador sin aplicar los cambios internos a ese modal.
-- El guardado llama `salon_save_map_v3` en una sola transacción. La RPC reutiliza las validaciones de `salon_save_map_v2` y valida además celdas ocultas, filas/columnas completas y puertas que sigan el perímetro real. Un error conserva el borrador para corregir y volver a intentar.
+- El guardado usa `salon_save_map_v2` para mapas básicos sin puertas ni celdas ocultas. Si el mapa incluye esos elementos, llama `salon_save_map_v3`, que valida el perímetro extendido en una sola transacción. Un error conserva el borrador para corregir y volver a intentar.
 - Una mesa o piso solo se elimina al guardar. La interfaz no supone que las filas omitidas deban borrarse: los identificadores a eliminar se envían explícitamente. Una mesa con pedido abierto o trabajo pendiente no se puede borrar.
 
 ## Datos

@@ -288,9 +288,12 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     data.savingMap = true;
     refreshView();
     try {
-      const { error } = await supabase.rpc("salon_save_map_v3", {
-        p_floors: data.draftFloors.map(({ id, name, sort_order, grid_rows, grid_columns, seat_count, row_sizes, column_sizes, doors, inset_cells }) => ({ id, name, sort_order, grid_rows, grid_columns, seat_count, row_sizes, column_sizes, doors: (doors || []).map((door) => normalizeDoor(door, { grid_rows, grid_columns })), inset_cells: inset_cells || [] })),
-        p_tables: data.draftTables.map(({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id }) => ({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id: fusion_group_id || null })),
+      const p_floors = data.draftFloors.map(({ id, name, sort_order, grid_rows, grid_columns, seat_count, row_sizes, column_sizes, doors, inset_cells }) => ({ id, name, sort_order, grid_rows, grid_columns, seat_count, row_sizes, column_sizes, doors: (doors || []).map((door) => normalizeDoor(door, { grid_rows, grid_columns })), inset_cells: inset_cells || [] }));
+      const p_tables = data.draftTables.map(({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id }) => ({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id: fusion_group_id || null }));
+      const needsInsetRpc = p_floors.some((floor) => floor.inset_cells.length || floor.doors.length);
+      const { error } = await supabase.rpc(needsInsetRpc ? "salon_save_map_v3" : "salon_save_map_v2", {
+        p_floors,
+        p_tables,
         p_delete_floor_ids: data.deletingFloorIds,
         p_delete_table_ids: data.deletingTableIds,
       });
@@ -506,7 +509,27 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   function openFloorsDialog() {
     const d = document.createElement("dialog"); d.className = "password-dialog salon-dialog salon-floors-dialog";
     const rows = () => mapFloors().map((floor) => { const count = mapTables().filter((table) => table.floor_id === floor.id).length; return `<div class="salon-floor-row"><button type="button" class="salon-floor-choice ${floor.id === data.floorId ? "is-active" : ""}" data-select-floor="${floor.id}"><strong>${escText(floor.name)}</strong><span>${count} ${count === 1 ? "mesa" : "mesas"} · ${floor.grid_rows} × ${floor.grid_columns}</span></button><button type="button" class="salon-floor-delete" data-delete-floor="${floor.id}" aria-label="Eliminar ${escText(floor.name)}" title="${count ? "Elimina sus mesas primero" : "Eliminar piso"}" ${count ? "disabled" : ""}>×</button></div>`; }).join("") || '<p class="meta salon-floor-empty">Aún no hay pisos.</p>';
-    const draw = () => { d.innerHTML = `<div class="panel-title">Pisos</div><div class="salon-floor-list">${rows()}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button type="button" class="btn primary" data-add-floor>＋ Agregar piso</button></div>`; d.querySelector("[data-close]").onclick = () => d.close(); d.querySelector("[data-add-floor]").onclick = () => { d.close(); showDialog("Agregar piso", '<label class="dialog-label">Nombre del piso<input name="name" maxlength="40" required placeholder="Ej. Primer piso"></label><div class="settings-form-grid"><label class="dialog-label">Filas<input name="rows" type="number" min="3" max="30" value="8" required></label><label class="dialog-label">Columnas<input name="columns" type="number" min="3" max="30" value="8" required></label></div>', async (form) => addDraftFloor({ name: form.get("name"), rows: Number(form.get("rows")), columns: Number(form.get("columns")) }), { reload: false }); }; d.querySelectorAll("[data-select-floor]").forEach((button) => button.onclick = () => { data.floorId = button.dataset.selectFloor; data.selectedTableId = ""; d.close(); refreshView(); }); d.querySelectorAll("[data-delete-floor]").forEach((button) => button.onclick = () => { const id = button.dataset.deleteFloor; const floor = mapFloors().find((item) => item.id === id); if (!floor || mapTables().some((table) => table.floor_id === id)) return; data.draftFloors = mapFloors().filter((item) => item.id !== id); if (data.floors.some((item) => item.id === id)) data.deletingFloorIds.push(id); data.floorId = data.draftFloors[0]?.id || ""; draw(); refreshView(); }); };
+    const draw = () => {
+      d.innerHTML = `<div class="panel-title">Pisos</div><div class="salon-floor-list">${rows()}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button type="button" class="btn primary" data-add-floor>＋ Agregar piso</button></div>`;
+      d.querySelector("[data-close]").onclick = () => d.close();
+      d.querySelector("[data-add-floor]").onclick = () => {
+        d.close();
+        const counter = (label, field, value) => `<div><span>${label}</span><button type="button" data-floor-size="${field}" data-delta="1" aria-label="Aumentar ${label.toLowerCase()}">+</button><strong data-floor-size-value="${field}">${value}</strong><button type="button" data-floor-size="${field}" data-delta="-1" aria-label="Reducir ${label.toLowerCase()}">−</button></div>`;
+        showDialog("Agregar piso", `<label class="dialog-label">Nombre del piso<input name="name" maxlength="40" required placeholder="Ej. Primer piso"></label><div class="salon-grid-counts salon-floor-size-counts">${counter("Filas", "rows", 8)}${counter("Columnas", "columns", 8)}</div><input type="hidden" name="rows" value="8"><input type="hidden" name="columns" value="8">`, async (form) => {
+          const rows = Number(form.get("rows")), columns = Number(form.get("columns"));
+          if (!Number.isInteger(rows) || rows < 3 || rows > 30 || !Number.isInteger(columns) || columns < 3 || columns > 30) throw new Error("El piso debe tener entre 3 y 30 filas y columnas.");
+          addDraftFloor({ name: form.get("name"), rows, columns });
+        }, { reload: false });
+        const editor = document.querySelector("dialog[open].password-dialog");
+        editor?.querySelectorAll("[data-floor-size]").forEach((button) => button.onclick = () => {
+          const field = button.dataset.floorSize, input = editor.querySelector(`[name="${field}"]`), next = Math.max(3, Math.min(30, Number(input.value) + Number(button.dataset.delta)));
+          input.value = String(next); editor.querySelector(`[data-floor-size-value="${field}"]`).textContent = String(next);
+          editor.querySelectorAll(`[data-floor-size="${field}"]`).forEach((control) => { const delta = Number(control.dataset.delta); control.disabled = delta > 0 ? next >= 30 : next <= 3; });
+        });
+      };
+      d.querySelectorAll("[data-select-floor]").forEach((button) => button.onclick = () => { data.floorId = button.dataset.selectFloor; data.selectedTableId = ""; d.close(); refreshView(); });
+      d.querySelectorAll("[data-delete-floor]").forEach((button) => button.onclick = () => { const id = button.dataset.deleteFloor; const floor = mapFloors().find((item) => item.id === id); if (!floor || mapTables().some((table) => table.floor_id === id)) return; data.draftFloors = mapFloors().filter((item) => item.id !== id); if (data.floors.some((item) => item.id === id)) data.deletingFloorIds.push(id); data.floorId = data.draftFloors[0]?.id || ""; draw(); refreshView(); });
+    };
     draw(); document.body.append(d); d.showModal(); d.addEventListener("close", () => d.remove());
   }
   function openTableEditor(table) {
