@@ -53,9 +53,12 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const required = key === "cash";
     const currentName = paymentName(key);
     const currentColor = paymentColor(key);
+    const walletMethod = key === "yape" || key === "plin";
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog payment-method-dialog";
-    dialog.innerHTML = `<form method="dialog">${required ? "" : `<div class="panel-title">${method.bank && !currentName ? "Agregar cuenta bancaria" : `Configurar ${esc(currentName || method.label)}`}</div><p class="meta">Define cómo se registra este medio de pago en el restaurante.</p>`}${method.bank ? `<label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" required value="${esc(currentName)}" placeholder="Ej. BBVA"></label>` : `<div class="payment-method-editor-name">${esc(method.label)}</div>`}<div class="settings-checks payment-method-editor-options">${required ? '<span class="payment-method-fixed">Siempre disponible · Manual</span>' : `<label class="settings-check"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span>Activado</span></label><label class="settings-check"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span>Manual</span></label>`}${method.automatic ? `<label class="settings-check"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""} ${method.bank || key === "yape" || key === "plin" ? "disabled title='Integración automática pendiente'" : ""}><span>Automático</span></label>` : ""}</div>${method.bank ? '<p class="meta">El modo automático requiere un dispositivo Culqi compatible y configurado para esta cuenta bancaria. La conexión Culqi aún está pendiente.</p>' : ""}${(key === "yape" || key === "plin") ? '<p class="meta">El cobro automático estará disponible al integrar un proveedor compatible.</p>' : ""}<div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece este método.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div><p class="password-error" role="alert"></p><div class="dialog-actions">${method.bank && currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply>Aceptar</button></div></form>`;
+    const standardOptions = `<div class="settings-checks payment-method-editor-options"><label class="settings-check"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span>Activado</span></label><label class="settings-check"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span>Manual</span></label>${method.automatic ? `<label class="settings-check"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""} ${method.bank ? "disabled title='Integración automática pendiente'" : ""}><span>Automático</span></label>` : ""}</div>`;
+    const walletOptions = `<div class="wallet-payment-activation"><label class="wallet-payment-activation-row"><span>Activar ${esc(method.label)}</span><span class="payment-modern-switch"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label><div class="wallet-payment-modes" ${paymentEnabled(key) ? "" : "hidden"}><label class="wallet-payment-mode"><span>Manual</span><span class="payment-modern-switch"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label><label class="wallet-payment-mode"><span>Automático</span><span class="payment-modern-switch"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label></div></div>`;
+    dialog.innerHTML = `<form method="dialog">${required || walletMethod ? "" : `<div class="panel-title">${method.bank && !currentName ? "Agregar cuenta bancaria" : `Configurar ${esc(currentName || method.label)}`}</div><p class="meta">Define cómo se registra este medio de pago en el restaurante.</p>`}${method.bank ? `<label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" required value="${esc(currentName)}" placeholder="Ej. BBVA"></label>` : `<div class="payment-method-editor-name">${esc(method.label)}</div>`}${required ? '<div class="payment-method-editor-options"><span class="payment-method-fixed">Siempre disponible · Manual</span></div>' : walletMethod ? "" : standardOptions}${method.bank ? '<p class="meta">El modo automático requiere un dispositivo Culqi compatible y configurado para esta cuenta bancaria. La conexión Culqi aún está pendiente.</p>' : ""}<div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece este método.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div>${walletMethod ? walletOptions : ""}<p class="password-error" role="alert"></p><div class="dialog-actions">${method.bank && currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply>Aceptar</button></div></form>`;
     document.body.appendChild(dialog);
     dialog.showModal();
     const activeToggle = dialog.querySelector('[name="enabled"]');
@@ -63,7 +66,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const autoToggle = dialog.querySelector('[name="automatic"]');
     const colorToggle = dialog.querySelector('[name="color_enabled"]');
     const syncOptions = () => {
-      if (manualToggle && !required) manualToggle.disabled = !activeToggle?.checked;
+      if (walletMethod) dialog.querySelector(".wallet-payment-modes").hidden = !activeToggle?.checked;
+      else if (manualToggle && !required) manualToggle.disabled = !activeToggle?.checked;
     };
     activeToggle?.addEventListener("change", syncOptions);
     const colorPicker = dialog.querySelector(".payment-color-picker");
@@ -88,10 +92,14 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const name = dialog.querySelector('[name="name"]')?.value.trim() || "";
       const error = dialog.querySelector(".password-error");
       if (method.bank && !name) { error.textContent = "Escribe el nombre de la cuenta bancaria."; return; }
+      if (walletMethod && activeToggle.checked && !manualToggle.checked && !autoToggle.checked) {
+        error.textContent = `Activa Manual o Automático para habilitar ${method.label}.`;
+        return;
+      }
       if (method.bank) paymentInput(key, "name").value = name;
       if (!required) paymentInput(key, "enabled").checked = Boolean(activeToggle?.checked);
-      paymentInput(key, "manual").checked = required || Boolean(manualToggle?.checked);
-      paymentInput(key, "automatic").checked = !required && Boolean(autoToggle?.checked);
+      paymentInput(key, "manual").checked = required || Boolean(activeToggle?.checked && manualToggle?.checked);
+      paymentInput(key, "automatic").checked = !required && Boolean(activeToggle?.checked && autoToggle?.checked);
       paymentInput(key, "color").value = colorToggle.checked ? colorPicker.querySelector('[data-bw-color-value]').value : "";
       dialog.close();
       const cards = document.getElementById("payment-method-cards");
@@ -1611,6 +1619,15 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   async function save() {
     const button = document.getElementById("save-restaurant-settings");
     if (!button || !supabase || state.roleKey !== "admin") return;
+    for (const key of ["yape", "plin"]) {
+      const enabled = paymentInput(key, "enabled")?.checked;
+      const manual = paymentInput(key, "manual")?.checked;
+      const automatic = paymentInput(key, "automatic")?.checked;
+      if (enabled && !manual && !automatic) {
+        toast(`Para guardar ${key === "yape" ? "Yape" : "Plin" } activado, elige Manual o Automático.`);
+        return;
+      }
+    }
     settingsSaving = true;
     button.disabled = true;
     try {

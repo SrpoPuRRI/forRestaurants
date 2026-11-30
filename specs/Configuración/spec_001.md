@@ -24,7 +24,18 @@ Configuración siempre está disponible. Además de ajustes generales, administr
 
 ## Métodos de pago configurables
 
-El administrador configura los métodos desde tarjetas seleccionables; al abrir una tarjeta aparece su editor. Efectivo siempre está disponible y opera en modo manual; la interfaz no le muestra la etiqueta «Obligatorio» ni permite apagarlo. Su color es opcional: un switch muestra u oculta el componente propio **B&WColorSelector**; al apagarlo, el color vuelve a `null`. El selector permite elegir color con un plano de saturación/luminosidad, una barra de tono y un campo HEX, sin abrir el selector nativo del navegador. Yape y Plin empiezan apagados. Hay dos espacios bancarios opcionales como máximo; al inicio ambos aparecen como tarjetas vacías para agregar una cuenta. Una cuenta bancaria configurada muestra el nombre que el restaurante le asignó.
+El administrador configura los métodos desde tarjetas seleccionables; al abrir una tarjeta aparece su editor. Todos los editores comparten la misma estructura visual, tomando como base el diseño de Efectivo:
+
+1. Un panel único y sencillo, sin un encabezado redundante del tipo «Configurar [método]» ni un subtítulo genérico. El nombre del método aparece como título principal dentro del panel.
+2. Debajo del título se muestran las capacidades y el estado del método. Efectivo muestra «Siempre disponible · Manual» como texto informativo; otros métodos muestran los controles de activación y modos manual/automático que correspondan.
+3. Una tarjeta interior **Color** contiene el texto «Personaliza cómo aparece este método.» y un switch alineado a la derecha. El selector aparece al encender el switch; apagado, el método queda sin color. Al habilitarlo se usa el componente propio **B&WColorSelector**, con plano de saturación/luminosidad, barra de tono y campo HEX, sin abrir el selector nativo del navegador.
+4. En el pie, los botones **Cancelar** y **Aceptar** aparecen alineados a la derecha, en ese orden. Cancelar descarta los cambios locales; Aceptar los aplica al borrador de configuración del restaurante.
+
+Las diferencias propias de cada método se insertan dentro de esta estructura sin alterar su jerarquía: por ejemplo, el campo de nombre de cuenta para una cuenta bancaria, la descripción de la integración automática pendiente o controles de activación para Yape, Plin y bancos. Efectivo siempre está disponible y opera en modo manual; no tiene switch de activación ni muestra la etiqueta «Obligatorio». Yape y Plin empiezan apagados. Hay dos espacios bancarios opcionales como máximo; al inicio ambos aparecen como tarjetas vacías para agregar una cuenta. Una cuenta bancaria configurada muestra el nombre que el restaurante le asignó.
+
+### Editor de Yape y Plin
+
+Yape y Plin usan el mismo editor compacto: el nombre del método encabeza el panel sin repetir «Configurar [método]» ni el subtítulo genérico. El selector de color va primero; debajo aparece el switch que activa el método. Al activarlo se revelan dos filas con switches independientes: **Manual** y **Automático**. Para aceptar o guardar el método activado se requiere que al menos uno de los dos modos esté encendido. Si el método está apagado, no se muestran las filas de modos. El modo Manual habilita el método como opción de cobro manual en el flujo de pedidos después de guardar Configuración. El switch Automático puede configurarse, pero la integración de un proveedor que confirme automáticamente el pago sigue pendiente; activarlo no es evidencia de que un cobro haya sucedido.
 
 | Método | Manual | Automático |
 | --- | --- | --- |
