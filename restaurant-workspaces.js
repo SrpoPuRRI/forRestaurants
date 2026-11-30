@@ -13,6 +13,14 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     tables: tables.map(({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id }) => ({ id, floor_id, table_number, grid_row, grid_column, row_span, column_span, fusion_group_id: fusion_group_id || null })),
   });
   const mapHasChanges = () => Boolean(data.mapBaseline && mapSnapshot() !== data.mapBaseline);
+  const updateMapSaveState = () => {
+    const button = document.getElementById("salon-save-map");
+    if (!button) return;
+    const changed = mapHasChanges();
+    button.disabled = !changed || data.savingMap;
+    button.classList.toggle("is-active", changed && !data.savingMap);
+    button.title = data.savingMap ? "Guardando cambios" : "Guardar cambios";
+  };
   const startMapEdit = () => {
     data.draftFloors = structuredClone(data.floors);
     data.draftTables = structuredClone(data.tables);
@@ -299,6 +307,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     sizes[index + 1] = Number((b - change).toFixed(3));
     floor[key] = sizes;
     updateGridStyle(floor);
+    updateMapSaveState();
   }
   function changeGridCount(axis, delta) {
     const floor = mapFloors().find((item) => item.id === data.floorId);
