@@ -9,7 +9,7 @@ import {
 import createOrderFlow from "./order-flow.js?v=20261129-salon-editor-v2";
 import createStatistics from "./statistics.js?v=20261129-paid-orders-label-v1";
 import createCashier from "./cashier.js?v=20261129-salon-editor-v2";
-import createRestaurantSettings from "./restaurant-settings.js?v=20261129-yape-plin-editor-v3";
+import createRestaurantSettings from "./restaurant-settings.js?v=20261201-settings-ux-v1";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261130-salon-location-ui-v10";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
@@ -155,6 +155,7 @@ const s = {
   restaurantName: "",
   restaurantLogoPath: null,
   restaurantLogoUrl: null,
+  restaurantLogoEnabled: true,
   site: "Centro",
   page: "orders",
   category: "Todos",
@@ -488,6 +489,9 @@ async function loadAuthenticatedProfile(user) {
   s.availableRoleIds = restaurant.available_role_ids || [];
   s.availableRoles = [];
   s.restaurantLogoPath = restaurant.logo_path || null;
+  // Keep session validation independent from optional UI migrations. The
+  // settings loader reads logo_enabled when that migration is available.
+  s.restaurantLogoEnabled = true;
   let site = "Todas las sedes";
   if (profile.location_id) {
     const { data: location, error: locationError } = await supabase
@@ -733,7 +737,7 @@ function restaurantBrandMarkup(placement) {
     .map((word) => word[0] || "")
     .join("")
     .toLocaleUpperCase("es");
-  const mark = s.restaurantLogoUrl
+  const mark = s.restaurantLogoEnabled !== false && s.restaurantLogoUrl
     ? `<img class="restaurant-brand-mark" src="${esc(s.restaurantLogoUrl)}" alt="Logo de ${esc(name)}">`
     : `<span class="restaurant-brand-mark restaurant-brand-fallback" aria-hidden="true">${esc(initials || "R")}</span>`;
   return `<div class="restaurant-brand ${placement}" title="${esc(name)}">${mark}<span class="restaurant-brand-name">${esc(name)}</span></div>`;

@@ -711,7 +711,9 @@ export default function createStatistics({
       points = chartData();
     const stored = state.restaurantSettings || {};
     const roleStored = (state.roleSettings || {})[state.roleId] || {};
-    const assignedRoleIds = state.roleIds?.length ? state.roleIds : state.roleId ? [state.roleId] : [];
+    const assignedRoleIds = (state.roleKeys || []).includes("employee")
+      ? (state.availableRoles || []).filter((role) => !["admin", "employee"].includes(role.key)).map((role) => role.id)
+      : state.roleIds?.length ? state.roleIds : state.roleId ? [state.roleId] : [];
     const canSeeOrderMetric = (key) => {
       if (stored[`${key}_enabled`] !== true) return false;
       if (!isEmployee) return stored[`${key}_admin`] === true;
@@ -726,7 +728,7 @@ export default function createStatistics({
       if (!canSeeRankings || stored.rankings_enabled !== true) return false;
       if (!isEmployee) return Boolean(stored[`rankings_${key}`]);
       if (stored.rankings_same_for_all_roles) return Boolean(stored[`rankings_${key}`]);
-      return Boolean(roleStored[`rankings_${key}`]);
+      return assignedRoleIds.some((roleId) => Boolean(state.roleSettings?.[roleId]?.[`rankings_${key}`]));
     };
     const dateText =
       data.mode === "single"

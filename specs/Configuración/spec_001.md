@@ -22,7 +22,9 @@ Configuración siempre está disponible. Además de ajustes generales, administr
 - Seguridad, notificaciones, exportación y auditoría.
 - Preferencias operativas del restaurante y sus valores guardados en las columnas o tablas de dominio correspondientes.
 
-## Métodos de pago configurables
+## Métodos y canales de pago configurables
+
+**Decisión de terminología (2026-12-01):** toda referencia visible en la app que actualmente diga «Métodos de pago» debe pasar a **«Métodos y Canales de pago»**, incluidas secciones, encabezados, ayudas y textos de navegación relacionados. El cambio describe tanto el medio (Efectivo, Yape, Plin o cuenta bancaria) como el canal de cobro (manual o automático con un proveedor integrado). Por ahora es una decisión documentada; la interfaz aún no se modifica. Las claves internas, tablas y nombres técnicos existentes no cambian por esta decisión.
 
 El administrador configura los métodos desde tarjetas seleccionables; al abrir una tarjeta aparece su editor. Todos los editores comparten la misma estructura visual, tomando como base el diseño de Efectivo:
 
@@ -31,7 +33,9 @@ El administrador configura los métodos desde tarjetas seleccionables; al abrir 
 3. Una tarjeta interior **Color** contiene el texto «Personaliza cómo aparece este método.» y un switch alineado a la derecha. El selector aparece al encender el switch; apagado, el método queda sin color. Al habilitarlo se usa el componente propio **B&WColorSelector**, con plano de saturación/luminosidad, barra de tono y campo HEX, sin abrir el selector nativo del navegador.
 4. En el pie, los botones **Cancelar** y **Aceptar** aparecen alineados a la derecha, en ese orden. Cancelar descarta los cambios locales; Aceptar los aplica al borrador de configuración del restaurante.
 
-Las diferencias propias de cada método se insertan dentro de esta estructura sin alterar su jerarquía: por ejemplo, el campo de nombre de cuenta para una cuenta bancaria, la descripción de la integración automática pendiente o controles de activación para Yape, Plin y bancos. Efectivo siempre está disponible y opera en modo manual; no tiene switch de activación ni muestra la etiqueta «Obligatorio». Yape y Plin empiezan apagados. Hay dos espacios bancarios opcionales como máximo; al inicio ambos aparecen como tarjetas vacías para agregar una cuenta. Una cuenta bancaria configurada muestra el nombre que el restaurante le asignó.
+**Regla de confirmación automática:** solo se admiten confirmaciones automáticas mediante productos aprobados de Culqi, Izipay o Niubiz y sus mecanismos autorizados de integración. No se soporta escuchar o inferir pagos desde apps de billetera/banca, notificaciones del dispositivo, SMS, correo, comprobantes aportados por clientes ni consultas no autorizadas a cuentas bancarias. Un abono directo a una cuenta receptora —incluidos Yape y Plin— permanece manual, a menos que el pago se procese por un producto aprobado e integrado que confirme esa operación. La aprobación del ecosistema no extiende el soporte a todos sus productos; cada producto debe aprobarse individualmente antes de habilitar su modo automático.
+
+Las diferencias propias de cada método se insertan dentro de esta estructura sin alterar su jerarquía: por ejemplo, el campo de nombre de cuenta para una cuenta bancaria, la descripción de una integración pendiente o los controles de activación pertinentes. Efectivo siempre está disponible y opera en modo manual; no tiene switch de activación ni muestra la etiqueta «Obligatorio». La cantidad y modalidades de cuentas que describen las decisiones nuevas se detallan en «Modelo actualizado de cuentas receptoras»; las referencias históricas a dos tarjetas y a activación automática genérica quedan sustituidas por esa decisión.
 
 ## Horarios de sede y apertura de Caja
 
@@ -39,21 +43,36 @@ El horario semanal se edita en Cuentas → Sedes, dentro del formulario de cada 
 
 El cruce de medianoche abre el día siguiente hasta la salida indicada, sin exigirle una segunda entrada cuando ese día no tiene periodos propios. Si el día siguiente sí tiene periodos, la salida nocturna debe coincidir con la primera entrada o quedar entre 0 y 60 minutos antes. Se pueden guardar cambios con la semana aún sin configurar, pero no se puede abrir Caja hasta que exista por lo menos un periodo abierto, completo y válido. Al intentar abrir, el servidor comprueba también que la hora de Lima esté dentro del horario vigente de la sede.
 
-### Editor de Yape y Plin
+### Editor de Yape y Plin (diseño anterior)
 
-Yape y Plin usan el mismo editor compacto: el nombre del método encabeza el panel sin repetir «Configurar [método]» ni el subtítulo genérico. El selector de color va primero; debajo aparece el switch que activa el método. Al activarlo se revelan dos filas con switches independientes: **Manual** y **Automático**. Para aceptar o guardar el método activado se requiere que al menos uno de los dos modos esté encendido. Si el método está apagado, no se muestran las filas de modos. El modo Manual habilita el método como opción de cobro manual en el flujo de pedidos después de guardar Configuración. El switch Automático puede configurarse, pero la integración de un proveedor que confirme automáticamente el pago sigue pendiente; activarlo no es evidencia de que un cobro haya sucedido.
+El diseño anterior permitía los modos **Manual** y **Automático** para Yape y Plin. La decisión del 2026-12-01 lo reemplaza: Yape puede ser automático únicamente cuando hay un ecosistema aprobado asociado a una cuenta bancaria; Plin es solo manual y no debe mostrar control de modo automático. La integración sigue pendiente, por lo que una opción automática no será operativa hasta completar y verificar el conector del proveedor.
 
 | Método | Manual | Automático |
 | --- | --- | --- |
 | Efectivo | Sí | No |
-| Yape | Sí | Pendiente de integración |
-| Plin | Sí | Pendiente de integración |
-| Cuenta bancaria 1 (opcional) | Sí | Pendiente de Culqi |
-| Cuenta bancaria 2 (opcional) | Sí | Pendiente de Culqi |
+| Yape | Sí | Solo con ecosistema aprobado asociado a una cuenta bancaria |
+| Plin | Sí | No disponible |
+| Cuenta bancaria (hasta 3) | No | Con ecosistema aprobado asociado |
+
+### Modelo actualizado de cuentas receptoras (decisión 2026-12-01)
+
+Esta decisión reemplaza la tabla anterior de dos cuentas bancarias y la disponibilidad automática genérica por método. La configuración objetivo se centra en las cuentas donde recibe dinero el restaurante y en el canal/proveedor que confirma cada operación:
+
+- **Efectivo** siempre permite ingresos y egresos manuales.
+- **Yape** es manual por defecto. El modo automático solo puede activarse si se agregó y configuró un ecosistema aprobado (Culqi, Izipay o Niubiz) asociado a una cuenta bancaria receptora. Sin esa asociación, no aparece la opción automática. La confirmación procede del ecosistema asociado, nunca de escuchar la app de Yape.
+- **Plin** es únicamente manual. Su configuración no ofrece modo automático. Una cuenta Interbank integrada puede recibir pagos automáticos propios del ecosistema aunque Plin esté asociado a esa misma cuenta; esa integración no convierte Plin en un canal automático.
+- El restaurante puede agregar hasta **tres cuentas bancarias**. Para cada una se elige exclusivamente BCP, BBVA, Interbank, Scotiabank o Mibanco y se configura un ecosistema de cobro aprobado asociado a ella. En este diseño, dichas cuentas se usan para cobros automáticos; no se ofrecen como opción de registro manual.
+- Yape puede estar asociado a la misma cuenta Interbank u otra cuenta receptora. La relación cuenta↔canal se guarda expresamente y no se infiere del banco elegido.
+- Un evento automático crea un ingreso de Caja con origen, cuenta receptora, ecosistema/producto, identificador externo, importe, hora y estado verificable. Una operación externa nunca se inventa desde la UI; una clave idempotente evita registrar dos veces la misma confirmación.
+- Los ingresos manuales y egresos se crean solo con métodos manuales habilitados. Los ingresos automáticos no son editables ni creables desde Caja; llegan por la integración.
+
+**Estado:** decisión de producto documentada, no implementación vigente. Hoy la base permite dos slots bancarios, `restaurant_payment_methods` conserva los modos antiguos y los pedidos mantienen sus arreglos de métodos/importes. Falta migrar el modelo, la configuración visual, permisos, integraciones, validación de eventos y el flujo de pago. No presentar un selector automático como operativo hasta completar la integración aprobada.
+
+Los proveedores pueden tener herramientas para cancelar, revertir o corregir cobros en sus propios sistemas. Antes de diseñar correcciones en B&W hay que investigar qué eventos notifican, si conservan el ID de la operación original y cómo reconciliar una reversión después de que un ingreso ya se haya anexado a un pedido.
 
 No existe un método separado llamado «Transferencia bancaria» ni otro llamado «Tarjeta». La transferencia recibida se registra manualmente en la cuenta bancaria seleccionada. El editor muestra la opción automática de las cuentas, pero permanece deshabilitada hasta implementar Culqi. En el futuro solo se habilitará con un dispositivo compatible configurado para liquidar en esa cuenta; guardar esa configuración no será una confirmación de pago.
 
-El restaurante guarda en `restaurants.payment_configuration` un JSON con los nombres de `bank_account_1` y `bank_account_2`, además de los colores opcionales de cada método. Todos los colores empiezan en `null`; el usuario puede elegirlos o dejarlos sin color. No hay colores fijos por tipo de método. Los colores se reflejan también en las opciones de pago del POS. Los cambios se editan dentro de la tarjeta y se aplican al guardar la configuración del restaurante. Cambiar un banco o su color no crea transacciones; los pedidos pagados históricos conservan sus importes y claves, y usan el nombre actual del espacio bancario al mostrarse.
+**Estructura vigente:** `restaurants.payment_configuration` todavía guarda los nombres de `bank_account_1` y `bank_account_2` y los colores opcionales. Todos los colores empiezan en `null`; no son fijos por método. La decisión de hasta tres cuentas con banco y ecosistema asociados requiere ampliar esta estructura mediante una migración. Cambiar el nombre o configuración de una cuenta no debe crear transacciones ni alterar snapshots históricos.
 
 El flujo de pedidos ofrece únicamente métodos habilitados para registro manual. Cada cobro conserva la instantánea histórica de claves/métodos descrita en su spec. Los antiguos valores `bank_transfer` y `card` se migran a `bank_account_1` y `bank_account_2`, respectivamente; si tenían uso activo, se convierten en cuentas con nombres provisionales que el administrador puede editar.
 
@@ -106,19 +125,19 @@ Los controles por rol solo pueden referirse a roles disponibles y habilitados pa
 ## Decisiones compartidas
 
 - El logo binario se almacenará en Storage; la base de datos conservará la ruta y metadatos.
+- La tarjeta General incluye un switch sin texto visible debajo de la vista del logo. `restaurants.logo_enabled` controla si el POS lo muestra. Apagarlo conserva `logo_path` y el archivo de Storage; el selector drag-and-drop queda inactivo y presenta «Has desactivado el logo». Volver a encenderlo permite usar el logo existente. Cambiarlo no elimina el archivo anterior hasta que una imagen nueva se haya guardado con éxito.
+- SUNAT se presenta por ahora como una opción desactivada: el texto indica «Has desactivado la conexión con SUNAT» y el switch solo muestra un aviso «Próximamente» al pulsarlo; no cambia de estado ni inicia una conexión.
+- En Cocina y Salón no se muestra subtítulo redundante. La integración de pedidos y los permisos/indicadores del mapa se agrupan en bloques claros; «Tengo una barra separada de la cocina» queda al final del panel.
 - Impresión y formatos de tickets no pertenecen al Catálogo.
 - El flujo de impresión de Kffe’to POS no es el flujo predeterminado de B&W.
 
 ## Métodos de pago por restaurante
 
 - Los métodos de pago son una configuración del restaurante, no una necesidad ni una arquitectura independiente. Su lista puede cambiarse y versionarse desde Configuración.
-- La lista tiene Efectivo obligatorio, Yape, Plin y hasta dos cuentas bancarias opcionales; ya no hay métodos independientes de transferencia bancaria ni tarjeta. El registro actual del pedido pagado conserva hasta diez espacios de importe para pagos divididos. No es necesario ocupar todos los espacios en cada cobro.
-- Las cuentas se identifican por las claves estables `bank_account_1` y `bank_account_2`; su nombre y los colores opcionales se guardan en el JSON de pagos del restaurante. No se almacena número de cuenta ni credencial bancaria en esta configuración.
-- Cada cuenta bancaria admite registro manual y una modalidad automática que requiere dispositivo Culqi compatible configurado para esa cuenta concreta. El circuito de confirmación Culqi todavía no está implementado; una marca de configuración automática no equivale a un pago confirmado.
-- Al crear un restaurante, Yape y Plin quedan desactivados, Efectivo queda activo y ambos espacios bancarios quedan vacíos. La interfaz ofrece una tarjeta «＋» por cada espacio disponible.
-- Flujo de pedidos obtiene de esta configuración los métodos que ofrece al cobrar. Una actualización afecta operaciones nuevas, no reinterpreta pedidos pagados históricos.
-- Cada pedido pagado conserva junto a su timestamp una copia ordenada de los tipos de método usados. Así se puede interpretar su desglose aunque más adelante cambie la configuración del restaurante.
-- El formato del desglose y las reglas de conciliación quedan por detallar en la especificación de Flujo de pedidos. Los métodos se configuran dentro del POS; no requieren una arquitectura ni un catálogo genérico.
+- El objetivo tiene Efectivo manual, Yape manual y potencialmente automático bajo la condición descrita arriba, Plin manual, y hasta tres cuentas bancarias automáticas. No hay métodos independientes de transferencia bancaria ni de tarjeta.
+- Los bancos elegibles son BCP, BBVA, Interbank, Scotiabank y Mibanco. Cada cuenta debe tener asociado un ecosistema aprobado. Plin puede recibir en la misma cuenta Interbank asociada o en otra cuenta, sin adquirir modalidad automática.
+- Los diez espacios del pedido dejan de significar diez importes/métodos directos: significan hasta diez ingresos de Caja anexados. En el nuevo modelo el pedido referencia transacciones; véase Flujo de pedidos para el proceso y las reglas del límite.
+- **Estado actual:** el esquema mantiene los dos slots antiguos, el registro de métodos por restaurante y snapshots de arreglos en pedidos pagados. La ampliación de cuentas, asociaciones con proveedores y referencias a ingresos todavía requiere migración y cambios de RPC/UI.
 
 ## Apariencia y tema personal
 

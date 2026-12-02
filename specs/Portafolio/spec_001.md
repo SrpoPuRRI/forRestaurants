@@ -1,7 +1,7 @@
 # Portafolio web de Black&White POS
 
-**Estado:** plan acordado; implementación pendiente  
-**Fecha:** 15 de noviembre de 2026
+**Estado:** sitio y vistas de navegación implementados localmente; publicación/dominio y revisión final pendientes
+**Fecha:** 1 de diciembre de 2026
 
 ## Objetivo
 
@@ -26,12 +26,14 @@ El sitio tendrá como audiencia principal a dueños y administradores de restaur
 Antes de considerar terminado el sitio, se definirán y revisarán como mínimo:
 
 - nombre, titular y descripción breve del producto;
-- propuesta comercial vigente: S/ 2,000 como compra única de Black&White y S/ 50 por año como aporte de continuidad/infraestructura; antes de publicar se debe explicar qué cubre la cuota y qué ocurre si no se renueva;
+- propuesta comercial vigente: precio negociable. Referencias públicas: S/ 2,500 por pago único permanente (soporte técnico y acceso a todas las funcionalidades) o S/ 150 mensuales. Explicar ventajas, desventajas y perfiles recomendados; mencionar promociones y ofertas, dejando claro que el importe final se acuerda con el cliente;
 - el POS funciona en tablet, PC y móvil; los requisitos mínimos de navegador/dispositivo y las diferencias de impresión deben especificarse antes de prometer compatibilidad;
 - tablets usadas o reacondicionadas opcionales a un precio propuesto de S/ 300; informar estado, pruebas realizadas, accesorios incluidos y garantía;
-- lista de impresoras dividida por modalidad comprobada: impresión manual desde navegador e impresión automática con BPrint; publicar modelos solo después de validar la combinación de modelo, conexión y modalidad;
+- lista de familias Epson incluidas en el alcance de BPrint, sincronizada con `BPrint/docs/Supported_Printers.md`; la galería de ofertas permanece vacía hasta tener enlaces y precios reales;
 - enlaces de compra a impresoras compatibles con precios objetivo de S/ 600–800; se puede obtener una comisión o revender con margen, indicando al cliente de forma clara cualquier comisión o relación comercial;
-- aviso de compatibilidad: el soporte se confirma para los modelos y modalidades publicados; otros modelos pueden funcionar, pero no se garantiza su compatibilidad;
+- contacto: WhatsApp `https://w.app/bnw`, correo `pos@bnw.cash` y perfil público del asesor Amir Flores Valencia;
+- caso Kffe’to: exposición dentro de **Cómo trabajamos**, indicando que el POS personalizado costó S/ 6,500 y explicando las necesidades operativas documentadas que inspiraron componentes configurables para Black&White; no atribuir resultados de ventas ni testimonios no documentados;
+- documentación pública con índice y capítulos para uso, módulos, arquitectura, seguridad, límites, funciones pendientes y reglas que el producto no permite;
 - funcionalidades que ya se pueden ofrecer en el restaurante de prueba, distinguiéndolas de prototipos o módulos pendientes;
 - capturas o imágenes del producto y sus textos alternativos;
 - llamada a la acción y canal de contacto;
@@ -39,7 +41,7 @@ Antes de considerar terminado el sitio, se definirán y revisarán como mínimo:
 - adaptación a móvil, escritorio y accesibilidad básica;
 - icono, título, descripción para compartir/buscadores y página de error si hace falta.
 
-Los precios anteriores quedan registrados como decisiones comerciales actuales, pero las condiciones de venta y soporte siguen pendientes. No publicar promesas de funciones, datos de clientes ni testimonios sin confirmación del usuario. El contenido comercial debe reflejar el estado real de las funciones, teniendo en cuenta las limitaciones indicadas en `HANDOFF.md` y la matriz de candidatos de `BPrint/docs/PRINTER_CANDIDATES.md`.
+No publicar promesas de funciones, datos de clientes ni testimonios sin confirmación del usuario. El caso Kffe’to es una referencia operativa: el precio de su POS personalizado es un dato autorizado por el propietario; no se deben inventar ahorros ni resultados de negocio. La página de documentación debe separar lo implementado, lo parcial, lo pendiente y lo que Black&White no garantiza.
 
 ## Flujo de trabajo
 
@@ -52,9 +54,9 @@ Los precios anteriores quedan registrados como decisiones comerciales actuales, 
 ## Pendientes antes de cerrar
 
 - Confirmar el subdominio que se usará (propuesta: `portafolio.bnw.cash`).
-- Confirmar la llamada a la acción y el método de contacto.
+- Revisar la llamada a la acción y los canales de contacto configurados.
 - Seleccionar capturas y funcionalidades que se presentarán públicamente.
-- Definir las condiciones de compra única y cuota anual: soporte, actualizaciones, respaldos, infraestructura y efecto de no renovar.
+- Aclarar en la conversación comercial las condiciones concretas de soporte, actualizaciones, respaldos e infraestructura que acompañan cada acuerdo.
 - Definir el proceso de revisión, accesorios, garantía y devoluciones para tablets reacondicionadas.
 - Validar impresoras físicamente antes de publicarlas como compatibles y definir condiciones de afiliación o reventa.
 - Confirmar el nombre del repositorio de GitHub Pages y su URL publicada.

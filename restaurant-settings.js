@@ -4,6 +4,7 @@ import { ALLOWED_FONTS, DEFAULT_COLOR_THEMES } from "./appearance.js?v=20261113-
 export default function createRestaurantSettings({ supabase, state, esc, toast, render }) {
   let savedSettingsSnapshot = null;
   let settingsSaving = false;
+  let logoVisibilitySupported = false;
   const methods = [
     { key: "cash", label: "Efectivo", manual: true, automatic: false },
     { key: "yape", label: "Yape", manual: true, automatic: true },
@@ -112,8 +113,46 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   function bindPaymentCards() {
     document.querySelectorAll("[data-edit-payment]").forEach((card) => card.addEventListener("click", () => openPaymentMethodEditor(card.dataset.editPayment)));
   }
+  function openRolePermissionEditor(action) {
+    const roles = (state.settingRoles || []).filter((role) => !["admin", "employee"].includes(role.key));
+    if (!roles.length) {
+      toast("No hay roles de empleado disponibles para esta acción.");
+      return;
+    }
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog settings-role-permission-dialog";
+    const rankingKeys = ["products", "variants", "addons", "categories"];
+    const roleHasPermission = (role) => {
+      const stored = state.roleSettings?.[role.id] || roleDefaults(role);
+      if (action === "corrections") return Boolean(stored.corrections_allowed);
+      if (action === "order_minimum") return Boolean(stored.order_minimum_allowed);
+      if (action === "order_maximum") return Boolean(stored.order_maximum_allowed);
+      if (action === "rankings") return Boolean(document.querySelector('[data-setting="rankings_same_for_all_roles"]')?.checked)
+        || rankingKeys.some((key) => Boolean(stored[`rankings_${key}`]));
+      return false;
+    };
+    const labels = { corrections: "Empleado con permisos para esta acción", order_minimum: "Empleado con permisos para esta acción", order_maximum: "Empleado con permisos para esta acción", rankings: "Empleado con permisos para esta acción" };
+    dialog.innerHTML = `<form method="dialog"><h2 class="settings-role-dialog-title">${labels[action]}</h2><div class="settings-role-picker-grid">${roles.map((role) => `<label class="settings-role-picker-card"><span>${esc(role.name)}</span><span class="settings-role-picker-switch"><input type="checkbox" data-role-picker="${esc(role.id)}" ${roleHasPermission(role) ? "checked" : ""}><i aria-hidden="true"></i></span></label>`).join("")}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-role-picker-cancel>Cancelar</button><button type="button" class="btn primary" data-role-picker-apply>Aceptar</button></div></form>`;
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-role-picker-cancel]").addEventListener("click", () => dialog.close());
+    dialog.querySelector("[data-role-picker-apply]").addEventListener("click", () => {
+      const selected = new Set([...dialog.querySelectorAll("[data-role-picker]:checked")].map((input) => input.dataset.rolePicker));
+      const set = (selector, checked) => { const input = document.querySelector(selector); if (input) input.checked = checked; };
+      roles.forEach((role) => {
+        const chosen = selected.has(role.id);
+        if (action === "corrections") set(`[data-setting="role:${role.id}:corrections_allowed"]`, chosen);
+        else if (action === "order_minimum" || action === "order_maximum") set(`[data-setting="role:${role.id}:${action}_allowed"]`, chosen);
+        else if (action === "rankings") rankingKeys.forEach((key) => set(`[data-setting="role:${role.id}:rankings_${key}"]`, chosen && Boolean(document.querySelector(`[data-setting="rankings_${key}"]`)?.checked)));
+      });
+      if (action === "rankings") set('[data-setting="rankings_same_for_all_roles"]', selected.size === roles.length);
+      dialog.close();
+      syncSaveButton();
+    });
+    dialog.addEventListener("close", () => dialog.remove());
+  }
   const defaults = {
-    appearance: { color_schemes: [], active_color_scheme_id: null },
+    appearance: { color_schemes: [], active_color_scheme_id: null }, logo_enabled: true,
     payment_configuration: { bank_accounts: {}, colors: { cash: null, yape: null, plin: null } },
     employee_note_reset_mode: "manual", employee_note_reset_days: 30,
     rankings_enabled: false, rankings_products: false, rankings_variants: false, rankings_addons: false, rankings_categories: false,
@@ -204,8 +243,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   async function load() {
     if (!supabase || !state.restaurantId) return;
     state.settingsLoading = true;
-    const [restaurant, roles, payments, roleSettings, points, flows, routes, templates, devices] = await Promise.all([
-      supabase.from("restaurants").select(`${Object.keys(defaults).join(",")},needs,available_role_ids,logo_path`).eq("id", state.restaurantId).single(),
+    const [restaurant, roles, payments, roleSettings, points, flows, routes, templates, devices, logoVisibility] = await Promise.all([
+      supabase.from("restaurants").select(`${Object.keys(defaults).filter((key) => key !== "logo_enabled").join(",")},needs,available_role_ids,logo_path`).eq("id", state.restaurantId).single(),
       supabase.from("roles").select("id,key,name,permissions,sort_order").order("sort_order"),
       supabase.from("restaurant_payment_methods").select("method_key,enabled,manual_enabled,automatic_enabled").eq("restaurant_id", state.restaurantId),
       supabase.from("restaurant_role_settings").select("*").eq("restaurant_id", state.restaurantId),
@@ -214,18 +253,22 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       supabase.from("printing_flow_routes").select("*").eq("restaurant_id", state.restaurantId).order("sort_order"),
       supabase.from("printing_ticket_templates").select("*").eq("restaurant_id", state.restaurantId).order("created_at"),
       supabase.from("printing_devices").select("id,hardware_key,model,display_name,serial_number,network_name,ip_address,tcp_port,connection_type,last_seen_at,operation_mode").eq("restaurant_id", state.restaurantId).order("created_at"),
+      supabase.from("restaurants").select("logo_enabled").eq("id", state.restaurantId).maybeSingle(),
     ]);
+    logoVisibilitySupported = !logoVisibility.error;
     const error = restaurant.error || roles.error || payments.error || roleSettings.error;
     state.settingsError = error?.message || "";
     const settingsData = { ...(restaurant.data || {}) };
     delete settingsData.available_role_ids;
     state.restaurantSettings = { ...defaults, ...settingsData };
+    if (logoVisibilitySupported && logoVisibility.data) state.restaurantSettings.logo_enabled = logoVisibility.data.logo_enabled !== false;
     state.restaurantSettings.payment_configuration = normalizePaymentConfiguration(state.restaurantSettings.payment_configuration);
     state.restaurantNeeds = restaurant.data?.needs || [];
     state.availableRoleIds = restaurant.data?.available_role_ids || [];
     const enabledRoleIds = new Set(state.availableRoleIds);
     state.availableRoles = (roles.data || []).filter((role) => enabledRoleIds.has(role.id));
     state.restaurantLogoPath = restaurant.data?.logo_path || null;
+    state.restaurantLogoEnabled = state.restaurantSettings.logo_enabled !== false;
     state.restaurantLogoUrl = null;
     if (state.restaurantLogoPath) {
       const { data: signed } = await supabase.storage.from("restaurant-assets").createSignedUrl(state.restaurantLogoPath, 86400);
@@ -414,17 +457,14 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     if (state.settingsLoading) return '<section class="panel"><div class="empty">Cargando configuración…</div></section>';
     const v = { ...defaults, ...(state.restaurantSettings || {}) };
     const paymentCards = renderPaymentCards();
-    const roleStatisticsRows = (state.settingRoles || []).filter((role) => role.key !== "admin").map((role) => {
+    const eligibleSettingRoles = (state.settingRoles || []).filter((role) => !["admin", "employee"].includes(role.key));
+    const roleSettingKeys = Object.keys(roleDefaults(eligibleSettingRoles[0] || { id: "role" })).filter((key) => !["restaurant_id", "role_id"].includes(key));
+    const rolePermissionInputs = eligibleSettingRoles.map((role) => {
       const rs = state.roleSettings?.[role.id] || roleDefaults(role);
-      return `<details class="settings-role"><summary>${esc(role.name)} <span class="meta">Editar visibilidad</span></summary><div class="settings-checks">${check(`role:${role.id}:rankings_products`, "Productos más vendidos", rs.rankings_products)}${check(`role:${role.id}:rankings_variants`, "Variantes más vendidas", rs.rankings_variants)}${check(`role:${role.id}:rankings_addons`, "Agregados más vendidos", rs.rankings_addons)}${check(`role:${role.id}:rankings_categories`, "Categorías más vendidas", rs.rankings_categories)}${check(`role:${role.id}:order_minimum_allowed`, "Ver pedido de menor importe en Estadísticas", rs.order_minimum_allowed)}${check(`role:${role.id}:order_maximum_allowed`, "Ver pedido de mayor importe en Estadísticas", rs.order_maximum_allowed)}</div></details>`;
+      return roleSettingKeys.map((key) => `<input type="checkbox" hidden data-setting="role:${role.id}:${key}" ${rs[key] ? "checked" : ""}>`).join("");
     }).join("");
-    const correctionRoleRows = (state.settingRoles || []).filter((role) => role.key !== "admin").map((role) => {
-      const rs = state.roleSettings?.[role.id] || roleDefaults(role);
-      return `<details class="settings-role"><summary>${esc(role.name)} <span class="meta">Editar permisos</span></summary><div class="settings-checks">${check(`role:${role.id}:corrections_allowed`, "Puede corregir pagos", rs.corrections_allowed)}</div></details>`;
-    }).join("");
-    const showStatisticsRoles = (v.rankings_employees_enabled && !v.rankings_same_for_all_roles) || v.order_minimum_employees || v.order_maximum_employees;
-    const showCorrectionRoles = v.corrections_employees;
-    const logoSection = `<div class="restaurant-logo-setting"><div class="restaurant-logo-preview" id="restaurant-logo-preview">${state.restaurantLogoUrl ? `<img src="${esc(state.restaurantLogoUrl)}" alt="Logo del restaurante">` : '<span>Logo</span>'}</div><div class="restaurant-logo-controls"><div class="logo-drop-zone" id="logo-drop-zone" role="button" tabindex="0" aria-label="Arrastra una imagen o elige un archivo"><input id="restaurant-logo-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg><strong id="logo-drop-title">Arrastra y suelta tu logo</strong><span id="logo-drop-status">o <button type="button" class="logo-browse" id="choose-restaurant-logo">elige un archivo</button></span><small>PNG, JPG, WebP o SVG · máximo 5 MB · Resolución de imagen recomendada: 512 × 512 px</small></div><p class="logo-upload-error" id="logo-upload-error" role="alert"></p>${state.restaurantLogoPath ? '<label class="settings-check"><input id="restaurant-logo-remove" type="checkbox"><span>Quitar logo</span></label>' : ""}</div></div>`;
+    const logoEnabled = v.logo_enabled !== false;
+    const logoSection = `<div class="restaurant-logo-setting"><div class="restaurant-logo-preview-column"><div class="restaurant-logo-preview" id="restaurant-logo-preview">${state.restaurantLogoUrl ? `<img src="${esc(state.restaurantLogoUrl)}" alt="Logo del restaurante">` : '<span>Logo</span>'}</div><label class="logo-visibility-switch" title="${logoVisibilitySupported ? "Mostrar u ocultar el logo" : "Aplica la migración de visibilidad del logo para configurar esta opción"}"><span class="sr-only">Mostrar logo del restaurante</span><input type="checkbox" data-setting="logo_enabled" ${logoEnabled ? "checked" : ""} ${logoVisibilitySupported ? "" : "disabled"}><i aria-hidden="true"></i></label>${logoVisibilitySupported ? "" : '<small class="logo-visibility-note">Actualiza la base de datos para cambiar esta opción.</small>'}</div><div class="restaurant-logo-controls"><div class="logo-drop-zone ${logoEnabled ? "" : "is-disabled"}" id="logo-drop-zone" role="button" tabindex="${logoEnabled ? "0" : "-1"}" aria-disabled="${logoEnabled ? "false" : "true"}" aria-label="${logoEnabled ? "Arrastra una imagen o elige un archivo" : "Has desactivado el logo"}"><input id="restaurant-logo-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" ${logoEnabled ? "" : "disabled"} hidden><div class="logo-drop-content" ${logoEnabled ? "" : "hidden"}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg><strong id="logo-drop-title">Arrastra y suelta tu logo</strong><span id="logo-drop-status">o <button type="button" class="logo-browse" id="choose-restaurant-logo">elige un archivo</button></span><small>PNG, JPG, WebP o SVG · máximo 5 MB · Resolución de imagen recomendada: 512 × 512 px</small></div><h2 class="logo-disabled-title" ${logoEnabled ? "hidden" : ""}>Has desactivado el logo</h2></div><p class="logo-upload-error" id="logo-upload-error" role="alert"></p></div></div>`;
     const needChoices = [["crm","CRM"],["kitchen","Cocina"],["salon","Salón"],["delivery","Delivery"],["printing_systems","Sistemas de Impresión"]];
     const needsSection = `<div class="settings-general-needs"><div class="panel-title">Necesidades del restaurante</div><div class="meta">Activa los espacios de trabajo que usa tu restaurante.</div><div class="settings-checks">${needChoices.map(([key,label]) => `<label class="settings-check"><input type="checkbox" data-restaurant-need="${key}" ${(state.restaurantNeeds || []).includes(key) ? "checked" : ""}><span>${label}</span></label>`).join("")}</div></div>`;
     const appearanceSection = `<div class="settings-general-personalization"><div class="panel-head"><div><div class="panel-title">Personalización</div><div class="meta">Crea esquemas propios o selecciona uno para todo tu restaurante.</div></div><button type="button" class="rowaction" id="clear-active-color-scheme" ${v.appearance?.active_color_scheme_id ? "" : "hidden disabled"}>Usar colores predeterminados</button></div><div class="color-scheme-grid" id="color-scheme-list">${colorSchemeCards(v.appearance?.active_color_scheme_id)}</div><p class="meta">Sin un esquema seleccionado, se usan los colores predeterminados de Black&amp;White.</p></div>`;
@@ -438,19 +478,24 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       ? `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Delivery</div><div class="meta">Configura cuándo los pedidos de Delivery se integran a Cocina.</div></div></div>${check("delivery_kitchen_after_virtual_payment", "Delivery entra a Cocina cuando se confirma su pago virtual", v.delivery_kitchen_after_virtual_payment)}</section>`
       : comingSoon("Delivery");
     const printingSection = needs.includes("printing_systems") ? renderPrintingSettings() : "";
-    const sunatComingSoon = `<section class="panel settings-panel settings-coming-soon"><div class="panel-head"><div><div class="panel-title">SUNAT</div><div class="meta">La integración de comprobantes electrónicos se configurará por separado de los sistemas de impresión.</div></div><span class="coming-soon-badge">Próximamente</span></div></section>`;
+    const sunatComingSoon = `<section class="panel settings-panel settings-coming-soon sunat-coming-panel"><div class="sunat-coming-copy"><div class="panel-title">SUNAT</div><div class="meta">Has desactivado la conexión con SUNAT</div></div><button type="button" class="sunat-coming-switch" role="switch" aria-checked="false" aria-label="Conexión con SUNAT próximamente" data-sunat-coming-soon><i aria-hidden="true"></i></button></section>`;
+    const settingsSwitch = (key, label, checked) => `<label class="module-switch-option"><span>${label}</span><span class="module-switch"><input type="checkbox" data-setting="${key}" ${checked ? "checked" : ""}><i aria-hidden="true"></i></span></label>`;
     const moduleSettings = (needs.includes("kitchen") || needs.includes("salon"))
-      ? `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Cocina y Salón</div><div class="meta">Estos ajustes aparecen solo para las necesidades activas.</div></div></div>${needs.includes("kitchen") ? `${check("kitchen_has_separate_bar", "Tengo una barra separada de la cocina", v.kitchen_has_separate_bar)}<label class="settings-field">Cocina integra pedidos desde<select data-setting="kitchen_entry_mode"><option value="open" ${v.kitchen_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.kitchen_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}${needs.includes("salon") ? `<label class="settings-field">Salón integra pedidos desde<select data-setting="salon_entry_mode"><option value="open" ${v.salon_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.salon_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label><div class="settings-checks">${check("salon_waiter_map_edit", "Mesero puede editar el mapa", v.salon_waiter_map_edit)}${check("salon_host_map_edit", "Portero puede editar el mapa", v.salon_host_map_edit)}${check("salon_show_seats", "Mostrar cantidad de sillas por piso", v.salon_show_seats)}</div><p class="meta">Define las sillas dentro de cada piso en el mapa. Es una referencia visual; no se editan posiciones de sillas.</p>` : ""}</section>`
+      ? `<section class="panel settings-panel kitchen-salon-panel"><div class="panel-head"><div class="panel-title">Cocina y Salón</div></div><div class="kitchen-salon-layout"><div class="kitchen-salon-block"><div class="kitchen-salon-block-title">Integración de pedidos</div><div class="kitchen-salon-integration-grid">${needs.includes("kitchen") ? `<label class="settings-field">Cocina integra pedidos desde<select data-setting="kitchen_entry_mode"><option value="open" ${v.kitchen_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.kitchen_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}${needs.includes("salon") ? `<label class="settings-field">Salón integra pedidos desde<select data-setting="salon_entry_mode"><option value="open" ${v.salon_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.salon_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}</div></div>${needs.includes("salon") ? `<div class="kitchen-salon-block"><div class="kitchen-salon-block-title">Edición del mapa</div><div class="module-switch-grid">${settingsSwitch("salon_waiter_map_edit", "Mesero puede editar el mapa", v.salon_waiter_map_edit)}${settingsSwitch("salon_host_map_edit", "Portero puede editar el mapa", v.salon_host_map_edit)}${settingsSwitch("salon_show_seats", "Mostrar cantidad de sillas por piso", v.salon_show_seats)}</div></div>` : ""}${needs.includes("kitchen") ? `<div class="kitchen-bar-setting">${settingsSwitch("kitchen_has_separate_bar", "Tengo una barra separada de la cocina", v.kitchen_has_separate_bar)}</div>` : ""}</div></section>`
       : comingSoon("Cocina y Salón");
-    const statisticsSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Estadísticas</div><div class="meta">Configura rankings y los importes de los pedidos visibles por rol.</div></div></div><div class="settings-checks">${check("rankings_enabled", "Habilitar rankings", v.rankings_enabled)}${check("rankings_products", "Productos más vendidos", v.rankings_products)}${check("rankings_variants", "Variantes más vendidas", v.rankings_variants)}${check("rankings_addons", "Agregados más vendidos", v.rankings_addons)}${check("rankings_categories", "Categorías más vendidas", v.rankings_categories, "disabled title='Disponible cuando el catálogo multi-restaurante esté migrado'")}${check("rankings_employees_enabled", "Empleados ven rankings", v.rankings_employees_enabled)}${check("rankings_same_for_all_roles", "Mismo conjunto para todos los roles", v.rankings_same_for_all_roles, v.rankings_employees_enabled ? "" : "disabled")}</div><div class="settings-form-grid settings-stat-order-options"><div class="settings-stat-order-option"><strong>Pedido de menor importe</strong><div class="settings-checks">${check("order_minimum_enabled", "Mostrar en Estadísticas", v.order_minimum_enabled)}${check("order_minimum_admin", "Administrador puede verlo", v.order_minimum_admin)}${check("order_minimum_employees", "Empleados pueden verlo", v.order_minimum_employees)}</div></div><div class="settings-stat-order-option"><strong>Pedido de mayor importe</strong><div class="settings-checks">${check("order_maximum_enabled", "Mostrar en Estadísticas", v.order_maximum_enabled)}${check("order_maximum_admin", "Administrador puede verlo", v.order_maximum_admin)}${check("order_maximum_employees", "Empleados pueden verlo", v.order_maximum_employees)}</div></div></div><div class="settings-role-list" id="settings-role-options" ${showStatisticsRoles ? "" : "hidden"}><strong>Permisos de estadísticas por rol</strong>${roleStatisticsRows}</div></section>`;
+    const rankingOptions = [["products", "Productos"], ["variants", "Variantes"], ["addons", "Agregados"], ["categories", "Categorías"]].map(([key, label]) => `<label class="settings-mini-switch ${key === "categories" ? "is-unavailable" : ""}"><span>${label}</span><span class="module-switch"><input type="checkbox" data-setting="rankings_${key}" ${v[`rankings_${key}`] ? "checked" : ""} ${key === "categories" ? "disabled title='No disponible todavía'" : ""}><i aria-hidden="true"></i></span></label>`).join("");
+    const rankingAccessRow = `<div class="settings-toggle-row"><span>Empleados pueden ver rankings</span><div class="settings-toggle-actions"><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="rankings" ${v.rankings_employees_enabled ? "" : "disabled"}>Editar lista</button><label class="module-switch"><input type="checkbox" data-setting="rankings_employees_enabled" ${v.rankings_employees_enabled ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden ver rankings</span></label></div></div>`;
+    const statisticAccess = (key, label) => `<div class="settings-stat-access"><label class="module-switch"><input type="checkbox" data-setting="${key}_admin" ${v[`${key}_admin`] ? "checked" : ""}><i aria-hidden="true"></i><span>Administrador</span></label><div class="settings-toggle-actions"><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="${key}" ${v[`${key}_employees`] ? "" : "disabled"}>Editar lista</button><label class="module-switch"><input type="checkbox" data-setting="${key}_employees" ${v[`${key}_employees`] ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden ver ${label.toLowerCase()}</span></label></div></div>`;
+    const statisticMetric = (key, label) => `<div class="settings-stat-metric"><div class="settings-toggle-row"><span>${label}</span><label class="module-switch"><input type="checkbox" data-setting="${key}_enabled" ${v[`${key}_enabled`] ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Mostrar ${label.toLowerCase()}</span></label></div>${statisticAccess(key, label)}</div>`;
+    const statisticsSection = `<section class="panel settings-panel settings-redesign-panel"><div class="panel-head"><div class="panel-title">Estadísticas</div></div><div class="settings-stats-layout"><div class="settings-rankings-card"><div class="settings-toggle-row"><strong>Habilitar Rankings</strong><label class="module-switch"><input type="checkbox" data-setting="rankings_enabled" ${v.rankings_enabled ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Habilitar rankings</span></label></div><div class="settings-mini-switch-grid">${rankingOptions}</div>${rankingAccessRow}</div><div class="settings-stat-metrics">${statisticMetric("order_minimum", "Mostrar importe mínimo")}${statisticMetric("order_maximum", "Mostrar importe máximo")}</div></div></section>`;
     const paymentSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Métodos de pago</div><div class="meta">Selecciona un método para configurar sus opciones.</div></div></div><div class="payment-method-cards" id="payment-method-cards">${paymentCards}</div></section>`;
-    const orderFlowSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Flujo de pedidos</div><div class="meta">Controla quién puede corregir pagos registrados por error.</div></div></div><div class="settings-checks">${check("corrections_admin", "Administrador puede corregir pagos", v.corrections_admin)}${check("corrections_employees", "Habilitar corrección de pagos a empleados", v.corrections_employees)}</div><div class="settings-role-list" id="settings-correction-role-options" ${showCorrectionRoles ? "" : "hidden"}><strong>Roles que pueden corregir pagos</strong>${correctionRoleRows}</div></section>`;
-    const catalogSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Catálogo</div><div class="meta">Activa las herramientas que el restaurante necesita.</div></div></div><div class="settings-checks">${check("catalog_addons_enabled", "Agregados", v.catalog_addons_enabled)}${check("catalog_category_groups_enabled", "Grupos de categorías", v.catalog_category_groups_enabled)}${check("catalog_promotions_enabled", "Promociones", v.catalog_promotions_enabled)}</div><p class="meta">La administración y aplicación de promociones se habilitará junto con la migración del catálogo y el cobro.</p></section>`;
-    return `<div class="settings-save-bar" id="settings-save-bar" hidden><div class="settings-save-bar-inner"><button class="btn primary" id="save-restaurant-settings" type="button">Guardar cambios</button></div></div><section class="page-head"><div><div class="eyebrow">Administración</div><h1>Configuración</h1><p class="desc">Ajustes de las secciones fijas de tu restaurante.</p></div></section>${state.settingsError ? `<div class="inline-error" role="alert">${esc(state.settingsError)}</div>` : ""}${generalSection}${accountsSettings}${crmSection}${statisticsSection}${paymentSection}${orderFlowSection}${deliverySection}${moduleSettings}${catalogSection}${printingSection}${sunatComingSoon}`;
+    const orderFlowSection = `<section class="panel settings-panel settings-redesign-panel"><div class="panel-head"><div><div class="panel-title">Flujo de pedidos</div><div class="meta">Controla quién puede corregir pagos registrados por error.</div></div></div><div class="settings-permission-rows"><div class="settings-toggle-row"><strong>Administrador puede corregir pedidos pagados</strong><label class="module-switch"><input type="checkbox" data-setting="corrections_admin" ${v.corrections_admin ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Administrador puede corregir pedidos pagados</span></label></div><div class="settings-toggle-row"><strong>Empleados pueden corregir pagos</strong><div class="settings-toggle-actions"><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="corrections" ${v.corrections_employees ? "" : "disabled"}>Editar lista</button><label class="module-switch"><input type="checkbox" data-setting="corrections_employees" ${v.corrections_employees ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden corregir pagos</span></label></div></div></div></section>`;
+    const catalogSection = `<section class="panel settings-panel settings-redesign-panel"><div class="panel-head"><div class="panel-title">Catálogo</div></div><div class="settings-catalog-grid">${settingsSwitch("catalog_addons_enabled", "Agregados", v.catalog_addons_enabled)}${settingsSwitch("catalog_category_groups_enabled", "Grupos de categorías", v.catalog_category_groups_enabled)}${settingsSwitch("catalog_promotions_enabled", "Promociones", v.catalog_promotions_enabled)}</div></section>`;
+    return `<div class="settings-save-bar" id="settings-save-bar" hidden><div class="settings-save-bar-inner"><button class="btn primary" id="save-restaurant-settings" type="button">Guardar cambios</button></div></div><section class="page-head"><div><div class="eyebrow">Administración</div><h1>Configuración</h1><p class="desc">Ajustes de las secciones fijas de tu restaurante.</p></div></section>${state.settingsError ? `<div class="inline-error" role="alert">${esc(state.settingsError)}</div>` : ""}${rolePermissionInputs}${generalSection}${accountsSettings}${crmSection}${statisticsSection}${paymentSection}${orderFlowSection}${deliverySection}${moduleSettings}${catalogSection}${printingSection}${sunatComingSoon}`;
   }
   function settingsSnapshot() {
     const controls = [
-      ...document.querySelectorAll("[data-setting], [data-restaurant-need], #restaurant-logo-file, #restaurant-logo-remove"),
+      ...document.querySelectorAll("[data-setting], [data-restaurant-need], #restaurant-logo-file"),
     ];
     return JSON.stringify([
       ...controls.map((input) => [
@@ -1657,8 +1702,6 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       };
       const logoInput = document.getElementById("restaurant-logo-file");
       const logoFile = logoInput?.files?.[0] || null;
-      const removeLogo = document.getElementById("restaurant-logo-remove")?.checked === true;
-      if (logoFile && removeLogo) throw new Error("Elige un logo nuevo o marca quitar logo, no ambas opciones.");
       if (logoFile && (!new Set(["image/png", "image/jpeg", "image/webp", "image/svg+xml"]).has(logoFile.type) || logoFile.size > 5 * 1024 * 1024))
         throw new Error("El logo debe ser PNG, JPG, WebP o SVG y pesar hasta 5 MB.");
       if (v.salon_show_seats && !state.restaurantSettings?.salon_show_seats && (state.restaurantNeeds || []).includes("salon")) {
@@ -1676,11 +1719,10 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         });
         if (uploadError) throw uploadError;
         v.logo_path = uploadedLogoPath;
-      } else if (removeLogo) {
-        v.logo_path = null;
       } else {
         v.logo_path = oldLogoPath;
       }
+      if (!logoVisibilitySupported) delete v.logo_enabled;
       const restaurantResult = await supabase.from("restaurants").update(v).eq("id", state.restaurantId);
       if (restaurantResult.error) {
         if (uploadedLogoPath) await supabase.storage.from("restaurant-assets").remove([uploadedLogoPath]);
@@ -1702,7 +1744,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         if (result.error) throw result.error;
       }
       for (const role of state.settingRoles || []) {
-        if (role.key === "admin") continue;
+        if (["admin", "employee"].includes(role.key)) continue;
         const current = state.roleSettings?.[role.id] || roleDefaults(role);
         const payload = { ...roleDefaults(role) };
         for (const key of Object.keys(payload).filter((key) => key !== "restaurant_id" && key !== "role_id")) {
@@ -1728,10 +1770,11 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     savedSettingsSnapshot = settingsSnapshot();
     syncSaveButton();
     saveButton?.addEventListener("click", save);
+    document.querySelector("[data-sunat-coming-soon]")?.addEventListener("click", () => toast("La conexión con SUNAT estará disponible próximamente."));
     bindColorSchemeCards();
     bindPrintingSettings();
     bindPaymentCards();
-    document.querySelectorAll("[data-setting], [data-restaurant-need], #restaurant-logo-file, #restaurant-logo-remove").forEach((input) => {
+    document.querySelectorAll("[data-setting], [data-restaurant-need], #restaurant-logo-file").forEach((input) => {
       input.addEventListener("input", syncSaveButton);
       input.addEventListener("change", syncSaveButton);
     });
@@ -1744,6 +1787,28 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     });
     const logoInput = document.getElementById("restaurant-logo-file");
     const dropZone = document.getElementById("logo-drop-zone");
+    const logoEnabledToggle = document.querySelector('[data-setting="logo_enabled"]');
+    const setLogoDropAvailability = (enabled) => {
+      if (!dropZone || !logoInput) return;
+      dropZone.classList.toggle("is-disabled", !enabled);
+      dropZone.classList.remove("drag-over");
+      dropZone.setAttribute("aria-disabled", enabled ? "false" : "true");
+      dropZone.setAttribute("aria-label", enabled ? "Arrastra una imagen o elige un archivo" : "Has desactivado el logo");
+      dropZone.setAttribute("tabindex", enabled ? "0" : "-1");
+      logoInput.disabled = !enabled;
+      dropZone.querySelector(".logo-drop-content").hidden = !enabled;
+      dropZone.querySelector(".logo-disabled-title").hidden = enabled;
+      if (!enabled) {
+        logoInput.value = "";
+        const preview = document.getElementById("restaurant-logo-preview");
+        if (preview) preview.innerHTML = state.restaurantLogoUrl
+          ? `<img src="${esc(state.restaurantLogoUrl)}" alt="Logo del restaurante">`
+          : "<span>Logo</span>";
+        const uploadError = document.getElementById("logo-upload-error");
+        if (uploadError) uploadError.textContent = "";
+      }
+    };
+    logoEnabledToggle?.addEventListener("change", (event) => setLogoDropAvailability(event.target.checked));
     const setLogoDropCopy = (file = null) => {
       const title = document.getElementById("logo-drop-title");
       const status = document.getElementById("logo-drop-status");
@@ -1757,6 +1822,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         status.querySelector("button")?.addEventListener("click", () => logoInput?.click());
       }
     };
+    setLogoDropAvailability(logoEnabledToggle?.checked !== false);
     const useLogoFile = (file) => {
       const error = document.getElementById("logo-upload-error");
       if (error) error.textContent = "";
@@ -1785,50 +1851,37 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       preview.dataset.objectUrl = url;
       preview.innerHTML = `<img src="${url}" alt="Vista previa del logo">`;
       setLogoDropCopy(file);
-      const remove = document.getElementById("restaurant-logo-remove");
-      if (remove) remove.checked = false;
       syncSaveButton();
     };
     logoInput?.addEventListener("change", (event) => useLogoFile(event.target.files?.[0]));
     document.getElementById("choose-restaurant-logo")?.addEventListener("click", () => logoInput?.click());
     dropZone?.addEventListener("click", (event) => {
-      if (!event.target.closest("button")) logoInput?.click();
+      if (!logoInput?.disabled && !event.target.closest("button")) logoInput?.click();
     });
     dropZone?.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        logoInput?.click();
+        if (!logoInput?.disabled) logoInput?.click();
       }
     });
     ["dragenter", "dragover"].forEach((name) => dropZone?.addEventListener(name, (event) => {
+      if (logoInput?.disabled) return;
       event.preventDefault();
       dropZone.classList.add("drag-over");
     }));
     ["dragleave", "dragend"].forEach((name) => dropZone?.addEventListener(name, () => dropZone?.classList.remove("drag-over")));
     dropZone?.addEventListener("drop", (event) => {
+      if (logoInput?.disabled) return;
       event.preventDefault();
       dropZone.classList.remove("drag-over");
       useLogoFile(event.dataTransfer?.files?.[0]);
-    });
-    document.getElementById("restaurant-logo-remove")?.addEventListener("change", (event) => {
-      const input = document.getElementById("restaurant-logo-file");
-      const preview = document.getElementById("restaurant-logo-preview");
-      if (event.target.checked && input) { input.value = ""; setLogoDropCopy(); }
-      if (preview) preview.innerHTML = event.target.checked
-        ? "<span>Se quitará el logo</span>"
-        : state.restaurantLogoUrl
-          ? `<img src="${esc(state.restaurantLogoUrl)}" alt="Logo del restaurante">`
-          : "<span>Logo</span>";
     });
     methods.forEach((method) => document.querySelector(`[data-setting="payment:${method.key}:enabled"]`)?.addEventListener("change", (event) => {
       if (method.key === "cash") { event.target.checked = true; return; }
       const manual = document.querySelector(`[data-setting="payment:${method.key}:manual"]`);
       if (manual) manual.disabled = !event.target.checked;
     }));
-    document.querySelector('[data-setting="rankings_employees_enabled"]')?.addEventListener("change", (event) => {
-      const shared = document.querySelector('[data-setting="rankings_same_for_all_roles"]');
-      if (shared) shared.disabled = !event.target.checked;
-    });
+    document.querySelectorAll("[data-edit-role-permissions]").forEach((button) => button.addEventListener("click", () => openRolePermissionEditor(button.dataset.editRolePermissions)));
     document.querySelector('[data-setting="rankings_enabled"]')?.addEventListener("change", (event) => {
       if (!event.target.checked) return;
       const rankingChoices = ["products", "variants", "addons"]
@@ -1845,17 +1898,15 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (days) days.disabled = !event.target.checked;
       if (interval) interval.hidden = !event.target.checked;
     });
-    const refreshRoleVisibility = () => {
-      const rankingsVisible = document.querySelector('[data-setting="rankings_employees_enabled"]')?.checked && !document.querySelector('[data-setting="rankings_same_for_all_roles"]')?.checked;
-      const minimumVisible = document.querySelector('[data-setting="order_minimum_employees"]')?.checked;
-      const maximumVisible = document.querySelector('[data-setting="order_maximum_employees"]')?.checked;
-      const correctionVisible = document.querySelector('[data-setting="corrections_employees"]')?.checked;
-      const statisticsRoles = document.getElementById("settings-role-options");
-      const correctionRoles = document.getElementById("settings-correction-role-options");
-      if (statisticsRoles) statisticsRoles.hidden = !(rankingsVisible || minimumVisible || maximumVisible);
-      if (correctionRoles) correctionRoles.hidden = !correctionVisible;
+    const refreshRolePermissionButtons = () => {
+      document.querySelectorAll("[data-edit-role-permissions]").forEach((button) => {
+        const key = button.dataset.editRolePermissions;
+        const master = key === "corrections" ? "corrections_employees" : key === "rankings" ? "rankings_employees_enabled" : `${key}_employees`;
+        button.disabled = !document.querySelector(`[data-setting="${master}"]`)?.checked;
+      });
     };
-    ["rankings_employees_enabled", "rankings_same_for_all_roles", "order_minimum_employees", "order_maximum_employees", "corrections_employees"].forEach((key) => document.querySelector(`[data-setting="${key}"]`)?.addEventListener("change", refreshRoleVisibility));
+    ["rankings_employees_enabled", "order_minimum_employees", "order_maximum_employees", "corrections_employees"].forEach((key) => document.querySelector(`[data-setting="${key}"]`)?.addEventListener("change", refreshRolePermissionButtons));
+    refreshRolePermissionButtons();
   }
   return { load, render: renderPage, bind };
 }

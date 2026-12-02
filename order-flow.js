@@ -1064,10 +1064,13 @@ export default function createOrderFlow({
     d.className = "password-dialog special-dialog";
     const isExpense = product.product_kind === "expense";
     const currentOrder = activeOrder();
+    const employeeRoleIds = (state.roleKeys || []).includes("employee")
+      ? (state.availableRoles || []).filter((role) => !["admin", "employee"].includes(role.key)).map((role) => role.id)
+      : (state.roleIds || []);
     const correctionRoleAllowed = state.role === "Administrador"
       ? state.restaurantSettings?.corrections_admin !== false
       : Boolean(state.restaurantSettings?.corrections_employees) &&
-        (state.roleIds || []).some((roleId) => Boolean(state.roleSettings?.[roleId]?.corrections_allowed));
+        employeeRoleIds.some((roleId) => Boolean(state.roleSettings?.[roleId]?.corrections_allowed));
     const canCorrect =
       isExpense &&
       correctionRoleAllowed &&
