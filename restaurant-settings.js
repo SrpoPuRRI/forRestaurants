@@ -113,7 +113,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   function bindPaymentCards() {
     document.querySelectorAll("[data-edit-payment]").forEach((card) => card.addEventListener("click", () => openPaymentMethodEditor(card.dataset.editPayment)));
   }
-  function openRolePermissionEditor(action) {
+  function openRolePermissionEditor(action, { requiresSelection = false, onCancel = null } = {}) {
     const roles = (state.settingRoles || []).filter((role) => !["admin", "employee"].includes(role.key));
     if (!roles.length) {
       toast("No hay roles de empleado disponibles para esta acción.");
@@ -122,22 +122,31 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog settings-role-permission-dialog";
     const rankingKeys = ["products", "variants", "addons", "categories"];
+    const pendingRoleValue = (role, key, fallback) => {
+      const input = document.querySelector(`[data-setting="role:${role.id}:${key}"]`);
+      return input ? input.checked : fallback;
+    };
     const roleHasPermission = (role) => {
       const stored = state.roleSettings?.[role.id] || roleDefaults(role);
-      if (action === "corrections") return Boolean(stored.corrections_allowed);
-      if (action === "order_minimum") return Boolean(stored.order_minimum_allowed);
-      if (action === "order_maximum") return Boolean(stored.order_maximum_allowed);
-      if (action === "rankings") return Boolean(document.querySelector('[data-setting="rankings_same_for_all_roles"]')?.checked)
-        || rankingKeys.some((key) => Boolean(stored[`rankings_${key}`]));
+      if (action === "corrections") return Boolean(pendingRoleValue(role, "corrections_allowed", stored.corrections_allowed));
+      if (action === "order_minimum") return Boolean(pendingRoleValue(role, "order_minimum_allowed", stored.order_minimum_allowed));
+      if (action === "order_maximum") return Boolean(pendingRoleValue(role, "order_maximum_allowed", stored.order_maximum_allowed));
+      if (action === "rankings") return Boolean(document.querySelector('[data-setting="rankings_employees_enabled"]')?.checked && document.querySelector('[data-setting="rankings_same_for_all_roles"]')?.checked)
+        || rankingKeys.some((key) => Boolean(pendingRoleValue(role, `rankings_${key}`, stored[`rankings_${key}`])));
       return false;
     };
     const labels = { corrections: "Empleado con permisos para esta acción", order_minimum: "Empleado con permisos para esta acción", order_maximum: "Empleado con permisos para esta acción", rankings: "Empleado con permisos para esta acción" };
-    dialog.innerHTML = `<form method="dialog"><h2 class="settings-role-dialog-title">${labels[action]}</h2><div class="settings-role-picker-grid">${roles.map((role) => `<label class="settings-role-picker-card"><span>${esc(role.name)}</span><span class="settings-role-picker-switch"><input type="checkbox" data-role-picker="${esc(role.id)}" ${roleHasPermission(role) ? "checked" : ""}><i aria-hidden="true"></i></span></label>`).join("")}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-role-picker-cancel>Cancelar</button><button type="button" class="btn primary" data-role-picker-apply>Aceptar</button></div></form>`;
+    dialog.innerHTML = `<form method="dialog"><h2 class="settings-role-dialog-title">${labels[action]}</h2><div class="settings-role-picker-grid">${roles.map((role) => `<label class="settings-role-picker-card"><span>${esc(role.name)}</span><span class="settings-role-picker-switch"><input type="checkbox" data-role-picker="${esc(role.id)}" ${roleHasPermission(role) ? "checked" : ""}><i aria-hidden="true"></i></span></label>`).join("")}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-role-picker-cancel>Cancelar</button><button type="button" class="btn primary" data-role-picker-apply ${requiresSelection && !roles.some(roleHasPermission) ? "disabled" : ""}>Aceptar</button></div></form>`;
     document.body.appendChild(dialog);
     dialog.showModal();
-    dialog.querySelector("[data-role-picker-cancel]").addEventListener("click", () => dialog.close());
-    dialog.querySelector("[data-role-picker-apply]").addEventListener("click", () => {
+    dialog.querySelector("[data-role-picker-cancel]").addEventListener("click", () => { onCancel?.(); dialog.close(); });
+    const applyButton = dialog.querySelector("[data-role-picker-apply]");
+    dialog.querySelectorAll("[data-role-picker]").forEach((input) => input.addEventListener("change", () => {
+      if (requiresSelection) applyButton.disabled = !dialog.querySelector("[data-role-picker]:checked");
+    }));
+    applyButton.addEventListener("click", () => {
       const selected = new Set([...dialog.querySelectorAll("[data-role-picker]:checked")].map((input) => input.dataset.rolePicker));
+      if (requiresSelection && selected.size === 0) return;
       const set = (selector, checked) => { const input = document.querySelector(selector); if (input) input.checked = checked; };
       roles.forEach((role) => {
         const chosen = selected.has(role.id);
@@ -146,6 +155,10 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         else if (action === "rankings") rankingKeys.forEach((key) => set(`[data-setting="role:${role.id}:rankings_${key}"]`, chosen && Boolean(document.querySelector(`[data-setting="rankings_${key}"]`)?.checked)));
       });
       if (action === "rankings") set('[data-setting="rankings_same_for_all_roles"]', selected.size === roles.length);
+      const masterKey = action === "corrections" ? "corrections_employees" : action === "rankings" ? "rankings_employees_enabled" : `${action}_employees`;
+      set(`[data-setting="${masterKey}"]`, selected.size > 0);
+      const editButton = [...document.querySelectorAll("[data-edit-role-permissions]")].find((button) => button.dataset.editRolePermissions === action);
+      if (editButton) editButton.disabled = selected.size === 0;
       dialog.close();
       syncSaveButton();
     });
@@ -483,11 +496,15 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const moduleSettings = (needs.includes("kitchen") || needs.includes("salon"))
       ? `<section class="panel settings-panel kitchen-salon-panel"><div class="panel-head"><div class="panel-title">Cocina y Salón</div></div><div class="kitchen-salon-layout"><div class="kitchen-salon-block"><div class="kitchen-salon-block-title">Integración de pedidos</div><div class="kitchen-salon-integration-grid">${needs.includes("kitchen") ? `<label class="settings-field">Cocina integra pedidos desde<select data-setting="kitchen_entry_mode"><option value="open" ${v.kitchen_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.kitchen_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}${needs.includes("salon") ? `<label class="settings-field">Salón integra pedidos desde<select data-setting="salon_entry_mode"><option value="open" ${v.salon_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.salon_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}</div></div>${needs.includes("salon") ? `<div class="kitchen-salon-block"><div class="kitchen-salon-block-title">Edición del mapa</div><div class="module-switch-grid">${settingsSwitch("salon_waiter_map_edit", "Mesero puede editar el mapa", v.salon_waiter_map_edit)}${settingsSwitch("salon_host_map_edit", "Portero puede editar el mapa", v.salon_host_map_edit)}${settingsSwitch("salon_show_seats", "Mostrar cantidad de sillas por piso", v.salon_show_seats)}</div></div>` : ""}${needs.includes("kitchen") ? `<div class="kitchen-bar-setting">${settingsSwitch("kitchen_has_separate_bar", "Tengo una barra separada de la cocina", v.kitchen_has_separate_bar)}</div>` : ""}</div></section>`
       : comingSoon("Cocina y Salón");
-    const rankingOptions = [["products", "Productos"], ["variants", "Variantes"], ["addons", "Agregados"], ["categories", "Categorías"]].map(([key, label]) => `<label class="settings-mini-switch ${key === "categories" ? "is-unavailable" : ""}"><span>${label}</span><span class="module-switch"><input type="checkbox" data-setting="rankings_${key}" ${v[`rankings_${key}`] ? "checked" : ""} ${key === "categories" ? "disabled title='No disponible todavía'" : ""}><i aria-hidden="true"></i></span></label>`).join("");
-    const rankingAccessRow = `<div class="settings-toggle-row"><span>Empleados pueden ver rankings</span><div class="settings-toggle-actions"><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="rankings" ${v.rankings_employees_enabled ? "" : "disabled"}>Editar lista</button><label class="module-switch"><input type="checkbox" data-setting="rankings_employees_enabled" ${v.rankings_employees_enabled ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden ver rankings</span></label></div></div>`;
-    const statisticAccess = (key, label) => `<div class="settings-stat-access"><label class="module-switch"><input type="checkbox" data-setting="${key}_admin" ${v[`${key}_admin`] ? "checked" : ""}><i aria-hidden="true"></i><span>Administrador</span></label><div class="settings-toggle-actions"><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="${key}" ${v[`${key}_employees`] ? "" : "disabled"}>Editar lista</button><label class="module-switch"><input type="checkbox" data-setting="${key}_employees" ${v[`${key}_employees`] ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden ver ${label.toLowerCase()}</span></label></div></div>`;
-    const statisticMetric = (key, label) => `<div class="settings-stat-metric"><div class="settings-toggle-row"><span>${label}</span><label class="module-switch"><input type="checkbox" data-setting="${key}_enabled" ${v[`${key}_enabled`] ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Mostrar ${label.toLowerCase()}</span></label></div>${statisticAccess(key, label)}</div>`;
-    const statisticsSection = `<section class="panel settings-panel settings-redesign-panel"><div class="panel-head"><div class="panel-title">Estadísticas</div></div><div class="settings-stats-layout"><div class="settings-rankings-card"><div class="settings-toggle-row"><strong>Habilitar Rankings</strong><label class="module-switch"><input type="checkbox" data-setting="rankings_enabled" ${v.rankings_enabled ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Habilitar rankings</span></label></div><div class="settings-mini-switch-grid">${rankingOptions}</div>${rankingAccessRow}</div><div class="settings-stat-metrics">${statisticMetric("order_minimum", "Mostrar importe mínimo")}${statisticMetric("order_maximum", "Mostrar importe máximo")}</div></div></section>`;
+    const addonRankingsAvailable = v.catalog_addons_enabled === true;
+    const rankingOptions = [["products", "Productos"], ["variants", "Variantes"], ["addons", "Agregados"], ["categories", "Categorías"]].map(([key, label]) => {
+      const available = key !== "addons" || addonRankingsAvailable;
+      return `<label class="settings-mini-switch ${available ? "" : "is-unavailable"}"><span>${label}</span><span class="module-switch"><input type="checkbox" data-setting="rankings_${key}" ${v[`rankings_${key}`] && available ? "checked" : ""} ${available ? "" : "disabled title='Activa Agregados en Catálogo para habilitar este ranking'"}><i aria-hidden="true"></i></span></label>`;
+    }).join("");
+    const rankingAccessRow = `<div class="settings-employee-access"><span class="settings-employee-access-label">Empleados pueden ver rankings</span><div class="settings-employee-access-controls"><label class="module-switch"><input type="checkbox" data-setting="rankings_employees_enabled" ${v.rankings_employees_enabled ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden ver rankings</span></label><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="rankings" ${v.rankings_employees_enabled ? "" : "disabled"}>Editar lista</button></div></div>`;
+    const statisticAccess = (key, label) => `<div class="settings-employee-access settings-stat-access" ${v[`${key}_enabled`] ? "" : "hidden"}><span class="settings-employee-access-label">Empleados pueden ver</span><div class="settings-employee-access-controls"><label class="module-switch"><input type="checkbox" data-setting="${key}_employees" ${v[`${key}_employees`] ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden ver ${label.toLowerCase()}</span></label><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="${key}" ${v[`${key}_employees`] ? "" : "disabled"}>Editar lista</button></div></div>`;
+    const statisticMetric = (key, label) => `<div class="settings-stat-metric"><div class="settings-toggle-row"><strong>${label}</strong><label class="module-switch"><input type="checkbox" data-setting="${key}_enabled" ${v[`${key}_enabled`] ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Mostrar ${label.toLowerCase()}</span></label></div>${statisticAccess(key, label)}</div>`;
+    const statisticsSection = `<section class="panel settings-panel settings-redesign-panel"><div class="panel-head"><div class="panel-title">Estadísticas</div></div><div class="settings-stats-layout"><div class="settings-rankings-card"><div class="settings-toggle-row"><strong>Habilitar Rankings</strong><label class="module-switch"><input type="checkbox" data-setting="rankings_enabled" ${v.rankings_enabled ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Habilitar rankings</span></label></div><div class="settings-rankings-options" ${v.rankings_enabled ? "" : "hidden"}><div class="settings-mini-switch-grid">${rankingOptions}</div>${rankingAccessRow}</div></div><div class="settings-stat-metrics">${statisticMetric("order_minimum", "Mostrar importe mínimo")}${statisticMetric("order_maximum", "Mostrar importe máximo")}</div></div></section>`;
     const paymentSection = `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Métodos de pago</div><div class="meta">Selecciona un método para configurar sus opciones.</div></div></div><div class="payment-method-cards" id="payment-method-cards">${paymentCards}</div></section>`;
     const orderFlowSection = `<section class="panel settings-panel settings-redesign-panel"><div class="panel-head"><div><div class="panel-title">Flujo de pedidos</div><div class="meta">Controla quién puede corregir pagos registrados por error.</div></div></div><div class="settings-permission-rows"><div class="settings-toggle-row"><strong>Administrador puede corregir pedidos pagados</strong><label class="module-switch"><input type="checkbox" data-setting="corrections_admin" ${v.corrections_admin ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Administrador puede corregir pedidos pagados</span></label></div><div class="settings-toggle-row"><strong>Empleados pueden corregir pagos</strong><div class="settings-toggle-actions"><button type="button" class="btn secondary settings-edit-list" data-edit-role-permissions="corrections" ${v.corrections_employees ? "" : "disabled"}>Editar lista</button><label class="module-switch"><input type="checkbox" data-setting="corrections_employees" ${v.corrections_employees ? "checked" : ""}><i aria-hidden="true"></i><span class="sr-only">Empleados pueden corregir pagos</span></label></div></div></div></section>`;
     const catalogSection = `<section class="panel settings-panel settings-redesign-panel"><div class="panel-head"><div class="panel-title">Catálogo</div></div><div class="settings-catalog-grid">${settingsSwitch("catalog_addons_enabled", "Agregados", v.catalog_addons_enabled)}${settingsSwitch("catalog_category_groups_enabled", "Grupos de categorías", v.catalog_category_groups_enabled)}${settingsSwitch("catalog_promotions_enabled", "Promociones", v.catalog_promotions_enabled)}</div></section>`;
@@ -682,7 +699,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const linked = routes.some((route) => route.template_id === template.id && route.event_keys?.length);
       return `<button type="button" class="printing-config-card printing-template-card" data-print-open-template="${esc(template.id)}"><span class="printing-config-card-head"><strong>${esc(template.name)}</strong>${linked ? '<span class="printing-status is-on">Enlazado</span>' : ""}</span><span class="meta">${esc(`${template.format?.paper_width_mm || 80} mm · ${template.format?.header?.lines?.length || 0} líneas de encabezado`)}</span></button>`;
     }).join("");
-    return `<section class="panel settings-panel printing-settings-panel"><div class="panel-head"><div><div class="panel-title">Sistemas de Impresión</div><div class="meta">Asigna impresoras a puntos, define flujos y guarda formatos de ticket.</div></div></div>${state.printingSettingsError ? `<p class="inline-error printing-settings-error" role="alert">${esc(state.printingSettingsError)}</p>` : ""}${printingArea("Puntos de Impresión", "Agrega dispositivos BPrint registrados en tu restaurante.", pointCards, "create-print-point", "Crear punto de Impresión")}${printingArea("Flujos de impresión", "Elige qué eventos se capturan y a qué destinos se envían.", flowCards, "create-print-flow", "Crear flujo de impresión")}${printingArea("Formatos de ticket", "Guarda varios formatos y selecciona uno distinto en cada ruta.", templateCards, "create-print-template", "Crear formato de ticket")}</section>`;
+    return `<section class="panel settings-panel printing-settings-panel"><div class="panel-head printing-settings-heading"><div class="panel-title">Sistemas de Impresión</div></div>${state.printingSettingsError ? `<p class="inline-error printing-settings-error" role="alert">${esc(state.printingSettingsError)}</p>` : ""}${printingArea("Puntos de Impresión", "Agrega dispositivos BPrint registrados en tu restaurante.", pointCards, "create-print-point", "Crear punto de Impresión")}${printingArea("Flujos de impresión", "Elige qué eventos se capturan y a qué destinos se envían.", flowCards, "create-print-flow", "Crear flujo de impresión")}${printingArea("Formatos de ticket", "Guarda varios formatos y selecciona uno distinto en cada ruta.", templateCards, "create-print-template", "Crear formato de ticket")}</section>`;
   }
   function openPrintDialog(title, body, onSave, options = {}) {
     const { submitLabel = "Guardar", deleteLabel = "Eliminar", errorMode = "inline", onDelete = null, deleteToast = "Formato eliminado.", successToast = "Configuración de impresión guardada.", reloadAfterSave = true, dialogClass = "", disableSaveInitially = false } = options;
@@ -1686,6 +1703,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       // but minimum/maximum now describe statistics, never payment validation.
       v.order_minimum_amount = null;
       v.order_maximum_amount = null;
+      v.order_minimum_admin = Boolean(v.order_minimum_enabled);
+      v.order_maximum_admin = Boolean(v.order_maximum_enabled);
       v.needs = [...document.querySelectorAll("[data-restaurant-need]:checked")].map((input) => input.dataset.restaurantNeed);
       const paymentConfiguration = normalizePaymentConfiguration(v.payment_configuration);
       for (const method of methods) {
@@ -1882,16 +1901,59 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (manual) manual.disabled = !event.target.checked;
     }));
     document.querySelectorAll("[data-edit-role-permissions]").forEach((button) => button.addEventListener("click", () => openRolePermissionEditor(button.dataset.editRolePermissions)));
-    document.querySelector('[data-setting="rankings_enabled"]')?.addEventListener("change", (event) => {
+    const addonFeatureToggle = document.querySelector('[data-setting="catalog_addons_enabled"]');
+    const addonRankingToggle = document.querySelector('[data-setting="rankings_addons"]');
+    const refreshAddonRankingAvailability = () => {
+      if (!addonRankingToggle || !addonFeatureToggle) return;
+      const available = addonFeatureToggle.checked;
+      addonRankingToggle.disabled = !available;
+      const card = addonRankingToggle.closest(".settings-mini-switch");
+      card?.classList.toggle("is-unavailable", !available);
+      addonRankingToggle.title = available ? "" : "Activa Agregados en Catálogo para habilitar este ranking";
+      if (!available) addonRankingToggle.checked = false;
+    };
+    addonFeatureToggle?.addEventListener("change", refreshAddonRankingAvailability);
+    refreshAddonRankingAvailability();
+    [
+      ["corrections_employees", "corrections"],
+      ["rankings_employees_enabled", "rankings"],
+      ["order_minimum_employees", "order_minimum"],
+      ["order_maximum_employees", "order_maximum"],
+    ].forEach(([settingKey, action]) => {
+      const input = document.querySelector(`[data-setting="${settingKey}"]`);
+      input?.addEventListener("change", () => {
+        if (!input.checked) { syncSaveButton(); return; }
+        input.checked = false;
+        syncSaveButton();
+        openRolePermissionEditor(action, { requiresSelection: true });
+      });
+    });
+    ["order_minimum", "order_maximum"].forEach((key) => {
+      const enabled = document.querySelector(`[data-setting="${key}_enabled"]`);
+      const refresh = () => {
+        const row = document.querySelector(`[data-setting="${key}_employees"]`)?.closest(".settings-stat-access");
+        if (row) row.hidden = !enabled?.checked;
+      };
+      enabled?.addEventListener("change", refresh);
+      refresh();
+    });
+    const rankingsMaster = document.querySelector('[data-setting="rankings_enabled"]');
+    const rankingOptionsPanel = document.querySelector(".settings-rankings-options");
+    const syncRankingOptionsVisibility = () => {
+      if (rankingOptionsPanel) rankingOptionsPanel.hidden = !rankingsMaster?.checked;
+    };
+    rankingsMaster?.addEventListener("change", (event) => {
+      syncRankingOptionsVisibility();
       if (!event.target.checked) return;
-      const rankingChoices = ["products", "variants", "addons"]
+      const rankingChoices = ["products", "variants", "addons", "categories"]
         .map((key) => document.querySelector(`[data-setting="rankings_${key}"]`))
-        .filter(Boolean);
+        .filter((input) => input && !input.disabled);
       if (rankingChoices.length && !rankingChoices.some((input) => input.checked)) {
         rankingChoices[0].checked = true;
         syncSaveButton();
       }
     });
+    syncRankingOptionsVisibility();
     document.querySelector('[data-setting="employee_note_reset_mode"]')?.addEventListener("change", (event) => {
       const days = document.querySelector('[data-setting="employee_note_reset_days"]');
       const interval = days?.closest(".accounts-note-interval");

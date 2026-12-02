@@ -362,7 +362,7 @@ export default function createStatistics({
     const [restaurant, roleSettings] = await Promise.all([
       supabase
         .from("restaurants")
-        .select("rankings_enabled,rankings_products,rankings_variants,rankings_addons,rankings_categories,rankings_employees_enabled,rankings_same_for_all_roles,order_minimum_enabled,order_minimum_admin,order_minimum_employees,order_maximum_enabled,order_maximum_admin,order_maximum_employees")
+        .select("rankings_enabled,rankings_products,rankings_variants,rankings_addons,rankings_categories,rankings_employees_enabled,rankings_same_for_all_roles,order_minimum_enabled,order_minimum_admin,order_minimum_employees,order_maximum_enabled,order_maximum_admin,order_maximum_employees,catalog_addons_enabled")
         .eq("id", state.restaurantId)
         .single(),
       supabase
@@ -716,7 +716,7 @@ export default function createStatistics({
       : state.roleIds?.length ? state.roleIds : state.roleId ? [state.roleId] : [];
     const canSeeOrderMetric = (key) => {
       if (stored[`${key}_enabled`] !== true) return false;
-      if (!isEmployee) return stored[`${key}_admin`] === true;
+      if (!isEmployee) return true;
       return stored[`${key}_employees`] === true && assignedRoleIds.some((roleId) =>
         Boolean(state.roleSettings?.[roleId]?.[`${key}_allowed`]),
       );
@@ -726,6 +726,7 @@ export default function createStatistics({
     const canSeeRankings = !isEmployee || Boolean(stored.rankings_employees_enabled);
     const rankVisible = (key) => {
       if (!canSeeRankings || stored.rankings_enabled !== true) return false;
+      if (key === "addons" && stored.catalog_addons_enabled !== true) return false;
       if (!isEmployee) return Boolean(stored[`rankings_${key}`]);
       if (stored.rankings_same_for_all_roles) return Boolean(stored[`rankings_${key}`]);
       return assignedRoleIds.some((roleId) => Boolean(state.roleSettings?.[roleId]?.[`rankings_${key}`]));
