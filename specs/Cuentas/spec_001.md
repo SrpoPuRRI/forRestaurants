@@ -95,9 +95,11 @@ Los horarios asignados son bloques reutilizables en `account_schedules`; la cuen
 
 La migración convierte `account_schedules` en bloques reutilizables asociados al restaurante; cada cuenta conserva varios IDs de bloque en `schedule_ids`. No confundir horarios asignados con los registros efectivos de asistencia. La edición del bloque reutilizable, su vigencia histórica y los turnos nocturnos quedan pendientes.
 
-### Pedidos abiertos y pedidos pagados
+### Acceso a Caja y pedidos
 
-El esquema actual de Black&White no tiene `open_orders` ni una entidad de pedidos pagados. Se propone definir ambas. El pedido pagado debe conservar el conjunto de información que Kffe’to guarda en `orders`, `order_items` y `order_item_addons`: cabecera, líneas, agregados y snapshots históricos. Falta decidir si ese detalle se almacena en una entidad agregada o en tablas relacionadas; no copiar el esquema de Kffe’to por defecto.
+Las cuentas con permiso efectivo `orders` o `payments` pueden consultar/operar Caja conforme a las reglas de cada acción; el pago requiere `payments`. Empleado reúne permisos de los roles disponibles, pero queda limitado a su sede asignada. Admin puede seleccionar una sede del restaurante. La base valida restaurante, cuenta activa, permiso, sede y Caja abierta; la interfaz no concede acceso por sí sola.
+
+`open_orders` conserva pedidos en curso y `orders` conserva pedidos pagados, líneas y snapshots históricos. Los nuevos pagos enlazan hasta diez filas de `cash_transactions` al pedido y el saldo de métodos manuales se crea en la misma transacción de base de datos que confirma el pago. Véase [Flujo de pedidos](../Flujo%20de%20pedidos/spec_001.md) y [Estadísticas](../Estad%C3%ADsticas/spec_001.md).
 
 ## Pendiente de decisión y prueba
 

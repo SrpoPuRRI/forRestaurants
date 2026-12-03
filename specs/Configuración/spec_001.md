@@ -66,6 +66,14 @@ Esta decisión reemplaza la tabla anterior de dos cuentas bancarias y la disponi
 - Un evento automático crea un ingreso de Caja con origen, cuenta receptora, ecosistema/producto, identificador externo, importe, hora y estado verificable. Una operación externa nunca se inventa desde la UI; una clave idempotente evita registrar dos veces la misma confirmación.
 - Los ingresos manuales y egresos se crean solo con métodos manuales habilitados. Los ingresos automáticos no son editables ni creables desde Caja; llegan por la integración.
 
+### Sincronización de la caja del ecosistema (decisión 2026-12-03)
+
+Cuando se configure un producto aprobado del ecosistema que tenga una caja o sesión operativa propia y que permita informar aperturas y cierres, Black&White debe sincronizar esos cambios con la Caja de la sede correspondiente. Si una persona abre o cierra la caja desde el terminal/plataforma del proveedor, el estado equivalente debe reflejarse en B&W sin pedirle una segunda contraseña para repetir una acción que ya realizó en el ecosistema.
+
+La integración debe identificar el comercio, el producto/terminal y la sede asociados; registrar cuándo llegó el evento y su origen; procesarlo de forma idempotente; y reflejar el cierre en Caja y en la app. La contraseña de B&W sigue aplicando a aperturas/cierres iniciados directamente desde B&W, salvo que una decisión posterior establezca otra cosa. No se debe declarar sincronización operativa hasta confirmar que el producto expone eventos verificables de apertura/cierre y probar la correspondencia de estados.
+
+Esta regla no implica que todos los productos Culqi, Izipay o Niubiz tengan una caja sincronizable, ni que el cierre del terminal contenga efectivo o movimientos manuales del restaurante. Cada producto se aprueba individualmente. Si el proveedor no expone apertura/cierre, B&W no debe inferirlos desde el cierre diario de ventas, el abono, un recibo o el estado de una transacción; la limitación debe mostrarse y la Caja de B&W conservará su propio ciclo.
+
 **Estado:** decisión de producto documentada, no implementación vigente. Hoy la base permite dos slots bancarios, `restaurant_payment_methods` conserva los modos antiguos y los pedidos mantienen sus arreglos de métodos/importes. Falta migrar el modelo, la configuración visual, permisos, integraciones, validación de eventos y el flujo de pago. No presentar un selector automático como operativo hasta completar la integración aprobada.
 
 Los proveedores pueden tener herramientas para cancelar, revertir o corregir cobros en sus propios sistemas. Antes de diseñar correcciones en B&W hay que investigar qué eventos notifican, si conservan el ID de la operación original y cómo reconciliar una reversión después de que un ingreso ya se haya anexado a un pedido.

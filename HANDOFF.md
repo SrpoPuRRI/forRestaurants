@@ -65,6 +65,7 @@ El usuario confirmó que subió el commit `61a6ae4` a producción y que los camb
 - Los colores son opcionales por restaurante; todos empiezan en `null`. No asignar colores predeterminados por tipo de método.
 - La migración `202611280003_payment_bank_accounts_and_colors.sql` convierte la configuración anterior y las claves históricas de pago, y agrega los ajustes JSON de bancos/colores. Debe aplicarse junto con el despliegue web que la consume.
 - El editor reserva la opción automática para cada banco, pero se mantiene deshabilitada hasta implementar Culqi. Luego requerirá un dispositivo compatible configurado para la cuenta exacta y una confirmación segura; no afirmar que los cobros automáticos funcionan.
+- Decisión 2026-12-03: si un producto integrado del ecosistema tiene caja propia y expone eventos verificables de apertura/cierre, B&W debe sincronizar esos estados con Caja por sede. Abrir/cerrar desde el proveedor no debe pedir una segunda contraseña en B&W; las acciones iniciadas desde B&W conservan su autenticación actual. Esto es un requisito pendiente, no una capacidad confirmada para CulqiFull. No inferirlo del cierre diario de ventas ni de los eventos de pago. Ver `specs/Configuración/spec_001.md`, `specs/Flujo de pedidos/spec_001.md` y `specs/Estadísticas/spec_001.md`.
 
 **Producción:** según el propietario, los cambios recién publicados funcionan. El agente que retome no necesita volver a pedir que se repita esa prueba; si aparece un problema nuevo, leer primero el código exacto del commit publicado y comparar los datos de configuración.
 
@@ -135,6 +136,8 @@ El catálogo de administración solo crea productos estándar. Ingreso/Egreso se
 
 ## Flujo de pedidos, pagos y productos especiales
 
+- 2026-12-03: flujo manual de Caja implementado localmente: `create_manual_cash_transaction`, consulta de ingresos libres del turno, anexado atómico al pedido y reparto manual del saldo, con máximo de diez transacciones. Migración pendiente de aplicar: `202612030001_manual_cash_payment_flow.sql`; frontend con cache key `20261203-manual-payments-v1`. Pagos automáticos siguen fuera de esta entrega.
+
 ### Implementado en el modelo actual
 
 - `open_orders` conserva borradores abiertos por sede y operador con revisión optimista.
@@ -147,17 +150,17 @@ El catálogo de administración solo crea productos estándar. Ingreso/Egreso se
 
 - Todo restaurante debe tener un producto **Ingreso** y uno **Egreso**, con variante **Monto variable** de precio cero. La migración `202611130001...` los siembra para restaurantes existentes y un trigger los crea al insertar futuros restaurantes.
 - Son obligatorios: no se crean a mano desde Catálogo, no se pueden eliminar, renombrar, cambiar de tipo ni desactivar. La variante también está protegida.
-- Al registrar un movimiento, el empleado introduce un monto mayor que cero y puede escribir concepto opcional. Ingreso suma; Egreso resta. Cada línea especial tiene cantidad uno, sin agregados.
+- Al registrar una transacción manual desde Caja, se elige Ingreso/Egreso, un método manual habilitado (Efectivo, Yape o Plin), importe positivo con hasta dos decimales y una nota opcional. Ingreso suma; Egreso resta. Cada línea especial del pedido mantiene su propia transacción.
 - El modal muestra métodos habilitados para cobro manual del restaurante. **Efectivo es obligatorio para todos los restaurantes** y la interfaz/base impiden desactivarlo. Yape, Plin y las cuentas bancarias aparecen solo si se habilitaron para cobro manual.
 - Corregir un pago no pide explicación. La base conserva actor y hora; el contexto del empleado pertenece a sus notas. La columna histórica `reason` de eventos de corrección puede quedar en `NULL` por compatibilidad.
 - Egreso no significa automáticamente devolución ni activa por sí mismo una corrección. Si el restaurante necesita simbolizar una devolución como movimiento, acuerda un producto/concepto separado según su política interna.
 
 ### Límites que aún deben respetarse
 
-- La UI permite elegir cualquier método manual habilitado para un pago global y para los movimientos especiales. El pago dividido de productos estándar sigue siendo específicamente entre Yape y Efectivo; un split genérico entre cualquier pareja de métodos no está implementado.
+- El flujo de pago permite seleccionar ingresos libres de la sede y turno actuales, y cubrir el saldo del subtotal de productos con una o más asignaciones manuales entre métodos permitidos. El servidor valida que la suma cuadre y el pedido no supere diez referencias.
 - Métodos automáticos no tienen proveedor integrado y siguen deshabilitados.
-- Caja y cobros de pedidos: `202611290001_cash_transactions.sql` y `202611290002_cash_sessions_and_order_gates.sql` implementan movimientos, sesiones y el bloqueo de pedidos sin sesión abierta. `202611290004_location_hours_gate_cash.sql` cambia sesiones para pertenecer a una sede y valida apertura por horario semanal. Si Salón está activo, se requiere una mesa configurada. El pago crea movimientos positivos por método; Pedidos pagados sigue siendo fuente del total vendido y se muestra aparte del saldo de Caja. Los movimientos del pedido no llevan concepto.
-- Pendiente: automatizar el cierre cinco minutos antes del siguiente turno y reabrir turnos cerrados. No hay todavía una configuración de turnos de caja; `account_schedules` es horario individual de asistencia y no se debe usar como sustituto sin decisión del producto. El cierre automático necesita un horario explícito de turnos y un proceso programado. También sigue pendiente registrar pagos manuales de Caja que no estén asociados a un pedido y el arqueo.
+- Caja y cobros manuales: la migración local `202612030001_manual_cash_payment_flow.sql` agrega el registro directo de transacciones y el pago manual atómico con hasta diez ingresos anexos. El mismo `payment_request_id` hace idempotente el pago completo; una clave única por `order_item_id` evita duplicar cada Ingreso/Egreso especial si se vuelve a procesar una línea. Los movimientos de saldo se insertan solo en la transacción de base de datos que confirma el pedido; ante error se revierte todo. Pedidos pagados sigue siendo la fuente de ventas, separada del saldo de Caja.
+- Pendiente para activar el flujo manual: aplicar la migración `202612030001_manual_cash_payment_flow.sql` y publicar el frontend con cache key `20261203-manual-payments-v1`. Pagos automáticos, cierre automático por cambio de turno, reapertura y arqueo siguen pendientes.
 - Los switches de importe menor/mayor son visibilidad de Estadísticas, no límites de cobro. La migración `202611130006_statistics_order_extremes.sql` limpia valores numéricos heredados y elimina su validación de `record_paid_order`.
 
 ## Estadísticas y Caja
@@ -221,9 +224,9 @@ Antes de implementar un módulo, lee su spec y sus dependencias:
 ## Próximas verificaciones y trabajo posible
 
 1. Mantener este handoff y las specs sincronizados cuando una decisión cambie.
-2. Cuando se toque pagos, comprobar modal con solo Efectivo, con Efectivo+Yape y con Plin/cuenta bancaria manual; comprobar también cambio de configuración dentro de una sesión y que los nombres de banco aparezcan en pago e historial.
+2. Cuando se valide el flujo manual de pagos, revisar Caja abierta/cerrada, ingresos y egresos directos, anexar ingresos libres, completar saldo con uno o más métodos manuales, límite de diez, reintento idempotente y pedido que contiene Ingreso/Egreso.
 3. Cuando se toque Estadísticas, comprobar que desactivar global/individualmente los rankings oculta por completo sus secciones, que empleados respeten su rol y que con solo Efectivo no aparezca desglose.
-4. Continuar definiendo y probando el ciclo abierto→cocina→salón→cobro, especialmente las combinaciones pendientes en la spec. El flujo de Caja y los turnos aún requiere discusión e implementación.
+4. Continuar definiendo y probando el ciclo abierto→cocina→salón→cobro, especialmente las combinaciones pendientes en la spec. En Caja quedan pagos automáticos, arqueo, cierre automático y reapertura.
 5. Resolver la divergencia de la columna manual `accounts.passwords`: confirmar existencia/permisos/altas y errores en `app.js`; no afirmar que el valor se actualiza si el resultado de Supabase no se valida.
 6. Si hay que tocar producción, comprobar antes el estado remoto de migraciones y el deployment de Pages. El usuario reportó que el commit `61a6ae4` funciona en producción, pero no se consultó el run desde esta sesión.
 

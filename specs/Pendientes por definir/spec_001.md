@@ -53,7 +53,7 @@ Este documento reúne las decisiones funcionales que todavía requieren conversa
 
 ## Estadísticas
 
-- Definir cómo se valida la contraseña al cerrar Caja manualmente y si corresponde a la autenticación actual de la cuenta.
+- La apertura/cierre manual de Caja requiere confirmar contraseña en la interfaz; el servidor valida la autorización, sesión y sede.
 - Definir si el reinicio mensual del JSON de aperturas conserva el historial anterior en otra fila/archivo o elimina esos datos, y cuánto tiempo se conserva.
 - Definir la representación de devoluciones cuando se diseñe el flujo de pedidos.
 - Migrar la configuración de rankings, que hoy solo tiene `rankings_categories`, para persistir la clasificación elegida (categorías, grupos o etiquetas) y sus permisos por rol.
@@ -62,4 +62,4 @@ Métricas, periodos, rankings, zona horaria y agrupación después de medianoche
 
 ## Estado de implementación de base de datos
 
-El catálogo, los roles globales y múltiples, la asistencia y los pedidos abiertos/pagados ya tienen tablas y RPC en las migraciones del repositorio; el propietario confirmó el 13 de noviembre de 2026 que los últimos cambios están en producción. Las decisiones de Caja, varias combinaciones de Cocina/Salón/Delivery, pagos divididos genéricos, el tipo/permisos del ranking de taxonomía y algunos detalles de asistencia siguen pendientes de especificar o terminar. Consulta cada spec y verifica el historial remoto antes de una migración posterior.
+El catálogo, los roles globales y múltiples, la asistencia, los pedidos abiertos/pagados, sesiones de Caja y horarios de sede tienen tablas y RPC en las migraciones locales. El flujo manual de transacciones y pagos está implementado localmente en `202612030001_manual_cash_payment_flow.sql`, pendiente de aplicar/publicar. Los pagos automáticos, arqueo, cierre automático y reapertura de Caja, varias combinaciones de Cocina/Salón/Delivery, el tipo/permisos del ranking de taxonomía y algunos detalles de asistencia siguen pendientes. Consulta cada spec y verifica el historial remoto antes de una migración posterior.

@@ -1049,7 +1049,7 @@ export default function createStatistics({
               `<div class="stats-detail-addon"><span>+ ${esc(addon.addon_name_snapshot)}${addon.quantity > 1 ? ` × ${addon.quantity}` : ""}</span><span>${money(addon.line_total)}</span></div>`,
           )
           .join("");
-        return `<article class="stats-detail-line"><div class="stats-detail-line-head"><div><strong>${esc(item.product_name_snapshot)}</strong><div class="meta">${esc(item.variant_name_snapshot || "Transacción")}${item.quantity > 1 ? ` · ${item.quantity} unidades` : ""}${item.concept ? ` · ${esc(item.concept)}` : ""}</div></div><strong>${money(item.line_total)}</strong></div>${addOns}${paymentSnapshotHtml(item.payment_amounts, item.payment_method_keys)}</article>`;
+        return `<article class="stats-detail-line"><div class="stats-detail-line-head"><div><strong>${esc(item.product_name_snapshot)}</strong><div class="meta">${esc(item.variant_name_snapshot || "Transacción")}${item.quantity > 1 ? ` · ${item.quantity} unidades` : ""}${item.concept ? ` · ${esc(item.concept)}` : ""}</div></div><strong>${money(item.line_total)}</strong></div>${addOns}</article>`;
       })
       .join("");
     const location =

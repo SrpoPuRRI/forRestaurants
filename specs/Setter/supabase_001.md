@@ -75,6 +75,19 @@ Cada función debe validar autenticación/autorización, entrada, estado del res
 - RLS de `storage.objects` limita lectura y escritura al restaurante correspondiente; Setter obtiene cargas firmadas mediante una Edge Function autorizada.
 - Validar tamaño, MIME y extensión. Reemplazar o borrar un logo no debe borrar el restaurante ni sus datos.
 
+### Pendiente futuro: fotos de perfil de cuentas
+
+- Setter deberá permitir subir y reemplazar la foto de perfil de una cuenta, siempre dentro del restaurante al que pertenece.
+- Las imágenes se guardarán en Storage con una ruta aislada por restaurante y cuenta; la base conservará la ruta y los metadatos necesarios, no los bytes de la imagen.
+- Definir antes de implementarlo el bucket, límites de tamaño/formato, visibilidad, miniatura y políticas para reemplazo/eliminación. Esta capacidad no está implementada.
+
+### Pendiente futuro: auditoría de cambios de contraseña
+
+- Tras un cambio confirmado por Supabase Auth, guardar un evento con cuenta, restaurante, fecha, tipo de cambio y estado de auditoría. No incluir contraseña, hash, token ni contenido sensible.
+- Setter mostrará los eventos pendientes al operador autorizado. La acción **Marcar como auditado** registra quién y cuándo lo revisó, cierra el aviso pendiente y conserva el historial de auditoría.
+- Los eventos se consultarán o modificarán mediante una Edge Function autorizada para operadores de plataforma; no se habilitará lectura pública ni acceso desde cuentas de restaurante.
+- El aviso sirve para que el operador contacte al restaurante. Una ayuda opcional para que empleados no olviden sus contraseñas queda pendiente y no puede convertir Setter en un almacén de contraseñas recuperables.
+
 ## Migración del POS actual
 
 El frontend consulta `staff_profiles`, `locations`, catálogo, `open_orders`, `orders`, asistencia e impresión con funciones RPC propias de una cafetería. Esas tablas y funciones todavía no tienen un `restaurant_id` compartido. Antes de cambiar la configuración del cliente a la nueva arquitectura, sus datos deben quedar asociados a un restaurante y cada RPC/política debe aplicar aislamiento por restaurante además de sede, rol y necesidad activa.

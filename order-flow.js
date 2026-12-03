@@ -75,7 +75,7 @@ export default function createOrderFlow({
   };
   const availableManualPaymentMethods = () => {
     const configured = data.paymentMethods.filter(
-      (row) => row.enabled && row.manual_enabled,
+      (row) => row.enabled && row.manual_enabled && ["cash", "yape", "plin"].includes(row.method_key),
     );
     if (!configured.some((row) => row.method_key === "cash"))
       configured.unshift({ method_key: "cash", enabled: true, manual_enabled: true });
@@ -1298,183 +1298,114 @@ export default function createOrderFlow({
   // Muestra el diálogo para confirmar el pago del pedido.
   async function payDialog() {
     const order = activeOrder();
-    if (!order?.items?.length) {
-      toast("Agrega al menos un producto o movimiento.");
-      return;
-    }
+    if (!order?.items?.length) { toast("Agrega al menos un producto o movimiento."); return; }
     try { await requireOpenCash(); }
     catch (error) { toast(explainOrderOperationError(error)); return; }
+    try { await refreshPaymentMethods(); }
+    catch (error) { toast(error.message || "No se pudieron cargar los métodos manuales."); return; }
+
+    const methods = availableManualPaymentMethods().filter((item) => ["cash", "yape", "plin"].includes(item.key));
+    const defaultMethod = methods.find((item) => item.key === "cash") || methods[0];
+    if (!defaultMethod) { toast("Activa al menos un método manual para registrar el pago."); return; }
+    const locationId = order.location_id || currentLocationId();
+    let available = [];
     try {
-      await refreshPaymentMethods();
+      const { data: rows, error } = await supabase.rpc("list_unattached_cash_incomes", { p_location_id: locationId });
+      if (error) throw error;
+      available = Array.isArray(rows) ? rows : [];
     } catch (error) {
-      toast(error.message || "No se pudieron cargar los medios de pago.");
+      toast(explainOrderOperationError(error) || "No se pudieron consultar los ingresos libres de Caja.");
       return;
     }
-    const normalSubtotal = order.items
-      .filter(
-        (x) =>
-          x.product_kind !== "income" &&
-          x.product_kind !== "expense" &&
-          x.line_kind !== "income" &&
-          x.line_kind !== "expense",
-      )
-      .reduce((sum, x) => sum + lineAmount(x), 0);
-    const roundToTenth = (value) =>
-      Math.floor((Number(value) || 0) * 10 + 0.500000001) / 10;
-    const paymentMethods = availableManualPaymentMethods();
-    const defaultMethod = paymentMethods.find((x) => x.key === "cash") || paymentMethods[0];
-    const canSplitYapeCash = paymentMethods.some((x) => x.key === "yape");
-    let universalize = true,
-      method = defaultMethod.key,
-      syncSpecials = false,
-      yapeAmount = roundToTenth(normalSubtotal / 2);
-    let specialMethods = order.items.map((x) =>
-      paymentMethods.some((option) => option.key === x.payment_method)
-        ? x.payment_method
-        : defaultMethod.key,
-    );
+
+    const isSpecial = (item) => ["income", "expense"].includes(item.product_kind || item.line_kind);
+    const specialItems = order.items.filter(isSpecial);
+    const specialNet = specialItems.reduce((sum, item) => sum + lineAmount(item), 0);
+    const productTotal = orderTotal(order.items) - specialNet;
+    const transactionTime = (value) => new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" }).format(new Date(value));
+    const selected = new Set();
+    let allocations = productTotal > 0 ? [{ method: defaultMethod.key, amount: productTotal }] : [];
+    const maxRefs = Math.max(0, 10 - specialItems.length);
+    const requestOrder = order;
+    const requestId = requestOrder.paymentRequestId || (requestOrder.paymentRequestId = crypto.randomUUID());
+    let submittingPayment = false;
     const d = document.createElement("dialog");
-    d.className = "password-dialog payment-dialog";
+    d.className = "password-dialog payment-dialog cash-order-payment-dialog";
+
+    const selectedTotal = () => available.filter((tx) => selected.has(tx.id)).reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    const manualTotal = () => allocations.reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0);
+    const formatted = (value) => money(value);
     const draw = () => {
       const current = activeOrder();
-      if (!current) {
-        d.close();
-        return;
-      }
-      const currentNormal = current.items
-        .filter(
-          (x) =>
-            x.product_kind !== "income" &&
-            x.product_kind !== "expense" &&
-            x.line_kind !== "income" &&
-            x.line_kind !== "expense",
-        )
-        .reduce((sum, x) => sum + lineAmount(x), 0);
-      yapeAmount = Math.max(0, Math.min(currentNormal, roundToTenth(yapeAmount)));
-      const specials = current.items
-        .map((item, index) => ({ item, index }))
-        .filter(
-          ({ item }) =>
-            ["income", "expense"].includes(item.product_kind) ||
-            ["income", "expense"].includes(item.line_kind),
-        );
-      current.items.forEach((item, index) => {
-        if ((item.product_kind === "income" || item.product_kind === "expense" || item.line_kind === "income" || item.line_kind === "expense") && !paymentMethods.some((option) => option.key === specialMethods[index]))
-          specialMethods[index] = defaultMethod.key;
-      });
-      d.innerHTML = `<form method="dialog"><div class="panel-title">Registrar pago</div>
-        <div class="payment-global"><div class="payment-row"><div><div class="panel-title small-title">${universalize ? "Saldo sin productos especiales" : "Asignar Yape a productos"}</div><div class="payment-amount">${money(currentNormal)}</div></div>${universalize ? `<div class="method-choice large">${paymentMethods.map((option) => `<button type="button" data-global-method="${esc(option.key)}" ${paymentOptionStyle(option)} class="${method === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div>` : `<label class="yape-input">Yape<input type="number" min="0" max="${currentNormal}" step="0.1" value="${yapeAmount.toFixed(2)}" data-yape-input></label>`}</div>
-        ${universalize ? "" : `<div class="split-control"><input type="range" min="0" max="${currentNormal}" step="0.01" value="${yapeAmount}" data-yape-range><div class="split-values"><span>Yape: <strong data-yape-value>${money(yapeAmount)}</strong></span><span>Efectivo: <strong data-cash-value>${money(currentNormal - yapeAmount)}</strong></span></div></div>`}
-        <label class="toggle-row"><input type="checkbox" data-universalize ${universalize ? "checked" : ""} ${canSplitYapeCash ? "" : "disabled"}> Universalizar</label>
-        ${universalize && specials.length ? `<label class="toggle-row"><input type="checkbox" data-sync ${syncSpecials ? "checked" : ""}> Sincronizar movimientos con el medio general</label>` : ""}</div>
-        ${specials.length ? `<section class="payment-specials"><div class="panel-title small-title">Productos especiales</div>${specials.map(({ item, index }) => `<div class="special-payment-row"><div><strong>${esc(lineName(item))}</strong><span class="meta">${money(Math.abs(lineAmount(item)))}</span></div><div class="method-choice">${paymentMethods.map((option) => `<button type="button" data-special-method="${esc(option.key)}" data-special-index="${index}" ${paymentOptionStyle(option)} class="${specialMethods[index] === option.key ? "active" : ""}">${esc(option.label)}</button>`).join("")}</div></div>`).join("")}</section>` : ""}
-        <div class="payment-total"><span>Total del pedido</span><strong>${money(orderTotal(current.items))}</strong></div><p class="password-error payment-error" data-payment-error role="alert"></p>
-        <div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-payment>Cancelar</button><button type="submit" class="btn primary" data-confirm-payment>Registrar</button></div></form>`;
-      d.querySelector("[data-cancel-payment]").onclick = () => d.close();
-      d.querySelector("[data-universalize]").onchange = (e) => {
-        universalize = canSplitYapeCash ? e.target.checked : true;
+      if (!current) { d.close(); return; }
+      const currentSpecials = current.items.filter(isSpecial);
+      const currentNetSpecials = currentSpecials.reduce((sum, item) => sum + lineAmount(item), 0);
+      const currentProductTotal = orderTotal(current.items) - currentNetSpecials;
+      const pickedTotal = selectedTotal();
+      const remaining = currentProductTotal - pickedTotal;
+      const positiveAllocations = allocations.filter((row) => Number(row.amount) > 0);
+      const refsCount = selected.size + positiveAllocations.length + currentSpecials.length;
+      const settled = Math.round((pickedTotal + manualTotal() - currentProductTotal) * 100) === 0;
+      const valid = settled && remaining >= -0.001 && refsCount <= 10 && (currentProductTotal <= 0 || refsCount > 0);
+      d.innerHTML = `<form method="dialog"><div class="cash-payment-head"><div><div class="panel-title">Registrar pago</div><p class="meta">Selecciona ingresos libres de esta Caja y completa el saldo con métodos manuales.</p></div><button type="button" class="dialog-close" data-cancel-payment aria-label="Cerrar">×</button></div>
+        <div class="cash-payment-summary"><span>Total del pedido</span><strong>${formatted(orderTotal(current.items))}</strong><span>Ingreso o egreso incluido en el pedido</span><strong>${formatted(currentNetSpecials)}</strong></div>
+        ${available.length ? `<section class="cash-available-list"><div class="cash-payment-section-title"><strong>Ingresos disponibles</strong><span>${selected.size}/${maxRefs} seleccionados</span></div><div class="cash-payment-scroll">${available.map((tx) => `<label class="cash-available-row"><input type="checkbox" data-cash-income="${esc(tx.id)}" ${selected.has(tx.id) ? "checked" : ""} ${!selected.has(tx.id) && selected.size >= maxRefs ? "disabled" : ""}><span class="cash-available-main"><strong>${esc(tx.payment_method_label || tx.payment_method_key)} · ${formatted(tx.amount)}</strong><small>${esc(transactionTime(tx.occurred_at))}${tx.operator_name_snapshot ? ` · ${esc(tx.operator_name_snapshot)}` : ""}${tx.note ? ` · ${esc(tx.note)}` : ""}</small></span><span class="meta">${esc(tx.payment_mode === "automatic" ? "Automático" : "Manual")}</span></label>`).join("")}</div></section>` : `<section class="cash-available-list"><div class="cash-payment-section-title"><strong>Ingresos disponibles</strong></div><p class="meta cash-no-incomes">No hay ingresos libres en este turno. Puedes registrar el pago con métodos manuales.</p></section>`}
+        ${remaining > 0.004 ? `<section class="cash-balance-section"><div class="cash-payment-section-title"><strong>Completar saldo</strong><span>${formatted(remaining)}</span></div><div class="cash-manual-allocations">${allocations.map((row, index) => `<div class="cash-manual-allocation"><select data-allocation-method="${index}" aria-label="Método manual">${methods.map((method) => `<option value="${esc(method.key)}" ${row.method === method.key ? "selected" : ""}>${esc(method.label)}</option>`).join("")}</select><label><span class="sr-only">Importe</span><input type="number" min="0" step="0.01" inputmode="decimal" data-allocation-amount="${index}" value="${Number(row.amount) > 0 ? Number(row.amount).toFixed(2) : ""}" placeholder="0.00"></label>${allocations.length > 1 ? `<button type="button" class="btn secondary cash-remove-allocation" data-remove-allocation="${index}" aria-label="Quitar método">×</button>` : ""}</div>`).join("")}</div><button type="button" class="btn secondary cash-add-allocation" data-add-allocation ${refsCount >= 10 ? "disabled" : ""}>＋ Agregar método</button></section>` : ""}
+        ${currentSpecials.length ? `<section class="cash-special-note"><strong>Transacciones del pedido</strong><span>Las líneas Ingreso/Egreso se guardarán como transacciones separadas y también cuentan en el límite de diez.</span></section>` : ""}
+        <div class="cash-payment-foot"><span>Transacciones anexadas <strong>${refsCount}/10</strong></span><span>Por completar <strong>${formatted(remaining)}</strong></span></div><p class="password-error payment-error" data-payment-error role="alert">${remaining < -0.004 ? "Los ingresos seleccionados superan el importe que debe cubrirse." : !settled ? "Distribuye el saldo completo entre los métodos manuales." : refsCount > 10 ? "Un pedido puede anexar como máximo diez transacciones." : ""}</p>
+        <div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-payment>Cancelar</button><button type="submit" class="btn primary" data-confirm-payment ${valid ? "" : "disabled"}>Registrar pago</button></div></form>`;
+      d.querySelectorAll("[data-cancel-payment]").forEach((button) => button.addEventListener("click", () => d.close()));
+      d.querySelectorAll("[data-cash-income]").forEach((input) => input.addEventListener("change", () => {
+        if (input.checked) selected.add(input.dataset.cashIncome); else selected.delete(input.dataset.cashIncome);
+        if (allocations.length === 1) allocations[0].amount = Math.max(0, currentProductTotal - selectedTotal());
         draw();
-      };
-      d.querySelector("[data-sync]")?.addEventListener("change", (e) => {
-        syncSpecials = e.target.checked;
-        if (syncSpecials) specialMethods = specialMethods.map(() => method);
-        draw();
+      }));
+      d.querySelectorAll("[data-allocation-method]").forEach((input) => input.addEventListener("change", () => {
+        allocations[Number(input.dataset.allocationMethod)].method = input.value;
+      }));
+      d.querySelectorAll("[data-allocation-amount]").forEach((input) => input.addEventListener("input", () => {
+        allocations[Number(input.dataset.allocationAmount)].amount = input.value === "" ? 0 : Number(input.value);
+        const total = selectedTotal() + manualTotal();
+        const payButton = d.querySelector("[data-confirm-payment]");
+        const errorBox = d.querySelector("[data-payment-error]");
+        const totalRefs = selected.size + allocations.filter((row) => Number(row.amount) > 0).length + currentSpecials.length;
+        const matches = Math.round((total - currentProductTotal) * 100) === 0;
+        if (payButton) payButton.disabled = !matches || totalRefs > 10 || (currentProductTotal > 0 && totalRefs === 0);
+        if (errorBox) errorBox.textContent = matches ? (totalRefs > 10 ? "Un pedido puede anexar como máximo diez transacciones." : "") : total > currentProductTotal ? "El pago supera el saldo del pedido." : "Distribuye el saldo completo entre los métodos manuales.";
+        const due = d.querySelector(".cash-payment-foot span:last-child strong");
+        if (due) due.textContent = formatted(currentProductTotal - selectedTotal());
+        const refs = d.querySelector(".cash-payment-foot span:first-child strong");
+        if (refs) refs.textContent = `${totalRefs}/10`;
+      }));
+      d.querySelectorAll("[data-remove-allocation]").forEach((button) => button.addEventListener("click", () => {
+        allocations.splice(Number(button.dataset.removeAllocation), 1); draw();
+      }));
+      d.querySelector("[data-add-allocation]")?.addEventListener("click", () => {
+        if (selected.size + allocations.filter((row) => Number(row.amount) > 0).length + currentSpecials.length >= 10) return;
+        allocations.push({ method: defaultMethod.key, amount: 0 }); draw();
       });
-      d.querySelectorAll("[data-global-method]").forEach(
-        (b) =>
-          (b.onclick = () => {
-            method = b.dataset.globalMethod;
-            if (syncSpecials) specialMethods = specialMethods.map(() => method);
-            draw();
-          }),
-      );
-      d.querySelector("[data-yape-input]")?.addEventListener("input", (e) => {
-        const rawValue = e.target.value.trim();
-        const n = Number(rawValue);
-        if (rawValue && Number.isFinite(n)) {
-          const validTenth = isTenthSol(rawValue);
-          yapeAmount = Math.max(
-            0,
-            Math.min(currentNormal, validTenth ? n : roundToTenth(n)),
-          );
-          if (!validTenth) e.target.value = yapeAmount.toFixed(2);
-          const values = d.querySelector(".split-values");
-          if (values)
-            values.innerHTML = `<span>Yape: <strong>${money(yapeAmount)}</strong></span><span>Efectivo: <strong>${money(currentNormal - yapeAmount)}</strong></span>`;
-          d.querySelector("[data-yape-range]").value = yapeAmount;
-        }
-      });
-      d.querySelector("[data-yape-input]")?.addEventListener("change", (e) => {
-        e.target.value = yapeAmount.toFixed(2);
-      });
-      d.querySelector("[data-yape-range]")?.addEventListener("input", (e) => {
-        const n = Number(e.target.value);
-        yapeAmount = Math.max(0, Math.min(currentNormal, roundToTenth(n)));
-        d.querySelector("[data-yape-value]").textContent = money(yapeAmount);
-        d.querySelector("[data-cash-value]").textContent = money(
-          currentNormal - yapeAmount,
-        );
-      });
-      d.querySelectorAll("[data-special-method]").forEach(
-        (b) =>
-          (b.onclick = () => {
-            specialMethods[Number(b.dataset.specialIndex)] =
-              b.dataset.specialMethod;
-            const index = Number(b.dataset.specialIndex);
-            const item = current.items[index];
-            item.payment_method = b.dataset.specialMethod;
-            if (syncSpecials) syncSpecials = false;
-            draw();
-          }),
-      );
       d.querySelector("form").onsubmit = async (event) => {
         event.preventDefault();
-        const button = d.querySelector("[data-confirm-payment]"),
-          errorBox = d.querySelector("[data-payment-error]");
-        button.disabled = true;
-        errorBox.textContent = "";
+        const button = d.querySelector("[data-confirm-payment]"), errorBox = d.querySelector("[data-payment-error]");
+        submittingPayment = true;
+        d.querySelectorAll("[data-cancel-payment]").forEach((cancelButton) => { cancelButton.disabled = true; });
+        button.disabled = true; errorBox.textContent = "";
         try {
           const orderNow = activeOrder();
-          if (!orderNow?.items?.length)
-            throw new Error("Agrega al menos un producto o movimiento.");
-          orderNow.items.forEach((item, index) => {
-            if (
-              ["income", "expense"].includes(item.product_kind) ||
-              ["income", "expense"].includes(item.line_kind)
-            )
-              item.payment_method =
-                specialMethods[index] || item.payment_method || "yape";
-          });
-          // The RPC allocates this ratio across lines and rounds the cumulative
-          // result to cents; derive it from the exact amount shown in the dialog.
-          const percent = currentNormal > 0
-            ? Number(((yapeAmount / currentNormal) * 100).toFixed(12))
-            : 0;
-          const args = {
-            p_universalize: universalize,
-            p_universal_method: method,
-            p_yape_percent: universalize ? 0 : percent,
-          };
+          if (!orderNow?.items?.length) throw new Error("Agrega al menos un producto o movimiento.");
+          const currentSpecialNet = orderNow.items.filter(isSpecial).reduce((sum, item) => sum + lineAmount(item), 0);
+          const currentProductAmount = orderTotal(orderNow.items) - currentSpecialNet;
+          const allocationsToSave = allocations.filter((row) => Number(row.amount) > 0).map((row) => ({ method_key: row.method, amount: Number(Number(row.amount).toFixed(2)) }));
+          if (Math.round((selectedTotal() + allocationsToSave.reduce((sum, row) => sum + row.amount, 0) - currentProductAmount) * 100) !== 0) throw new Error("Distribuye exactamente el saldo del pedido.");
+          const existingIds = [...selected];
           let result;
           let sourceOpenOrderId = isOpenOrder() ? data.activeOpen.id : null;
-          // A table draft must first become a linked open order. This reserves
-          // the table before payment is committed and lets payment/queue RPCs
-          // retain the table identity if another request arrives concurrently.
           if (!sourceOpenOrderId && state.orderTableId && workspaces?.has("salon")) {
             const { data: openId, error: openError } = await supabase.rpc("create_open_order", {
-              p_location_id: orderNow.location_id || currentLocationId(),
-              p_note: orderNow.note || null,
-              p_items: toRpcItems(orderNow.items),
+              p_location_id: orderNow.location_id || currentLocationId(), p_note: orderNow.note || null, p_items: toRpcItems(orderNow.items),
             });
             if (openError) throw openError;
-            data.activeOpen = {
-              id: openId,
-              location_id: orderNow.location_id || currentLocationId(),
-              note: orderNow.note || "",
-              items: orderNow.items,
-              revision: 1,
-              operator_name: state.user,
-            };
+            data.activeOpen = { id: openId, location_id: orderNow.location_id || currentLocationId(), note: orderNow.note || "", items: orderNow.items, revision: 1, operator_name: state.user };
             const linked = await workspaces.linkOpenOrder(openId);
             if (!linked) {
               const { error: cancelError } = await supabase.rpc("cancel_open_order", { p_order_id: openId });
@@ -1484,6 +1415,7 @@ export default function createOrderFlow({
             }
             sourceOpenOrderId = openId;
           }
+          const sharedPaymentArgs = { p_existing_transaction_ids: existingIds, p_manual_allocations: allocationsToSave, p_request_id: requestId };
           if (isOpenOrder()) {
             const currentOpen = data.activeOpen;
             if (state.orderTableId && workspaces?.has("salon")) {
@@ -1491,25 +1423,15 @@ export default function createOrderFlow({
               if (!linked) throw new Error("No se pudo reservar la mesa. El pago no se registró; corrige el vínculo antes de continuar.");
             }
             const saveResult = await supabase.rpc("update_open_order", {
-              p_order_id: currentOpen.id,
-              p_expected_revision: currentOpen.revision,
-              p_note: currentOpen.note || null,
-              p_items: toRpcItems(orderNow.items),
+              p_order_id: currentOpen.id, p_expected_revision: currentOpen.revision, p_note: currentOpen.note || null, p_items: toRpcItems(orderNow.items),
             });
             if (saveResult.error) throw saveResult.error;
-            currentOpen.revision = saveResult.data;
-            currentOpen.items = orderNow.items;
-            result = await supabase.rpc("pay_open_order", {
-              p_order_id: currentOpen.id,
-              p_expected_revision: currentOpen.revision,
-              ...args,
-            });
+            currentOpen.revision = saveResult.data; currentOpen.items = orderNow.items;
+            result = await supabase.rpc("pay_open_order_manual", { p_order_id: currentOpen.id, p_expected_revision: currentOpen.revision, ...sharedPaymentArgs });
           } else {
-            result = await supabase.rpc("record_paid_order", {
-              p_location_id: orderNow.location_id || currentLocationId(),
-              p_note: orderNow.note || null,
-              p_items: toRpcItems(orderNow.items),
-              ...args,
+            result = await supabase.rpc("record_paid_order_manual", {
+              p_location_id: orderNow.location_id || currentLocationId(), p_note: orderNow.note || null,
+              p_items: toRpcItems(orderNow.items), ...sharedPaymentArgs,
             });
           }
           if (result.error) throw result.error;
@@ -1519,33 +1441,33 @@ export default function createOrderFlow({
           if (paidOrderId && workspaces?.has("kitchen") && (state.restaurantSettings?.kitchen_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("kitchen", paidQueueOrder);
           if (paidOrderId && !workspaces?.has("kitchen") && workspaces?.has("salon") && (state.restaurantSettings?.salon_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("salon", paidQueueOrder);
           if (sourceOpenOrderId && workspaces?.has("salon") && (paidQueueWritten || await workspaces.hasOpenOrderQueue(sourceOpenOrderId) || !paidQueueOrder.items.length)) await workspaces.clearOpenOrderTable(sourceOpenOrderId);
-          d.close();
-          data.activeDraft = null;
-          data.activeOpen = null;
-          state.orderTableId = null; state.orderTableLabel = "";
-          await refreshOpenOrders(false);
-          render();
+          d.close(); data.activeDraft = null; data.activeOpen = null; state.orderTableId = null; state.orderTableLabel = "";
+          await refreshOpenOrders(false); render();
           if (paidOrderId && (state.restaurantNeeds || []).includes("printing_systems"))
             await printTicket({ type: "paid_order_created", data: { order_id: paidOrderId, table_label: paidQueueOrder.table_label || null, source_open_order_id: sourceOpenOrderId || null, open_order: sourceOpenOrderId ? { id: sourceOpenOrderId, location_id: paidQueueOrder.location_id || null, table_label: paidQueueOrder.table_label || null, note: paidQueueOrder.note || "", status: "open", items: paidQueueOrder.items } : null } });
           else toast("Pago registrado correctamente.");
-
         } catch (error) {
+          submittingPayment = false;
+          d.querySelectorAll("[data-cancel-payment]").forEach((cancelButton) => { cancelButton.disabled = false; });
           button.disabled = false;
-          errorBox.textContent = explainOrderOperationError(error) || "No se pudo registrar el pago. Revisa tu conexión e inténtalo otra vez.";
-          if (error?.code === "40001") {
-            errorBox.textContent =
-              "El pedido cambió mientras registrabas el pago. Se actualizará; vuelve a intentarlo.";
-            await refreshActiveOpenOrder(true);
-          }
+          const message = String(error?.message || "");
+          const translated = message.includes("cash_transaction_unavailable") ? "Uno de los ingresos seleccionados ya fue anexado o dejó de estar disponible. Actualiza la lista y vuelve a intentar."
+            : message.includes("payment_request_conflict") ? "Este intento de pago ya se procesó con otros datos. Actualiza el pedido antes de volver a cobrarlo."
+            : message.includes("cash_payment_total_mismatch") ? "El importe seleccionado y el saldo manual deben completar exactamente el subtotal del pedido."
+              : message.includes("cash_order_transaction_total_mismatch") ? "El neto de las transacciones no coincide con el total del pedido. No se registró el pago; revisa las líneas Ingreso/Egreso."
+              : message.includes("cash_order_transaction_limit") ? "Un pedido puede anexar como máximo diez transacciones, contando Ingreso y Egreso."
+                : message.includes("cash_manual_method_disabled") ? "Uno de los métodos manuales ya no está habilitado. Actualiza Configuración y vuelve a intentar."
+                  : explainOrderOperationError(error) || "No se pudo registrar el pago. Inténtalo otra vez.";
+          errorBox.textContent = translated;
+          if (error?.code === "40001") { errorBox.textContent = "El pedido cambió mientras registrabas el pago. Se actualizará; vuelve a intentarlo."; await refreshActiveOpenOrder(true); }
         }
       };
     };
-    draw();
-    document.body.appendChild(d);
-    d.showModal();
-    d.addEventListener("close", () => d.remove());
+    d.addEventListener("cancel", (event) => {
+      if (submittingPayment) event.preventDefault();
+    });
+    draw(); document.body.appendChild(d); d.showModal(); d.addEventListener("close", () => d.remove());
   }
-
   function showPrinterResultDialog({ title, message, success = false }) {
     const dialog = document.createElement("dialog");
     dialog.className = "printer-result-dialog";

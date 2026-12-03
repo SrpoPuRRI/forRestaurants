@@ -8,9 +8,9 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   const methods = [
     { key: "cash", label: "Efectivo", manual: true, automatic: false },
     { key: "yape", label: "Yape", manual: true, automatic: true },
-    { key: "plin", label: "Plin", manual: true, automatic: true },
-    { key: "bank_account_1", label: "Cuenta bancaria 1", manual: true, automatic: true, bank: true },
-    { key: "bank_account_2", label: "Cuenta bancaria 2", manual: true, automatic: true, bank: true },
+    { key: "plin", label: "Plin", manual: true, automatic: false },
+    { key: "bank_account_1", label: "Cuenta bancaria 1", manual: false, automatic: true, bank: true },
+    { key: "bank_account_2", label: "Cuenta bancaria 2", manual: false, automatic: true, bank: true },
   ];
   const normalizePaymentConfiguration = (value = {}) => ({
     bank_accounts: {

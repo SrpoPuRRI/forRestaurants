@@ -6,6 +6,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     loadingTransactions: false,
     transactionError: "",
     transactionsLoaded: false,
+    transactionsLocationId: "",
     locationId: "",
   };
 
@@ -47,7 +48,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         <div class="cash-overview-name"><strong>Caja</strong>${locationControl}<span class="cash-state-pill">${isOpen ? `ABIERTA · TURNO ${Number(session.shift_number) || 1}` : "CAJA CERRADA"}</span></div>
         ${isOpen ? `<div class="cash-summary"><article><span>Abierto por</span><strong>${esc(session.opened_by || "—")}</strong></article><article><span>Abierta el</span><strong>${esc(formatTimestamp(session.opened_at))}</strong></article><article><span>Monto al iniciar</span><strong>${money(session.opening_amount)}</strong></article><article><span>Pedidos pagados</span><strong>${money(session.sales_total)}</strong></article><article><span>Movimientos netos</span><strong>${money(session.net_movements)}</strong></article><article><span>Efectivo esperado</span><strong>${money(session.cash_balance)}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>` : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
       </section>
-      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">Transacciones</div><div class="meta">Pagos automáticos recibidos y pagos manuales asociados a pedidos.</div></div><div class="cash-transaction-actions"><span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn secondary" disabled title="El registro manual desde Caja aún no está habilitado">Registrar pago manual</button></div></div>
+      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">Transacciones</div><div class="meta">Ingresos y egresos del turno actual.</div></div><div class="cash-transaction-actions"><span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn primary" id="create-cash-transaction" ${!isOpen || data.busy ? "disabled" : ""}>Registrar transacción</button></div></div>
         <div class="cash-table-wrap"><table class="cash-transactions-table"><thead><tr><th>Fecha y hora</th><th>Tipo</th><th>Detalle</th><th>Sede</th><th>Pedido</th><th>Registrado por</th><th class="numeric">Importe</th></tr></thead><tbody id="cash-transactions-body">${renderRows()}</tbody></table></div>
       </section>
     </section>`;
@@ -112,25 +113,90 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   }
 
   async function loadTransactions(force = false) {
-    if (!supabase || data.loadingTransactions || (data.transactionsLoaded && !force)) return;
+    const requestedLocationId = selectedLocationId();
+    if (!supabase || data.loadingTransactions || (data.transactionsLoaded && data.transactionsLocationId === requestedLocationId && !force)) return;
     data.transactionsLoaded = false;
     data.loadingTransactions = true;
+    data.transactionsLocationId = requestedLocationId;
     data.transactionError = "";
     updateTransactionDom();
     try {
       const { data: rows, error } = await supabase.rpc("list_cash_transactions", {
-        p_location_id: selectedLocationId() || null,
+        p_location_id: requestedLocationId || null,
         p_limit: 100,
       });
       if (error) throw error;
-      data.transactions = Array.isArray(rows) ? rows : [];
+      if (selectedLocationId() === requestedLocationId) data.transactions = Array.isArray(rows) ? rows : [];
     } catch (error) {
-      data.transactionError = error?.message || "No se pudieron cargar las transacciones.";
+      if (selectedLocationId() === requestedLocationId) data.transactionError = error?.message || "No se pudieron cargar las transacciones.";
     } finally {
-      data.transactionsLoaded = true;
+      data.transactionsLoaded = selectedLocationId() === requestedLocationId;
       data.loadingTransactions = false;
       updateTransactionDom();
+      if (!data.transactionsLoaded && state.page === "cash") loadTransactions(true);
     }
+  }
+
+  async function manualTransactionDialog() {
+    if (!data.session?.is_open) return;
+    const locationId = selectedLocationId();
+    const [{ data: rows, error }] = await Promise.all([
+      supabase.from("restaurant_payment_methods")
+        .select("method_key,enabled,manual_enabled")
+        .eq("restaurant_id", state.restaurantId)
+        .eq("enabled", true)
+        .eq("manual_enabled", true),
+    ]);
+    if (error) { toast(error.message || "No se pudieron cargar los métodos manuales."); return; }
+    const labels = { cash: "Efectivo", yape: "Yape", plin: "Plin" };
+    const methods = (rows || []).filter((row) => ["cash", "yape", "plin"].includes(row.method_key));
+    if (!methods.some((row) => row.method_key === "cash")) methods.unshift({ method_key: "cash" });
+    const d = document.createElement("dialog");
+    d.className = "cash-action-dialog cash-transaction-dialog";
+    d.innerHTML = `<form method="dialog"><div class="cash-dialog-head"><div><div class="panel-title">Registrar transacción</div><p class="meta">Agrega un ingreso o egreso manual a la Caja de esta sede y turno.</p></div><button type="button" class="dialog-close" data-cash-close aria-label="Cerrar">×</button></div><div class="cash-direction-options"><label><input type="radio" name="direction" value="in" checked><span>Ingreso</span></label><label><input type="radio" name="direction" value="out"><span>Egreso</span></label></div><label class="field">Método manual<select name="method">${methods.map((row) => `<option value="${esc(row.method_key)}">${esc(labels[row.method_key] || row.method_key)}</option>`).join("")}</select></label><label class="field">Importe (S/)<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label><label class="field">Nota <span class="meta">(opcional)</span><input name="note" maxlength="160" placeholder="Ej. compra de insumos"></label><p class="cash-dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cash-close>Cancelar</button><button type="submit" class="btn primary" data-cash-confirm>Registrar</button></div></form>`;
+    document.body.appendChild(d);
+    d.showModal();
+    d.querySelectorAll("[data-cash-close]").forEach((button) => button.addEventListener("click", () => d.close()));
+    const requestId = crypto.randomUUID();
+    d.querySelector("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = d.querySelector("[data-cash-confirm]");
+      const errorBox = d.querySelector(".cash-dialog-error");
+      const form = new FormData(event.currentTarget);
+      const amount = Number(form.get("amount"));
+      if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
+        errorBox.textContent = "Ingresa un importe válido con hasta dos decimales.";
+        return;
+      }
+      button.disabled = true;
+      errorBox.textContent = "";
+      try {
+        const { error: createError } = await supabase.rpc("create_manual_cash_transaction", {
+          p_location_id: locationId,
+          p_direction: String(form.get("direction")),
+          p_payment_method_key: String(form.get("method")),
+          p_amount: amount,
+          p_note: String(form.get("note") || "").trim() || null,
+          p_request_id: requestId,
+        });
+        if (createError) throw createError;
+        await Promise.all([refreshStatus(), loadTransactions(true)]);
+        d.close();
+        toast("Transacción registrada.");
+        rerender();
+      } catch (cause) {
+        const message = String(cause?.message || "");
+        errorBox.textContent = message.includes("cash_session_closed")
+          ? "La caja se cerró. Actualiza el estado antes de registrar otra transacción."
+          : message.includes("cash_manual_method_disabled")
+            ? "Ese método ya no está habilitado para registros manuales."
+            : message.includes("cash_permission_denied")
+              ? "Tu rol no tiene permiso para registrar transacciones de Caja."
+              : message || "No se pudo registrar la transacción.";
+        button.disabled = false;
+      }
+    });
+    d.addEventListener("close", () => d.remove());
   }
 
   function dialog({ closing = false } = {}) {
@@ -192,6 +258,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     });
     document.querySelector("#start-cash")?.addEventListener("click", () => dialog());
     document.querySelector("#close-cash")?.addEventListener("click", () => dialog({ closing: true }));
+    document.querySelector("#create-cash-transaction")?.addEventListener("click", () => manualTransactionDialog());
     document.querySelector("#refresh-cash-transactions")?.addEventListener("click", async () => {
       const button = document.querySelector("#refresh-cash-transactions");
       if (button) button.disabled = true;
@@ -206,7 +273,13 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   }
 
   function prepareLocation() {
-    data.locationId = getSelectedLocationId() || state.locationId || locations()[0]?.id || "";
+    const nextLocationId = getSelectedLocationId() || state.locationId || locations()[0]?.id || "";
+    data.transactionsLoaded = false;
+    if (data.locationId !== nextLocationId) {
+      data.transactions = [];
+      data.transactionError = "";
+    }
+    data.locationId = nextLocationId;
     return data.locationId;
   }
 
@@ -219,6 +292,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     data.loadingTransactions = false;
     data.transactionError = "";
     data.transactionsLoaded = false;
+    data.transactionsLocationId = "";
   }
 
   return { headerButton, render, bind, reset, ensureOpen, refreshStatus, prepareLocation };
