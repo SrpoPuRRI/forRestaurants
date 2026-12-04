@@ -112,17 +112,17 @@ Solo los métodos manuales activados aparecen al crear movimientos manuales en C
 
 ### Compatibilidad del modelo de datos
 
-Los pedidos históricos conservan sus arreglos de importes, métodos y modalidades para poder leerse. Para pagos nuevos, `cash_transactions` es la fuente del desglose operativo y sus filas se enlazan al pedido; los arreglos de `orders` se recalculan como snapshot compatible. La migración manual aún no agrega una tercera cuenta bancaria ni integra proveedores. Cada ingreso se reserva de forma atómica y no puede reutilizarse en otro pedido.
+Los pedidos históricos conservan sus arreglos de importes, métodos y modalidades para poder leerse. Para pagos nuevos, `cash_transactions` es la fuente del desglose operativo y sus filas se enlazan al pedido; los arreglos de `orders` se recalculan como snapshot compatible. La UI permite configurar hasta tres cuentas; `202612040002_third_bank_account_and_payment_breakdown.sql` habilita la tercera clave en base y RPCs. Cada ingreso se reserva de forma atómica y no puede reutilizarse en otro pedido. La integración con proveedores aún no está implementada.
 
 ### Flujo manual implementado (2026-12-03)
 
-La migración `202612030001_manual_cash_payment_flow.sql` y el cliente web implementan el recorrido manual actual. Aún debe aplicarse la migración y publicarse el frontend para activarlo en el entorno correspondiente.
+La migración `202612030001_manual_cash_payment_flow.sql` y el cliente web implementan el recorrido manual actual. Como el guard de `orders` protege los pedidos pagados, la rutina de pago solo puede completar su clave idempotente una vez y escribir el snapshot final si coincide exactamente con el libro `cash_transactions`. `202612040001_allow_manual_payment_finalization.sql` permite esas dos actualizaciones verificadas y conserva el rechazo de cualquier otra mutación.
 
 - Caja permite registrar **Ingreso** o **Egreso** manual con Efectivo, Yape o Plin habilitados para operación manual. Importe debe ser positivo con dos decimales como máximo; nota es opcional. Los bancos son solo automáticos y Plin nunca ofrece automático.
 - El servidor valida restaurante, sede, sesión abierta, permiso, método activo y una clave idempotente. Repetir una solicitud no vuelve a crear el registro.
 - Registrar pago consulta ingresos no asociados del turno y sede actuales. El cajero puede anexar hasta diez referencias incluyendo las líneas especiales; cada ingreso solo puede asociarse a un pedido una vez. El saldo del subtotal de productos se distribuye entre uno o más métodos manuales, creando una transacción por asignación, y la suma debe cuadrar exactamente.
 - Ingreso/Egreso especial conserva su propia transacción ligada a la línea del pedido. Una restricción única por pedido y línea evita duplicar esa transacción si se reintenta el proceso. Egreso se refleja como salida y se resta una vez del total neto del libro.
-- El pedido pagado conserva sus campos de desglose como compatibilidad histórica, pero en pagos nuevos se recalculan desde las transacciones enlazadas. Estadísticas muestra el desglose de cabecera y ya no repite el snapshot antiguo en cada línea.
+- El pedido pagado conserva sus campos de desglose como compatibilidad histórica, pero en pagos nuevos se recalculan desde las transacciones enlazadas. Estadísticas muestra el desglose de cabecera y ya no repite el snapshot antiguo en cada línea; los métodos visibles se limitan a los habilitados en la sede del pedido, y se agrupan claves históricas equivalentes (por ejemplo, `bank_transfer` con `bank_account_1`).
 - Las RPC antiguas que pagaban sin anexar las transacciones fueron revocadas al cliente; las operaciones nuevas se hacen mediante `record_paid_order_manual` y `pay_open_order_manual`.
 - Los eventos automáticos no se crean desde la interfaz. La lista podrá incluir ingresos automáticos cuando se conecte un proveedor verificado, pero esta migración no implementa proveedores ni confirma pagos externos.
 
@@ -136,7 +136,7 @@ El registro vigente persiste cada pedido pagado con su timestamp, total y desglo
 - El total del pedido pagado es igual a la suma de los importes usados. Cada importe y el total se representan con precisión de dos decimales, sin cálculos monetarios de punto flotante.
 - Un pedido pagado puede tener un solo importe ocupado o varios cuando se paga en partes. Los importes vacíos no cuentan para el total.
 
-La descripción anterior de las diez posiciones como métodos/importe directos se conserva para interpretar datos históricos. Para cobros nuevos rige la semántica de ingresos de Caja anexados descrita arriba. La implementación actual deja Efectivo, Yape y Plin en el flujo manual; los bancos son automáticos únicamente y Plin es solo manual. La capacidad de hasta tres cuentas bancarias y sus integraciones sigue pendiente.
+La descripción anterior de las diez posiciones como métodos/importe directos se conserva para interpretar datos históricos. Para cobros nuevos rige la semántica de ingresos de Caja anexados descrita arriba. La implementación actual deja Efectivo, Yape y Plin en el flujo manual; los bancos son automáticos únicamente y Plin es solo manual. La UI admite hasta tres cuentas; aplicar `202612040002_third_bank_account_and_payment_breakdown.sql` habilita la tercera clave en la base. Las integraciones automáticas siguen pendientes.
 
 **Política de pagos automáticos:** Black&White solo soportará confirmaciones automáticas provenientes de productos aprobados de los ecosistemas Culqi, Izipay o Niubiz. La confirmación debe llegar mediante un mecanismo autorizado del proveedor y quedar vinculada de forma verificable a la operación correspondiente. No se soporta inferir pagos ni escuchar notificaciones de una app, SMS, correo, captura de pantalla o movimientos bancarios externos. Los abonos directos a una cuenta receptora, incluidos Yape y Plin, son manuales salvo que la transacción se haya iniciado mediante un producto aprobado e integrado de esos ecosistemas. Ese producto solo confirma su propia operación; no habilita la escucha de otros abonos directos.
 
@@ -164,4 +164,4 @@ La capacidad histórica admite hasta diez espacios de importe. En adelante, el l
 
 ## Pendientes
 
-Definir el ciclo completo de borradores, estados de cocina/salón/delivery, anulaciones y comportamiento cuando falte conexión. En pagos siguen pendientes la recepción de pagos automáticos, ampliar a tres cuentas bancarias, arqueo y decidir cómo reflejar correcciones/reversiones de proveedores. Las correcciones de pedidos no piden motivo. Si un restaurante registra una devolución, usa una transacción separada con el tipo/concepto correspondiente.
+Definir el ciclo completo de borradores, estados de cocina/salón/delivery, anulaciones y comportamiento cuando falte conexión. En pagos siguen pendientes la recepción de pagos automáticos, arqueo y decidir cómo reflejar correcciones/reversiones de proveedores. Las correcciones de pedidos no piden motivo. Si un restaurante registra una devolución, usa una transacción separada con el tipo/concepto correspondiente.

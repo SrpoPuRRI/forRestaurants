@@ -74,13 +74,13 @@ La integración debe identificar el comercio, el producto/terminal y la sede aso
 
 Esta regla no implica que todos los productos Culqi, Izipay o Niubiz tengan una caja sincronizable, ni que el cierre del terminal contenga efectivo o movimientos manuales del restaurante. Cada producto se aprueba individualmente. Si el proveedor no expone apertura/cierre, B&W no debe inferirlos desde el cierre diario de ventas, el abono, un recibo o el estado de una transacción; la limitación debe mostrarse y la Caja de B&W conservará su propio ciclo.
 
-**Estado:** decisión de producto documentada, no implementación vigente. Hoy la base permite dos slots bancarios, `restaurant_payment_methods` conserva los modos antiguos y los pedidos mantienen sus arreglos de métodos/importes. Falta migrar el modelo, la configuración visual, permisos, integraciones, validación de eventos y el flujo de pago. No presentar un selector automático como operativo hasta completar la integración aprobada.
+**Estado:** la UI y la migración local `202612040002_third_bank_account_and_payment_breakdown.sql` admiten tres slots bancarios y su disponibilidad por sede. La migración debe aplicarse para que la base acepte el tercer slot. La conexión con proveedores y los pagos automáticos siguen pendientes; no presentar el selector automático como operativo hasta completar la integración aprobada.
 
 Los proveedores pueden tener herramientas para cancelar, revertir o corregir cobros en sus propios sistemas. Antes de diseñar correcciones en B&W hay que investigar qué eventos notifican, si conservan el ID de la operación original y cómo reconciliar una reversión después de que un ingreso ya se haya anexado a un pedido.
 
 No existe un método separado llamado «Transferencia bancaria» ni otro llamado «Tarjeta». La transferencia recibida se registra manualmente en la cuenta bancaria seleccionada. El editor muestra la opción automática de las cuentas, pero permanece deshabilitada hasta implementar Culqi. En el futuro solo se habilitará con un dispositivo compatible configurado para liquidar en esa cuenta; guardar esa configuración no será una confirmación de pago.
 
-**Estructura vigente:** `restaurants.payment_configuration` todavía guarda los nombres de `bank_account_1` y `bank_account_2` y los colores opcionales. Todos los colores empiezan en `null`; no son fijos por método. La decisión de hasta tres cuentas con banco y ecosistema asociados requiere ampliar esta estructura mediante una migración. Cambiar el nombre o configuración de una cuenta no debe crear transacciones ni alterar snapshots históricos.
+**Estructura vigente:** `restaurants.payment_configuration` guarda los nombres de `bank_account_1`, `bank_account_2` y `bank_account_3`, además de sus colores opcionales. Todos los colores empiezan en `null`; no son fijos por método. La selección de sedes se guarda en `restaurant_payment_method_locations`. Cambiar el nombre o configuración de una cuenta no crea transacciones ni altera snapshots históricos. La tercera cuenta requiere aplicar la migración `202612040002_third_bank_account_and_payment_breakdown.sql`.
 
 ### Disponibilidad por sede
 
@@ -149,7 +149,7 @@ Los controles por rol solo pueden referirse a roles disponibles y habilitados pa
 - El objetivo tiene Efectivo manual, Yape manual y potencialmente automático bajo la condición descrita arriba, Plin manual, y hasta tres cuentas bancarias automáticas. No hay métodos independientes de transferencia bancaria ni de tarjeta.
 - Los bancos elegibles son BCP, BBVA, Interbank, Scotiabank y Mibanco. Cada cuenta debe tener asociado un ecosistema aprobado. Plin puede recibir en la misma cuenta Interbank asociada o en otra cuenta, sin adquirir modalidad automática.
 - Los diez espacios del pedido dejan de significar diez importes/métodos directos: significan hasta diez ingresos de Caja anexados. En el nuevo modelo el pedido referencia transacciones; véase Flujo de pedidos para el proceso y las reglas del límite.
-- **Estado actual:** el esquema mantiene los dos slots antiguos, el registro de métodos por restaurante y snapshots de arreglos en pedidos pagados. La ampliación de cuentas, asociaciones con proveedores y referencias a ingresos todavía requiere migración y cambios de RPC/UI.
+- **Estado actual:** la interfaz local muestra hasta tres cuentas y permite escoger las sedes donde cada método está disponible. La migración `202612040002_third_bank_account_and_payment_breakdown.sql` amplía las claves aceptadas por la base y las etiquetas de consulta. La asociación efectiva con proveedores y la recepción de pagos automáticos todavía requieren integración.
 
 ## Apariencia y tema personal
 

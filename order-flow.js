@@ -84,7 +84,7 @@ export default function createOrderFlow({
       configured.unshift({ method_key: "cash", enabled: true, manual_enabled: true });
     return configured.map((row) => ({
       key: row.method_key,
-      label: paymentMethodLabels[row.method_key] || state.restaurantSettings?.payment_configuration?.bank_accounts?.[row.method_key]?.name || (row.method_key === "bank_account_1" ? "Cuenta bancaria 1" : row.method_key === "bank_account_2" ? "Cuenta bancaria 2" : row.method_key),
+      label: paymentMethodLabels[row.method_key] || state.restaurantSettings?.payment_configuration?.bank_accounts?.[row.method_key]?.name || (row.method_key === "bank_account_1" ? "Cuenta bancaria 1" : row.method_key === "bank_account_2" ? "Cuenta bancaria 2" : row.method_key === "bank_account_3" ? "Cuenta bancaria 3" : row.method_key),
       color: /^#[0-9a-f]{6}$/i.test(String(state.restaurantSettings?.payment_configuration?.colors?.[row.method_key] || "")) ? state.restaurantSettings.payment_configuration.colors[row.method_key] : null,
     }));
   };

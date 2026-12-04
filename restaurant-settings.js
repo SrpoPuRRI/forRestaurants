@@ -13,6 +13,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     { key: "plin", label: "Plin", manual: true, automatic: false },
     { key: "bank_account_1", label: "Cuenta bancaria 1", manual: false, automatic: true, bank: true },
     { key: "bank_account_2", label: "Cuenta bancaria 2", manual: false, automatic: true, bank: true },
+    { key: "bank_account_3", label: "Cuenta bancaria 3", manual: false, automatic: true, bank: true },
   ];
   const normalizePaymentConfiguration = (value = {}) => ({
     bank_accounts: {
@@ -22,6 +23,9 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       cash: null,
       yape: null,
       plin: null,
+      bank_account_1: null,
+      bank_account_2: null,
+      bank_account_3: null,
       ...(value?.colors || {}),
     },
   });
@@ -183,7 +187,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   }
   const defaults = {
     appearance: { color_schemes: [], active_color_scheme_id: null }, logo_enabled: true,
-    payment_configuration: { bank_accounts: {}, colors: { cash: null, yape: null, plin: null } },
+    payment_configuration: { bank_accounts: {}, colors: { cash: null, yape: null, plin: null, bank_account_1: null, bank_account_2: null, bank_account_3: null } },
     employee_note_reset_mode: "manual", employee_note_reset_days: 30,
     rankings_enabled: false, rankings_products: false, rankings_variants: false, rankings_addons: false, rankings_categories: false,
     rankings_employees_enabled: false, rankings_same_for_all_roles: true,

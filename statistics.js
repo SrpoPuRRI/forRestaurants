@@ -351,16 +351,30 @@ export default function createStatistics({
   async function loadPaymentMethods() {
     const [{ data: rows, error }, { data: links, error: linkError }] = await Promise.all([supabase
       .from("restaurant_payment_methods")
-      .select("method_key,enabled,manual_enabled")
+      .select("method_key,enabled,manual_enabled,automatic_enabled")
       .eq("restaurant_id", state.restaurantId), supabase
       .from("restaurant_payment_method_locations")
       .select("method_key,location_id")
       .eq("restaurant_id", state.restaurantId)]);
     if (error || linkError) throw error || linkError;
-    const allowedLocations = new Set((links || [])
-      .filter((link) => state.role === "Empleado" ? link.location_id === state.locationId : !data.selectedLocation || link.location_id === data.selectedLocation)
+    const includedLocations = new Set(state.role === "Empleado"
+      ? [state.locationId].filter(Boolean)
+      : data.selectedLocation
+        ? [data.selectedLocation]
+        : data.locations.map((location) => location.id));
+    const enabledAtIncludedLocation = new Set((links || [])
+      .filter((link) => includedLocations.has(link.location_id))
       .map((link) => link.method_key));
-    data.paymentMethods = (rows || []).filter((row) => row.method_key === "cash" || allowedLocations.has(row.method_key));
+    data.paymentMethods = (rows || []).filter((row) => row.enabled && (row.manual_enabled || row.automatic_enabled)
+      && (row.method_key === "cash" || enabledAtIncludedLocation.has(row.method_key)))
+      .map((row) => ({
+        ...row,
+        location_ids: row.method_key === "cash"
+          ? [...includedLocations]
+          : (links || []).filter((link) => link.method_key === row.method_key && includedLocations.has(link.location_id)).map((link) => link.location_id),
+      }));
+    if (!data.paymentMethods.some((row) => row.method_key === "cash"))
+      data.paymentMethods.unshift({ method_key: "cash", enabled: true, manual_enabled: true, location_ids: [...includedLocations] });
   }
   async function refreshStatisticsConfiguration() {
     const [restaurant, roleSettings] = await Promise.all([
@@ -686,15 +700,30 @@ export default function createStatistics({
     if (configured) return configured;
     if (method === "bank_account_1" || method === "bank_transfer") return "Cuenta bancaria 1";
     if (method === "bank_account_2" || method === "card") return "Cuenta bancaria 2";
+    if (method === "bank_account_3") return "Cuenta bancaria 3";
+    return method;
+  }
+  function normalizePaymentMethodKey(method) {
+    if (method === "bank_transfer") return "bank_account_1";
+    if (method === "card") return "bank_account_2";
     return method;
   }
   function paymentMethodColor(method) {
     const color = state.restaurantSettings?.payment_configuration?.colors?.[method];
     return /^#[0-9a-f]{6}$/i.test(String(color || "")) ? color : null;
   }
-  function paymentSnapshotHtml(amounts = [], methods = []) {
-    if (data.paymentMethods.length < 2) return "";
-    return `<div class="stats-detail-split">${methods.map((method, index) => `<span ${paymentMethodColor(method) ? `style="border-left:2px solid ${paymentMethodColor(method)};padding-left:5px"` : ""}>${esc(paymentMethodLabel(method))} ${money(amounts[index] || 0)}</span>`).join("")}</div>`;
+  function paymentSnapshotHtml(amounts = [], methods = [], locationId = null) {
+    const totals = new Map();
+    const enabledAtLocation = new Set(data.paymentMethods
+      .filter((row) => (row.location_ids || []).includes(locationId))
+      .map((row) => row.method_key));
+    methods.forEach((snapshotMethod, index) => {
+      const method = normalizePaymentMethodKey(snapshotMethod);
+      if (!enabledAtLocation.has(method)) return;
+      totals.set(method, (totals.get(method) || 0) + Number(amounts[index] || 0));
+    });
+    if (totals.size < 2) return "";
+    return `<div class="stats-detail-split">${[...totals].map(([method, amount]) => `<span ${paymentMethodColor(method) ? `style="border-left:2px solid ${paymentMethodColor(method)};padding-left:5px"` : ""}>${esc(paymentMethodLabel(method))} ${money(amount)}</span>`).join("")}</div>`;
   }
   // Genera una descripcion de los articulos de un pedido.
   function itemDescription(order) {
@@ -744,8 +773,18 @@ export default function createStatistics({
       : `<select class="select" id="stats-site-filter"><option value="">Todas las sedes</option>${data.locations.map((loc) => `<option value="${esc(loc.id)}" ${data.selectedLocation === loc.id ? "selected" : ""}>${esc(loc.name)}</option>`).join("")}</select>`;
     const showPaymentBreakdown = data.paymentMethods.length > 1;
     const paymentKeys = [...new Set(data.paymentMethods.map((row) => row.method_key))];
+    const paymentLocationsByMethod = new Map(data.paymentMethods.map((row) => [row.method_key, new Set(row.location_ids || [])]));
+    const scopedPaymentTotals = new Map(paymentKeys.map((method) => [method, 0]));
+    summary.valid.forEach((order) => {
+      (order.payment_method_keys || []).forEach((snapshotMethod, index) => {
+        const method = normalizePaymentMethodKey(snapshotMethod);
+        const locations = paymentLocationsByMethod.get(method);
+        if (locations?.has(order.location_id))
+          scopedPaymentTotals.set(method, scopedPaymentTotals.get(method) + Number(order.payment_amounts?.[index] || 0));
+      });
+    });
     const paymentBreakdown = paymentKeys
-      .map((method) => `<span ${paymentMethodColor(method) ? `style="border-left:3px solid ${paymentMethodColor(method)};padding-left:6px"` : ""}>${esc(paymentMethodLabel(method))} <strong>${money(summary.paymentTotals.get(method) || 0)}</strong></span>`)
+      .map((method) => `<span ${paymentMethodColor(method) ? `style="border-left:3px solid ${paymentMethodColor(method)};padding-left:6px"` : ""}>${esc(paymentMethodLabel(method))} <strong>${money(scopedPaymentTotals.get(method) || 0)}</strong></span>`)
       .join("");
     const cards = `<div class="metrics"><article class="metric"><div class="metric-label">Saldo neto</div><div class="metric-value">${money(summary.total)}</div><div class="metric-foot">Solo pedidos correctos</div></article><article class="metric"><div class="metric-label">Pedidos pagados</div><div class="metric-value">${summary.valid.length}</div><div class="metric-foot neutral">${esc(dateText)}</div></article><article class="metric"><div class="metric-label">Promedio por pedido</div><div class="metric-value">${money(summary.average)}</div><div class="metric-foot neutral">Saldo neto / pedidos correctos</div></article>${showMinimumOrder ? `<article class="metric"><div class="metric-label">Pedido de menor importe</div><div class="metric-value">${summary.minimumCustomerOrder == null ? "—" : money(summary.minimumCustomerOrder)}</div><div class="metric-foot neutral">${summary.minimumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de menor importe"}</div></article>` : ""}${showMaximumOrder ? `<article class="metric"><div class="metric-label">Pedido de mayor importe</div><div class="metric-value">${summary.maximumCustomerOrder == null ? "—" : money(summary.maximumCustomerOrder)}</div><div class="metric-foot neutral">${summary.maximumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de mayor importe"}</div></article>` : ""}${showPaymentBreakdown ? `<article class="metric"><div class="metric-label">Desglose por medio de pago</div><div class="stats-payments">${paymentBreakdown || '<span>Sin pedidos pagados en el periodo.</span>'}</div></article>` : ""}</div>`;
     const sections = [];
@@ -1063,7 +1102,7 @@ export default function createStatistics({
     const correction = data.corrections.find(
       (row) => row.order_id === order.id,
     );
-    dialog.innerHTML = `<div class="stats-dialog-head"><div><div class="panel-title">Detalle del pedido pagado</div><div class="meta">${esc(location)} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "full", timeStyle: "short" }).format(new Date(order.paid_at))}</div></div><button type="button" class="dialog-close" data-close-detail aria-label="Cerrar">×</button></div><div class="stats-detail-summary"><div><span>Registró</span><strong>${esc(order.operator_name_snapshot || "Equipo")}</strong></div><div><span>Estado</span><strong class="${order.status === "erroneous" ? "status-error" : "status-ok"}">${order.status === "erroneous" ? "Erróneo" : "Correcto"}</strong></div></div>${correction ? `<section class="stats-detail-note correction-note"><span>Corrección</span><p>${esc(correction.reason || "Pedido marcado como erróneo")}</p><small>Confirmó ${esc(correction.operator_name_snapshot || "Equipo")} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" }).format(new Date(correction.corrected_at))}</small></section>` : ""}<section class="stats-detail-note"><span>Nota del pedido</span><p>${order.note ? esc(order.note) : "Este pedido no tiene nota."}</p></section><div class="stats-detail-lines">${rows || '<div class="empty">Este pedido no tiene líneas de detalle.</div>'}</div><div class="stats-detail-totals">${paymentSnapshotHtml(order.payment_amounts, order.payment_method_keys)}<div class="grand-total"><span>Total neto</span><strong>${money(order.total)}</strong></div></div><div class="stats-detail-footer">${(state.restaurantNeeds || []).includes("printing_systems") ? '<button type="button" class="btn secondary" data-print-movement>Reimprimir ticket</button>' : ""}<button type="button" class="btn primary" data-close-detail>Cerrar</button></div>`;
+    dialog.innerHTML = `<div class="stats-dialog-head"><div><div class="panel-title">Detalle del pedido pagado</div><div class="meta">${esc(location)} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "full", timeStyle: "short" }).format(new Date(order.paid_at))}</div></div><button type="button" class="dialog-close" data-close-detail aria-label="Cerrar">×</button></div><div class="stats-detail-summary"><div><span>Registró</span><strong>${esc(order.operator_name_snapshot || "Equipo")}</strong></div><div><span>Estado</span><strong class="${order.status === "erroneous" ? "status-error" : "status-ok"}">${order.status === "erroneous" ? "Erróneo" : "Correcto"}</strong></div></div>${correction ? `<section class="stats-detail-note correction-note"><span>Corrección</span><p>${esc(correction.reason || "Pedido marcado como erróneo")}</p><small>Confirmó ${esc(correction.operator_name_snapshot || "Equipo")} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" }).format(new Date(correction.corrected_at))}</small></section>` : ""}<section class="stats-detail-note"><span>Nota del pedido</span><p>${order.note ? esc(order.note) : "Este pedido no tiene nota."}</p></section><div class="stats-detail-lines">${rows || '<div class="empty">Este pedido no tiene líneas de detalle.</div>'}</div><div class="stats-detail-totals">${paymentSnapshotHtml(order.payment_amounts, order.payment_method_keys, order.location_id)}<div class="grand-total"><span>Total neto</span><strong>${money(order.total)}</strong></div></div><div class="stats-detail-footer">${(state.restaurantNeeds || []).includes("printing_systems") ? '<button type="button" class="btn secondary" data-print-movement>Reimprimir ticket</button>' : ""}<button type="button" class="btn primary" data-close-detail>Cerrar</button></div>`;
     dialog
       .querySelectorAll("[data-close-detail]")
       .forEach((button) => (button.onclick = () => dialog.close()));
