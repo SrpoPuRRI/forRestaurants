@@ -23,6 +23,7 @@ export default function createOrderFlow({
     productAddons: [],
     variantLocations: [],
     paymentMethods: [],
+    paymentMethodLocations: {},
     locations: [],
     orderLocationId: "",
     openFilterLocationId: "",
@@ -64,6 +65,7 @@ export default function createOrderFlow({
   function explainOrderOperationError(error) {
     const message = String(error?.message || error || "");
     if (message.includes("cash_session_closed")) return "Abre la caja antes de crear o pagar pedidos.";
+    if (message.includes("cash_manual_method_unavailable_at_location")) return "Ese método de pago no está habilitado para esta sede. Actualiza la configuración e inténtalo otra vez.";
     if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
     if (message.includes("cash_permission_denied")) return "Tu rol no tiene permiso para operar la caja.";
     return message || "No se pudo completar la operación.";
@@ -73,9 +75,10 @@ export default function createOrderFlow({
     yape: "Yape",
     plin: "Plin",
   };
-  const availableManualPaymentMethods = () => {
+  const availableManualPaymentMethods = (locationId = currentLocationId()) => {
     const configured = data.paymentMethods.filter(
-      (row) => row.enabled && row.manual_enabled && ["cash", "yape", "plin"].includes(row.method_key),
+      (row) => row.enabled && row.manual_enabled && ["cash", "yape", "plin"].includes(row.method_key)
+        && (row.method_key === "cash" || (data.paymentMethodLocations[row.method_key] || []).includes(locationId)),
     );
     if (!configured.some((row) => row.method_key === "cash"))
       configured.unshift({ method_key: "cash", enabled: true, manual_enabled: true });
@@ -87,12 +90,16 @@ export default function createOrderFlow({
   };
   const paymentOptionStyle = (option) => option.color ? `style="--payment-method-color:${option.color}"` : "";
   async function refreshPaymentMethods() {
-    const { data: rows, error } = await supabase
+    const [{ data: rows, error }, { data: locationRows, error: locationError }] = await Promise.all([supabase
       .from("restaurant_payment_methods")
       .select("method_key,enabled,manual_enabled")
-      .eq("restaurant_id", state.restaurantId);
-    if (error) throw error;
+      .eq("restaurant_id", state.restaurantId), supabase
+      .from("restaurant_payment_method_locations")
+      .select("method_key,location_id")
+      .eq("restaurant_id", state.restaurantId)]);
+    if (error || locationError) throw error || locationError;
     data.paymentMethods = rows || [];
+    data.paymentMethodLocations = Object.fromEntries([...new Set((locationRows || []).map((row) => row.method_key))].map((key) => [key, locationRows.filter((row) => row.method_key === key).map((row) => row.location_id)]));
   }
 
   // Indica si el usuario actual tiene permisos de administrador.
@@ -1082,7 +1089,7 @@ export default function createOrderFlow({
         ? "0"
         : "";
     let conceptText = editing?.concept || "";
-    const paymentMethods = availableManualPaymentMethods();
+    const paymentMethods = availableManualPaymentMethods(currentOrder?.location_id || currentLocationId());
     const defaultMethod = paymentMethods.find((x) => x.key === "cash") || paymentMethods[0];
     let method = editing?.payment_method || defaultMethod.key;
     if (!paymentMethods.some((x) => x.key === method)) method = defaultMethod.key;
@@ -1304,10 +1311,10 @@ export default function createOrderFlow({
     try { await refreshPaymentMethods(); }
     catch (error) { toast(error.message || "No se pudieron cargar los métodos manuales."); return; }
 
-    const methods = availableManualPaymentMethods().filter((item) => ["cash", "yape", "plin"].includes(item.key));
+    const locationId = order.location_id || currentLocationId();
+    const methods = availableManualPaymentMethods(locationId).filter((item) => ["cash", "yape", "plin"].includes(item.key));
     const defaultMethod = methods.find((item) => item.key === "cash") || methods[0];
     if (!defaultMethod) { toast("Activa al menos un método manual para registrar el pago."); return; }
-    const locationId = order.location_id || currentLocationId();
     let available = [];
     try {
       const { data: rows, error } = await supabase.rpc("list_unattached_cash_incomes", { p_location_id: locationId });
@@ -1457,6 +1464,7 @@ export default function createOrderFlow({
               : message.includes("cash_order_transaction_total_mismatch") ? "El neto de las transacciones no coincide con el total del pedido. No se registró el pago; revisa las líneas Ingreso/Egreso."
               : message.includes("cash_order_transaction_limit") ? "Un pedido puede anexar como máximo diez transacciones, contando Ingreso y Egreso."
                 : message.includes("cash_manual_method_disabled") ? "Uno de los métodos manuales ya no está habilitado. Actualiza Configuración y vuelve a intentar."
+                  : message.includes("cash_manual_method_unavailable_at_location") ? "Uno de los métodos manuales no está habilitado para esta sede. Actualiza Configuración y vuelve a intentar."
                   : explainOrderOperationError(error) || "No se pudo registrar el pago. Inténtalo otra vez.";
           errorBox.textContent = translated;
           if (error?.code === "40001") { errorBox.textContent = "El pedido cambió mientras registrabas el pago. Se actualizará; vuelve a intentarlo."; await refreshActiveOpenOrder(true); }

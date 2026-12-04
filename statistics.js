@@ -349,14 +349,18 @@ export default function createStatistics({
     }
   }
   async function loadPaymentMethods() {
-    const { data: rows, error } = await supabase
+    const [{ data: rows, error }, { data: links, error: linkError }] = await Promise.all([supabase
       .from("restaurant_payment_methods")
       .select("method_key,enabled,manual_enabled")
-      .eq("restaurant_id", state.restaurantId)
-      .eq("enabled", true)
-      .eq("manual_enabled", true);
-    if (error) throw error;
-    data.paymentMethods = rows || [];
+      .eq("restaurant_id", state.restaurantId), supabase
+      .from("restaurant_payment_method_locations")
+      .select("method_key,location_id")
+      .eq("restaurant_id", state.restaurantId)]);
+    if (error || linkError) throw error || linkError;
+    const allowedLocations = new Set((links || [])
+      .filter((link) => state.role === "Empleado" ? link.location_id === state.locationId : !data.selectedLocation || link.location_id === data.selectedLocation)
+      .map((link) => link.method_key));
+    data.paymentMethods = (rows || []).filter((row) => row.method_key === "cash" || allowedLocations.has(row.method_key));
   }
   async function refreshStatisticsConfiguration() {
     const [restaurant, roleSettings] = await Promise.all([
@@ -1099,6 +1103,7 @@ export default function createStatistics({
       .getElementById("stats-site-filter")
       ?.addEventListener("change", async (event) => {
         data.selectedLocation = event.target.value;
+        await loadPaymentMethods();
         updateAvailableDates();
         await loadRange();
       });

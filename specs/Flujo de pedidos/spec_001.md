@@ -26,6 +26,10 @@ Flujo de pedidos siempre está disponible. Las necesidades opcionales pueden cam
 - El flujo de impresión de Kffe’to POS no se adopta como diseño predeterminado.
 - Las opciones llamadas antes «importe mínimo/máximo» no limitan el pago. Son indicadores de pedido de menor/mayor importe en Estadísticas y no pueden bloquear ni rechazar un cobro.
 
+### Métodos y canales de pago por sede
+
+La caja y el pago de pedidos ofrecen solo métodos habilitados globalmente y asignados a la sede del pedido o del turno. Efectivo es obligatorio y está disponible en todas las sedes activas. Si se deshabilita un método o se quita una sede de su lista, deja de ofrecerse para nuevos ingresos y pagos manuales allí; la base vuelve a validar la disponibilidad al crear una transacción. Los ingresos que ya existen en una caja pueden seguir anexándose a un pedido de su propia sede aunque el método haya sido deshabilitado después. Los registros históricos y sus snapshots nunca cambian por editar la configuración.
+
 ## Referencia investigada: Ingreso y Egreso en Kffe’to POS
 
 Esta sección resume el comportamiento observado en el código y las migraciones locales de Kffe’to POS (solo lectura; no se modificó ese proyecto). Es una referencia para decidir el flujo de Black&White, no una aprobación para copiar su esquema de una sola cafetería.

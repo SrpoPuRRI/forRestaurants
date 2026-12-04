@@ -140,16 +140,21 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   async function manualTransactionDialog() {
     if (!data.session?.is_open) return;
     const locationId = selectedLocationId();
-    const [{ data: rows, error }] = await Promise.all([
+    const [{ data: rows, error }, { data: locationRows, error: locationError }] = await Promise.all([
       supabase.from("restaurant_payment_methods")
         .select("method_key,enabled,manual_enabled")
         .eq("restaurant_id", state.restaurantId)
         .eq("enabled", true)
         .eq("manual_enabled", true),
+      supabase.from("restaurant_payment_method_locations")
+        .select("method_key,location_id")
+        .eq("restaurant_id", state.restaurantId)
+        .eq("location_id", locationId),
     ]);
-    if (error) { toast(error.message || "No se pudieron cargar los métodos manuales."); return; }
+    if (error || locationError) { const cause = error || locationError; toast(cause.message || "No se pudieron cargar los métodos manuales."); return; }
     const labels = { cash: "Efectivo", yape: "Yape", plin: "Plin" };
-    const methods = (rows || []).filter((row) => ["cash", "yape", "plin"].includes(row.method_key));
+    const availableKeys = new Set((locationRows || []).map((row) => row.method_key));
+    const methods = (rows || []).filter((row) => ["cash", "yape", "plin"].includes(row.method_key) && (row.method_key === "cash" || availableKeys.has(row.method_key)));
     if (!methods.some((row) => row.method_key === "cash")) methods.unshift({ method_key: "cash" });
     const d = document.createElement("dialog");
     d.className = "cash-action-dialog cash-transaction-dialog";
@@ -190,6 +195,8 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
           ? "La caja se cerró. Actualiza el estado antes de registrar otra transacción."
           : message.includes("cash_manual_method_disabled")
             ? "Ese método ya no está habilitado para registros manuales."
+            : message.includes("cash_manual_method_unavailable_at_location")
+              ? "Ese método no está habilitado para esta sede. Actualiza Configuración y vuelve a intentar."
             : message.includes("cash_permission_denied")
               ? "Tu rol no tiene permiso para registrar transacciones de Caja."
               : message || "No se pudo registrar la transacción.";

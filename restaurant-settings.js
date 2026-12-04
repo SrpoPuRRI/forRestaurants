@@ -5,6 +5,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   let savedSettingsSnapshot = null;
   let settingsSaving = false;
   let logoVisibilitySupported = false;
+  let paymentLocations = [];
+  let paymentLocationMap = {};
   const methods = [
     { key: "cash", label: "Efectivo", manual: true, automatic: false },
     { key: "yape", label: "Yape", manual: true, automatic: true },
@@ -45,7 +47,9 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     });
     return cards.join("") + methods.map((method) => {
       const color = paymentColor(method.key);
-      return `<input type="checkbox" hidden data-setting="payment:${method.key}:enabled" ${paymentEnabled(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:manual" ${paymentManual(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:automatic" ${paymentAutomatic(method.key) ? "checked" : ""}><input type="text" hidden data-setting="payment:${method.key}:name" value="${esc(paymentName(method.key))}"><input type="text" hidden data-setting="payment:${method.key}:color" value="${esc(color)}">`;
+      const activeLocationIds = new Set(paymentLocations.map((location) => location.id));
+      const locations = (paymentLocationMap[method.key] || (paymentEnabled(method.key) ? [...activeLocationIds] : [])).filter((id) => activeLocationIds.has(id));
+      return `<input type="checkbox" hidden data-setting="payment:${method.key}:enabled" ${paymentEnabled(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:manual" ${paymentManual(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:automatic" ${paymentAutomatic(method.key) ? "checked" : ""}><input type="text" hidden data-setting="payment:${method.key}:name" value="${esc(paymentName(method.key))}"><input type="text" hidden data-setting="payment:${method.key}:color" value="${esc(color)}"><input type="hidden" data-setting="payment:${method.key}:locations" value="${esc(locations.join(","))}">`;
     }).join("");
   }
   function openPaymentMethodEditor(key) {
@@ -59,7 +63,12 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     dialog.className = "password-dialog payment-method-dialog";
     const standardOptions = `<div class="settings-checks payment-method-editor-options"><label class="settings-check"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span>Activado</span></label><label class="settings-check"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span>Manual</span></label>${method.automatic ? `<label class="settings-check"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""} ${method.bank ? "disabled title='Integración automática pendiente'" : ""}><span>Automático</span></label>` : ""}</div>`;
     const walletOptions = `<div class="wallet-payment-activation"><label class="wallet-payment-activation-row"><span>Activar ${esc(method.label)}</span><span class="payment-modern-switch"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label><div class="wallet-payment-modes" ${paymentEnabled(key) ? "" : "hidden"}><label class="wallet-payment-mode"><span>Manual</span><span class="payment-modern-switch"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label><label class="wallet-payment-mode"><span>Automático</span><span class="payment-modern-switch"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label></div></div>`;
-    dialog.innerHTML = `<form method="dialog">${required || walletMethod ? "" : `<div class="panel-title">${method.bank && !currentName ? "Agregar cuenta bancaria" : `Configurar ${esc(currentName || method.label)}`}</div><p class="meta">Define cómo se registra este medio de pago en el restaurante.</p>`}${method.bank ? `<label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" required value="${esc(currentName)}" placeholder="Ej. BBVA"></label>` : `<div class="payment-method-editor-name">${esc(method.label)}</div>`}${required ? '<div class="payment-method-editor-options"><span class="payment-method-fixed">Siempre disponible · Manual</span></div>' : walletMethod ? "" : standardOptions}${method.bank ? '<p class="meta">El modo automático requiere un dispositivo Culqi compatible y configurado para esta cuenta bancaria. La conexión Culqi aún está pendiente.</p>' : ""}<div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece este método.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div>${walletMethod ? walletOptions : ""}<p class="password-error" role="alert"></p><div class="dialog-actions">${method.bank && currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply>Aceptar</button></div></form>`;
+    const savedLocations = paymentLocationMap[key] || [];
+    const selectedLocationIds = new Set(savedLocations.length ? savedLocations : paymentLocations.map((location) => location.id));
+    const locationOptions = required
+      ? '<p class="meta payment-location-fixed">Efectivo está disponible en todas las sedes.</p>'
+      : `<fieldset class="payment-location-fieldset"><legend>Disponible en sedes</legend><div class="payment-location-options">${paymentLocations.map((location) => `<label><input type="checkbox" name="location" value="${esc(location.id)}" ${selectedLocationIds.has(location.id) ? "checked" : ""}><span>${esc(location.name)}</span></label>`).join("") || '<span class="meta">Este restaurante no tiene sedes activas.</span>'}</div></fieldset>`;
+    dialog.innerHTML = `<form method="dialog">${required || walletMethod ? "" : `<div class="panel-title">${method.bank && !currentName ? "Agregar cuenta bancaria" : `Configurar ${esc(currentName || method.label)}`}</div><p class="meta">Define cómo se registra este medio de pago en el restaurante.</p>`}${method.bank ? `<label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" required value="${esc(currentName)}" placeholder="Ej. BBVA"></label>` : `<div class="payment-method-editor-name">${esc(method.label)}</div>`}${required ? '<div class="payment-method-editor-options"><span class="payment-method-fixed">Siempre disponible · Manual</span></div>' : walletMethod ? "" : standardOptions}${method.bank ? '<p class="meta">El modo automático requiere un dispositivo Culqi compatible y configurado para esta cuenta bancaria. La conexión Culqi aún está pendiente.</p>' : ""}<div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece este método.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div>${walletMethod ? walletOptions : ""}${locationOptions}<p class="password-error" role="alert"></p><div class="dialog-actions">${method.bank && currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply>Aceptar</button></div></form>`;
     document.body.appendChild(dialog);
     dialog.showModal();
     const activeToggle = dialog.querySelector('[name="enabled"]');
@@ -83,6 +92,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       paymentInput(key, "manual").checked = false;
       paymentInput(key, "automatic").checked = false;
       paymentInput(key, "color").value = "";
+      paymentInput(key, "locations").value = "";
       dialog.close();
       const cards = document.getElementById("payment-method-cards");
       if (cards) cards.innerHTML = renderPaymentCards();
@@ -97,11 +107,18 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         error.textContent = `Activa Manual o Automático para habilitar ${method.label}.`;
         return;
       }
+      const selectedLocations = [...dialog.querySelectorAll('[name="location"]:checked')].map((input) => input.value);
+      const isEnabled = required || Boolean(activeToggle?.checked);
+      if (isEnabled && !required && selectedLocations.length === 0) {
+        error.textContent = "Selecciona al menos una sede para este método de pago.";
+        return;
+      }
       if (method.bank) paymentInput(key, "name").value = name;
       if (!required) paymentInput(key, "enabled").checked = Boolean(activeToggle?.checked);
       paymentInput(key, "manual").checked = required || Boolean(activeToggle?.checked && manualToggle?.checked);
       paymentInput(key, "automatic").checked = !required && Boolean(activeToggle?.checked && autoToggle?.checked);
       paymentInput(key, "color").value = colorToggle.checked ? colorPicker.querySelector('[data-bw-color-value]').value : "";
+      paymentInput(key, "locations").value = required ? paymentLocations.map((location) => location.id).join(",") : selectedLocations.join(",");
       dialog.close();
       const cards = document.getElementById("payment-method-cards");
       if (cards) cards.innerHTML = renderPaymentCards();
@@ -256,7 +273,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   async function load() {
     if (!supabase || !state.restaurantId) return;
     state.settingsLoading = true;
-    const [restaurant, roles, payments, roleSettings, points, flows, routes, templates, devices, logoVisibility] = await Promise.all([
+    const [restaurant, roles, payments, roleSettings, points, flows, routes, templates, devices, logoVisibility, locations, paymentLocationsResult] = await Promise.all([
       supabase.from("restaurants").select(`${Object.keys(defaults).filter((key) => key !== "logo_enabled").join(",")},needs,available_role_ids,logo_path`).eq("id", state.restaurantId).single(),
       supabase.from("roles").select("id,key,name,permissions,sort_order").order("sort_order"),
       supabase.from("restaurant_payment_methods").select("method_key,enabled,manual_enabled,automatic_enabled").eq("restaurant_id", state.restaurantId),
@@ -267,9 +284,11 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       supabase.from("printing_ticket_templates").select("*").eq("restaurant_id", state.restaurantId).order("created_at"),
       supabase.from("printing_devices").select("id,hardware_key,model,display_name,serial_number,network_name,ip_address,tcp_port,connection_type,last_seen_at,operation_mode").eq("restaurant_id", state.restaurantId).order("created_at"),
       supabase.from("restaurants").select("logo_enabled").eq("id", state.restaurantId).maybeSingle(),
+      supabase.from("locations").select("id,name").eq("restaurant_id", state.restaurantId).eq("is_active", true).order("name"),
+      supabase.from("restaurant_payment_method_locations").select("method_key,location_id").eq("restaurant_id", state.restaurantId),
     ]);
     logoVisibilitySupported = !logoVisibility.error;
-    const error = restaurant.error || roles.error || payments.error || roleSettings.error;
+    const error = restaurant.error || roles.error || payments.error || roleSettings.error || locations.error || paymentLocationsResult.error;
     state.settingsError = error?.message || "";
     const settingsData = { ...(restaurant.data || {}) };
     delete settingsData.available_role_ids;
@@ -293,6 +312,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       ...(state.paymentSettings.cash || {}),
       method_key: "cash", enabled: true, manual_enabled: true, automatic_enabled: false,
     };
+    paymentLocations = locations.data || [];
+    paymentLocationMap = Object.fromEntries(methods.map((method) => [method.key, (paymentLocationsResult.data || []).filter((row) => row.method_key === method.key).map((row) => row.location_id)]));
     state.roleSettings = Object.fromEntries((roleSettings.data || []).map((row) => [row.role_id, row]));
     const devicesById = new Map((devices.data || []).map((device) => [device.id, device]));
     state.printingPoints = points.error ? [] : (points.data || []).map((point) => ({
@@ -1761,6 +1782,14 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         if (!method.manual) payload.manual_enabled = false;
         const result = await supabase.from("restaurant_payment_methods").upsert(payload, { onConflict: "restaurant_id,method_key" });
         if (result.error) throw result.error;
+        const locationInput = document.querySelector(`[data-setting="payment:${method.key}:locations"]`);
+        const selectedLocationIds = method.key === "cash" ? paymentLocations.map((location) => location.id) : String(locationInput?.value || "").split(",").filter(Boolean);
+        if (enabled && selectedLocationIds.length === 0) throw new Error(`Selecciona al menos una sede para ${method.label}.`);
+        const { error: locationSaveError } = await supabase.rpc("set_restaurant_payment_method_locations", {
+          p_method_key: method.key,
+          p_location_ids: selectedLocationIds,
+        });
+        if (locationSaveError) throw locationSaveError;
       }
       for (const role of state.settingRoles || []) {
         if (["admin", "employee"].includes(role.key)) continue;

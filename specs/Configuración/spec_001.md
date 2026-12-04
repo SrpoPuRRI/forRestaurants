@@ -82,6 +82,10 @@ No existe un método separado llamado «Transferencia bancaria» ni otro llamado
 
 **Estructura vigente:** `restaurants.payment_configuration` todavía guarda los nombres de `bank_account_1` y `bank_account_2` y los colores opcionales. Todos los colores empiezan en `null`; no son fijos por método. La decisión de hasta tres cuentas con banco y ecosistema asociados requiere ampliar esta estructura mediante una migración. Cambiar el nombre o configuración de una cuenta no debe crear transacciones ni alterar snapshots históricos.
 
+### Disponibilidad por sede
+
+La activación general de un método y su disponibilidad por sede son dos controles distintos. El administrador puede seleccionar en qué sedes se ofrece cada método; un método apagado globalmente no se ofrece en ninguna sede aunque conserve asociaciones. Efectivo es obligatorio y queda disponible en todas las sedes activas. Un método activado distinto de efectivo debe tener al menos una sede seleccionada. Al crear una sede nueva, recibe los métodos que estén habilitados globalmente en ese momento; el administrador puede ajustar su lista desde la configuración de cada método. La disponibilidad se almacena en `restaurant_payment_method_locations`, relacionada por restaurante, método y sede. La base valida esa relación al registrar una transacción manual, incluso si el cliente intenta enviar una sede no autorizada. Los pagos y movimientos ya registrados conservan sus snapshots y no se reescriben si luego se cambia la disponibilidad.
+
 El flujo de pedidos ofrece únicamente métodos habilitados para registro manual. Cada cobro conserva la instantánea histórica de claves/métodos descrita en su spec. Los antiguos valores `bank_transfer` y `card` se migran a `bank_account_1` y `bank_account_2`, respectivamente; si tenían uso activo, se convierten en cuentas con nombres provisionales que el administrador puede editar.
 
 ## Opciones de secciones fijas
