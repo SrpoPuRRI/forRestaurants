@@ -42,6 +42,14 @@ El turno no se cierra solo por llegar a una hora de cierre; la regla acordada es
 
 Cada transacción conserva su timestamp real y referencia a `cash_session_id`; cada sesión agrupa las ventas y los movimientos ocurridos durante ese periodo, incluso si cruza medianoche. Estadísticas podrá mostrar separadores visuales por turno, sin cambiar importes ni cálculos. El administrador podrá reabrir excepcionalmente un turno cerrado; esa acción también queda pendiente de su interfaz y regla de auditoría.
 
+### Indicadores de Caja y conciliación
+
+Los indicadores de Caja en Estadísticas solo se muestran mientras exista una sesión abierta. Con la Caja cerrada, la sección no muestra los indicadores operativos del turno. El saldo esperado del turno se calcula como fondo inicial + ingresos − egresos y debe concordar con el total de sus movimientos.
+
+Los ingresos manuales de Caja deben quedar relacionados con un registro de pago de un pedido pagado. Al consultar un turno, si existe al menos un ingreso manual que no esté anexado a un pedido pagado, Estadísticas debe mostrar claramente: **«No todos los pagos están relacionados a un pedido pagado»**. El aviso debe identificar el turno afectado; no debe esconder ni excluir esos ingresos del saldo. Los ingresos automáticos todavía no vinculados a un pedido no disparan ese aviso: son movimientos compartidos pendientes de asignación.
+
+Un movimiento automático asociado a una cuenta disponible en varias sedes aparece en la Caja normal de todas esas sedes. La fila es una sola operación compartida, no copias independientes. Al vincularla a un pedido pagado, la operación adopta la sede y el turno del pedido; la relación se guarda una sola vez y las demás sedes la siguen viendo como vinculada, sin poder anexarla otra vez. Un movimiento automático se vincula completo a un solo pedido; no se divide entre pedidos. Al consultar turnos, el total de ventas, los ingresos vinculados y los movimientos automáticos pendientes deben distinguirse.
+
 ## Rankings
 
 Inspirados en Kffe’to, los rankings cuentan **unidades**, no importe de venta, y muestran hasta diez resultados:

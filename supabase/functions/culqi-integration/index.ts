@@ -37,21 +37,35 @@ function clients() {
   return { url, anonKey, anon, service };
 }
 
-async function encryptionKey() {
-  const raw = Deno.env.get("PAYMENT_CREDENTIALS_MASTER_KEY") || "";
-  if (!/^[0-9a-f]{64}$/i.test(raw)) throw new Error("payment_credentials_master_key_not_configured");
-  return crypto.subtle.importKey("raw", Uint8Array.from(raw.match(/.{2}/g)!, (byte) => parseInt(byte, 16)), "AES-GCM", false, ["encrypt", "decrypt"]);
+async function encryptionKey(service: ReturnType<typeof createClient>) {
+  const { data: existing, error: lookupError } = await service.from("payment_credential_crypto_config")
+    .select("key_material").eq("key_id", 1).maybeSingle();
+  if (lookupError) throw new Error("payment_credential_encryption_key_lookup_failed");
+  let raw = existing?.key_material;
+  if (!raw) {
+    const candidate = randomHex(32);
+    const { error: insertError } = await service.from("payment_credential_crypto_config")
+      .insert({ key_id: 1, key_material: candidate, key_version: 1 });
+    if (insertError && insertError.code !== "23505") throw new Error("payment_credential_encryption_key_store_failed");
+    const { data: stored, error: storedError } = await service.from("payment_credential_crypto_config")
+      .select("key_material").eq("key_id", 1).single();
+    if (storedError || !stored) throw new Error("payment_credential_encryption_key_lookup_failed");
+    raw = stored.key_material;
+  }
+  if (!/^[0-9a-f]{64}$/i.test(raw)) throw new Error("payment_credential_encryption_key_invalid");
+  const bytes = Uint8Array.from(raw.match(/.{2}/g)!, (byte) => parseInt(byte, 16));
+  return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-async function encryptSecret(value: string) {
+async function encryptSecret(value: string, service: ReturnType<typeof createClient>) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await encryptionKey();
+  const key = await encryptionKey(service);
   const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
   return { encryptedSecret: bytesToBase64(new Uint8Array(encrypted)), nonce: bytesToBase64(iv) };
 }
 
-async function decryptSecret(row: Record<string, unknown>) {
-  const key = await encryptionKey();
+async function decryptSecret(row: Record<string, unknown>, service: ReturnType<typeof createClient>) {
+  const key = await encryptionKey(service);
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: base64ToBytes(String(row.encryption_nonce)) },
     key,
@@ -87,14 +101,13 @@ async function verifyPassword(user: { id: string; email?: string }, anonKey: str
   return !error && data.user?.id === user.id;
 }
 
-async function accountLocation(service: ReturnType<typeof createClient>, restaurantId: string, methodKey: string, locationId: string) {
-  if (!bankKeys.has(methodKey)) return false;
-  const { data: location } = await service.from("locations").select("id")
-    .eq("id", locationId).eq("restaurant_id", restaurantId).eq("is_active", true).maybeSingle();
-  if (!location) return false;
-  const { data: availability } = await service.from("restaurant_payment_method_locations").select("location_id")
-    .eq("restaurant_id", restaurantId).eq("method_key", methodKey).eq("location_id", locationId).maybeSingle();
-  return Boolean(availability);
+async function validAccountLocations(service: ReturnType<typeof createClient>, restaurantId: string, values: unknown) {
+  const ids = [...new Set(Array.isArray(values) ? values.map(String).filter(Boolean) : [])];
+  if (!ids.length) return null;
+  const { data, error } = await service.from("locations").select("id")
+    .eq("restaurant_id", restaurantId).eq("is_active", true).in("id", ids);
+  if (error || (data || []).length !== ids.length) return null;
+  return ids;
 }
 
 async function handleAdmin(req: Request) {
@@ -117,7 +130,9 @@ async function handleAdmin(req: Request) {
       configured: Boolean(data),
       environment: data?.environment || null,
       location_id: data?.location_id || null,
+      location_ids: data?.location_ids || (data?.location_id ? [data.location_id] : []),
       webhook_ready: Boolean(data?.webhook_username && data?.webhook_password_sha256),
+      can_manage: data?.credential_owner_id === user.id,
       webhook_url: data ? `${Deno.env.get("SUPABASE_URL")}/functions/v1/culqi-integration/webhook` : null,
       provider: "culqi",
     });
@@ -128,10 +143,12 @@ async function handleAdmin(req: Request) {
 
   if (action === "save_key") {
     const secretKey = String(body.secret_key || "").trim();
-    const locationId = String(body.location_id || "");
+    const locationIds = await validAccountLocations(service, restaurantId, body.location_ids || (body.location_id ? [body.location_id] : []));
+    const locationId = locationIds?.[0] || "";
     if (!/^sk_(test|live)_[A-Za-z0-9_]+$/.test(secretKey)) return json(400, { error: "culqi_secret_key_format_invalid" });
+    if (existing && existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (existing && !(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
-    if (!(await accountLocation(service, restaurantId, methodKey, locationId))) return json(400, { error: "payment_method_location_required" });
+    if (!locationIds) return json(400, { error: "payment_method_location_required" });
 
     const validation = await fetch("https://api.culqi.com/v2/charges?limit=1", {
       headers: { Authorization: `Bearer ${secretKey}`, "Cache-Control": "no-cache" },
@@ -140,7 +157,7 @@ async function handleAdmin(req: Request) {
     if (!validation.ok) return json(502, { error: "culqi_connection_check_failed", status: validation.status });
     await validation.body?.cancel();
 
-    const encrypted = await encryptSecret(secretKey);
+    const encrypted = await encryptSecret(secretKey, service);
     const webhookUsername = `bw${randomHex(8)}`;
     const webhookPassword = randomHex(32);
     const webhookPasswordHash = await sha256(webhookPassword);
@@ -148,7 +165,9 @@ async function handleAdmin(req: Request) {
       restaurant_id: restaurantId,
       payment_method_key: methodKey,
       provider_key: "culqi",
+      credential_owner_id: user.id,
       location_id: locationId,
+      location_ids: locationIds,
       environment: secretKey.startsWith("sk_live_") ? "live" : "test",
       encrypted_secret_key: encrypted.encryptedSecret,
       encryption_nonce: encrypted.nonce,
@@ -172,13 +191,25 @@ async function handleAdmin(req: Request) {
 
   if (!existing) return json(404, { error: "culqi_credential_not_configured" });
 
+  if (action === "set_locations") {
+    const locationIds = await validAccountLocations(service, restaurantId, body.location_ids);
+    if (!locationIds) return json(400, { error: "payment_method_location_required" });
+    const { error } = await service.from("restaurant_payment_provider_credentials").update({
+      location_id: locationIds[0], location_ids: locationIds, updated_at: new Date().toISOString(),
+    }).eq("id", existing.id);
+    if (error) return json(500, { error: "payment_location_update_failed" });
+    return json(200, { location_ids: locationIds });
+  }
+
   if (action === "reveal_key") {
+    if (existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (!(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
-    try { return json(200, { secret_key: await decryptSecret(existing) }); }
+    try { return json(200, { secret_key: await decryptSecret(existing, service) }); }
     catch { return json(500, { error: "credential_decryption_failed" }); }
   }
 
   if (action === "rotate_webhook_auth") {
+    if (existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (!(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
     const webhookUsername = `bw${randomHex(8)}`;
     const webhookPassword = randomHex(32);
@@ -197,6 +228,7 @@ async function handleAdmin(req: Request) {
   }
 
   if (action === "delete") {
+    if (existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (!(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
     const { error: disableError } = await service.from("restaurant_payment_methods").update({
       automatic_enabled: false,
@@ -242,7 +274,7 @@ async function handleWebhook(req: Request) {
   if (!auth) return json(401, { error: "webhook_authentication_required" }, { "WWW-Authenticate": "Basic realm=\"Black&White Culqi\"", "Content-Type": "application/json" });
   const { service } = clients();
   const { data: integration, error: integrationError } = await service.from("restaurant_payment_provider_credentials")
-    .select("id,restaurant_id,payment_method_key,location_id,environment,encrypted_secret_key,encryption_nonce,encryption_key_version,webhook_password_sha256")
+    .select("id,restaurant_id,payment_method_key,location_id,location_ids,environment,encrypted_secret_key,encryption_nonce,encryption_key_version,webhook_password_sha256")
     .eq("provider_key", "culqi").eq("webhook_username", auth.username).maybeSingle();
   if (integrationError || !integration || !constantTimeEqual(await sha256(auth.password), integration.webhook_password_sha256))
     return json(401, { error: "webhook_authentication_failed" });
@@ -260,7 +292,7 @@ async function handleWebhook(req: Request) {
   if ((integration.environment === "test") !== chargeId.includes("_test_")) return json(200, { received: true, ignored: true, reason: "environment_mismatch" });
 
   let secretKey: string;
-  try { secretKey = await decryptSecret(integration); }
+  try { secretKey = await decryptSecret(integration, service); }
   catch { return json(500, { error: "credential_decryption_failed" }); }
   const response = await fetch(`https://api.culqi.com/v2/charges/${encodeURIComponent(chargeId)}`, {
     headers: { Authorization: `Bearer ${secretKey}`, "Cache-Control": "no-cache" },
@@ -274,9 +306,14 @@ async function handleWebhook(req: Request) {
   if (charge.id !== chargeId || charge.currency_code !== "PEN" || charge.capture !== true || !Number.isInteger(Number(charge.amount)) || Number(charge.amount) <= 0)
     return json(200, { received: true, ignored: true, reason: "charge_not_captured_or_invalid" });
 
-  const { data: accountLocationRow, error: locationError } = await service.from("locations").select("name")
-    .eq("id", integration.location_id).eq("restaurant_id", integration.restaurant_id).eq("is_active", true).maybeSingle();
-  if (locationError || !accountLocationRow) return json(500, { error: "culqi_location_unavailable" });
+  const locationIds = Array.isArray(integration.location_ids) && integration.location_ids.length
+    ? [...new Set(integration.location_ids.map(String))] : [String(integration.location_id)];
+  if (!locationIds.length || locationIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id)))
+    return json(500, { error: "culqi_locations_invalid" });
+  const { data: activeLocations, error: locationError } = await service.from("locations").select("id")
+    .eq("restaurant_id", integration.restaurant_id).eq("is_active", true).in("id", locationIds);
+  if (locationError || (activeLocations || []).length !== locationIds.length)
+    return json(500, { error: "culqi_location_unavailable" });
   const { data: method, error: methodError } = await service.from("restaurant_payment_methods")
     .select("enabled,automatic_enabled")
     .eq("restaurant_id", integration.restaurant_id)
@@ -287,20 +324,18 @@ async function handleWebhook(req: Request) {
     .select("location_id")
     .eq("restaurant_id", integration.restaurant_id)
     .eq("method_key", integration.payment_method_key)
-    .eq("location_id", integration.location_id).maybeSingle();
+    .in("location_id", locationIds);
   if (availabilityError) return json(500, { error: "payment_location_lookup_failed" });
-  if (!availability) return json(200, { received: true, ignored: true, reason: "payment_method_unavailable_at_location" });
-  const { data: openSession, error: sessionError } = await service.from("cash_sessions").select("id")
-    .eq("restaurant_id", integration.restaurant_id).eq("location_id", integration.location_id).eq("state", "open")
-    .order("opened_at", { ascending: false }).limit(1).maybeSingle();
-  if (sessionError) return json(500, { error: "cash_session_lookup_failed" });
+  const availableLocationIds = new Set((availability || []).map((row) => String(row.location_id)));
+  if (locationIds.some((id) => !availableLocationIds.has(id)))
+    return json(200, { received: true, ignored: true, reason: "payment_method_unavailable_at_location" });
 
   const providerOccurred = unixDate(charge.creation_date, event.creation_date);
   const amount = Number(charge.amount) / 100;
   const { error: insertError } = await service.from("cash_transactions").insert({
     restaurant_id: integration.restaurant_id,
-    location_id: integration.location_id,
-    cash_session_id: openSession?.id || null,
+    location_id: null,
+    cash_session_id: null,
     paid_order_id: null,
     created_by: null,
     operator_name_snapshot: "Culqi",
@@ -321,6 +356,7 @@ async function handleWebhook(req: Request) {
       environment: integration.environment,
       currency_code: "PEN",
       captured: true,
+      shared_location_ids: locationIds,
     },
   });
   if (insertError && insertError.code !== "23505") return json(500, { error: "cash_transaction_insert_failed" });
@@ -337,6 +373,6 @@ Deno.serve(async (req) => {
   catch (error) {
     const message = error instanceof Error ? error.message : "internal_error";
     console.error("culqi_integration_failed", message);
-    return json(500, { error: message === "payment_credentials_master_key_not_configured" ? message : "internal_error" });
+    return json(500, { error: "internal_error" });
   }
 });

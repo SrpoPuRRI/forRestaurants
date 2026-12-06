@@ -9,7 +9,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   let paymentLocationMap = {};
   const methods = [
     { key: "cash", label: "Efectivo", manual: true, automatic: false },
-    { key: "yape", label: "Yape", manual: true, automatic: true },
+    { key: "yape", label: "Yape", manual: true, automatic: false },
     { key: "plin", label: "Plin", manual: true, automatic: false },
     { key: "bank_account_1", label: "Cuenta bancaria 1", manual: false, automatic: true, bank: true },
     { key: "bank_account_2", label: "Cuenta bancaria 2", manual: false, automatic: true, bank: true },
@@ -56,9 +56,153 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       return `<input type="checkbox" hidden data-setting="payment:${method.key}:enabled" ${paymentEnabled(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:manual" ${paymentManual(method.key) ? "checked" : ""}><input type="checkbox" hidden data-setting="payment:${method.key}:automatic" ${paymentAutomatic(method.key) ? "checked" : ""}><input type="text" hidden data-setting="payment:${method.key}:name" value="${esc(paymentName(method.key))}"><input type="text" hidden data-setting="payment:${method.key}:color" value="${esc(color)}"><input type="hidden" data-setting="payment:${method.key}:locations" value="${esc(locations.join(","))}">`;
     }).join("");
   }
+  async function openBankAccountEditor(method, key, currentName, currentColor) {
+    let providerStatus = { configured: false, can_manage: false, environment: null, location_id: null, location_ids: [], webhook_ready: false, webhook_url: null };
+    const { data: statusData, error: statusError } = await supabase.functions.invoke("culqi-integration", { body: { action: "status", payment_method_key: key } });
+    if (!statusError && statusData) providerStatus = { ...providerStatus, ...statusData };
+    const savedLocations = paymentLocationMap[key] || providerStatus.location_ids || [];
+    const selectedLocationIds = new Set(savedLocations);
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog payment-method-dialog bank-payment-dialog";
+    const locationOptions = paymentLocations.map((location) => `<label><input type="checkbox" name="location" value="${esc(location.id)}" ${selectedLocationIds.has(location.id) ? "checked" : ""}><span>${esc(location.name)}</span></label>`).join("") || '<span class="meta">Este restaurante no tiene sedes activas.</span>';
+    dialog.innerHTML = `<form method="dialog"><div class="panel-title">${currentName ? `Cuenta bancaria · ${esc(currentName)}` : "Agregar cuenta bancaria"}</div><label class="bank-enable-row"><span>Activar cuenta bancaria</span><span class="payment-modern-switch"><input name="enabled" type="checkbox" ${paymentEnabled(key) && currentName ? "checked" : ""}><span aria-hidden="true"></span></span></label><div class="bank-account-fields" ${paymentEnabled(key) && currentName ? "" : "hidden"}><label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" value="${esc(currentName)}" placeholder="Ej. BBVA"></label><fieldset class="payment-location-fieldset"><legend>Disponible en sedes</legend><div class="payment-location-options">${locationOptions}</div></fieldset><section class="bank-ecosystem-section"><div class="bank-ecosystem-head"><div><strong>Ecosistema de pago</strong><span class="meta">Un ecosistema para todas las sedes seleccionadas.</span></div><button type="button" class="btn secondary" data-choose-ecosystem>Configurar ecosistema</button></div><div class="bank-ecosystem-current" data-ecosystem-current ${providerStatus.configured ? "" : "hidden"}><strong>Culqi</strong><span class="meta">${providerStatus.can_manage ? `Integrado · ${providerStatus.environment === "live" ? "Producción" : "Pruebas"}` : "Integración configurada por otra cuenta administradora"}</span>${providerStatus.can_manage ? '<div class="payment-provider-actions"><button type="button" class="btn secondary" data-culqi-reveal>Ver API key</button><button type="button" class="btn secondary" data-culqi-change>Cambiar API key</button><button type="button" class="btn secondary" data-culqi-rotate-webhook>Renovar webhook</button><button type="button" class="btn danger" data-culqi-delete>Desconectar</button></div>' : ""}<div data-culqi-revealed hidden></div><div data-culqi-webhook hidden></div><div data-culqi-edit hidden><label class="dialog-label">Nueva API key privada<input name="culqi_new_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><button type="button" class="btn secondary" data-culqi-save-replacement>Guardar API key</button></div></div><div class="bank-ecosystem-menu" data-ecosystem-menu hidden><button type="button" data-ecosystem="culqi">Culqi</button><button type="button" data-ecosystem="izipay">Izipay <span>Próximamente</span></button><button type="button" data-ecosystem="niubiz">Niubiz <span>Próximamente</span></button></div><div class="bank-ecosystem-culqi" data-ecosystem-culqi hidden><label class="dialog-label">API key privada<input name="culqi_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><button type="button" class="btn secondary" data-culqi-add>Agregar</button><p class="meta">Después configura en CulqiPanel el webhook de <strong>charge.creation.succeeded</strong>. La contraseña del webhook se mostrará una sola vez.</p></div><p class="password-error" data-culqi-error role="alert"></p></section><div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece esta cuenta.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div></div><p class="password-error" data-bank-error role="alert"></p><div class="dialog-actions">${currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply ${currentName ? "" : "disabled"}>Guardar</button></div></form>`;
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    const form = dialog.querySelector("form");
+    const activeToggle = form.querySelector('[name="enabled"]');
+    const fields = form.querySelector(".bank-account-fields");
+    const saveButton = form.querySelector("[data-payment-apply]");
+    const colorToggle = form.querySelector('[name="color_enabled"]');
+    const colorPicker = form.querySelector(".payment-color-picker");
+    bindBWColorSelector(colorPicker, currentColor);
+    const selectedLocations = () => [...form.querySelectorAll('[name="location"]:checked')].map((input) => input.value);
+    const synced = () => {
+      const nameReady = Boolean(form.querySelector('[name="name"]').value.trim());
+      const locationsReady = selectedLocations().length > 0;
+      fields.hidden = !activeToggle.checked;
+      saveButton.disabled = activeToggle.checked
+        ? !(nameReady && locationsReady && providerStatus.configured)
+        : !currentName;
+    };
+    activeToggle.addEventListener("change", synced);
+    form.querySelector('[name="name"]').addEventListener("input", synced);
+    form.querySelectorAll('[name="location"]').forEach((input) => input.addEventListener("change", synced));
+    colorToggle.addEventListener("change", () => { colorPicker.hidden = !colorToggle.checked; });
+    const providerError = () => form.querySelector("[data-culqi-error]");
+    let culqiEditPassword = "";
+    const invokeCulqi = async (body) => {
+      const result = await supabase.functions.invoke("culqi-integration", { body });
+      if (result.error) { try { return { data: await result.error.context.json(), error: result.error }; } catch { return result; } }
+      return result;
+    };
+    const askForPassword = () => new Promise((resolve) => {
+      const prompt = document.createElement("dialog");
+      prompt.className = "password-dialog payment-method-dialog";
+      prompt.innerHTML = `<form method="dialog"><h2>Confirma tu contraseña</h2><label class="dialog-label">Contraseña<input type="password" autocomplete="current-password" required></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel>Cancelar</button><button type="button" class="btn primary" data-confirm>Continuar</button></div></form>`;
+      document.body.appendChild(prompt); prompt.showModal();
+      prompt.querySelector("[data-cancel]").onclick = () => prompt.close();
+      prompt.querySelector("[data-confirm]").onclick = () => { const value = prompt.querySelector("input").value; if (!value) { prompt.querySelector(".password-error").textContent = "Escribe tu contraseña."; return; } resolve(value); prompt.close(); };
+      prompt.addEventListener("close", () => { resolve(null); prompt.remove(); });
+    });
+    const showWebhook = (webhook) => {
+      const box = form.querySelector("[data-culqi-webhook]");
+      if (!webhook || !box) return;
+      box.hidden = false;
+      box.innerHTML = `<strong>Webhook · copia la contraseña ahora</strong><label class="dialog-label">URL<input readonly value="${esc(webhook.url)}"></label><label class="dialog-label">Usuario<input readonly value="${esc(webhook.username)}"></label><label class="dialog-label">Contraseña<input readonly value="${esc(webhook.password)}"></label>`;
+    };
+    const connectCulqi = async (secretKey, password = "") => {
+      providerError().textContent = "";
+      const locations = selectedLocations();
+      if (!activeToggle.checked || !form.querySelector('[name="name"]').value.trim() || !locations.length) { providerError().textContent = "Activa la cuenta, escribe su nombre y selecciona al menos una sede antes de agregar el ecosistema."; return; }
+      if (!secretKey) { providerError().textContent = "Ingresa la API key privada de Culqi."; return; }
+      const { data, error } = await invokeCulqi({ action: "save_key", payment_method_key: key, secret_key: secretKey, location_ids: locations, password });
+      if (error || data?.error) {
+        const code = data?.error;
+        providerError().textContent = code === "culqi_key_rejected" ? "Culqi rechazó la llave. Revisa que sea una API key privada vigente." : code === "culqi_secret_key_format_invalid" ? "El formato no parece una API key privada de Culqi." : code === "password_reauthentication_failed" ? "La contraseña no es correcta." : code === "credential_owner_required" ? "Solo la cuenta que configuró esta API key puede modificarla." : "No se pudo agregar Culqi. Revisa la llave e inténtalo otra vez.";
+        return;
+      }
+      providerStatus = { ...providerStatus, configured: true, can_manage: true, environment: data.environment, location_id: locations[0], location_ids: locations, webhook_ready: true };
+      const current = form.querySelector("[data-ecosystem-current]");
+      current.hidden = false;
+      current.querySelector(".meta").textContent = `Integrado · ${providerStatus.environment === "live" ? "Producción" : "Pruebas"}`;
+      form.querySelector("[data-ecosystem-menu]").hidden = true;
+      form.querySelector("[data-ecosystem-culqi]").hidden = true;
+      showWebhook(data.webhook);
+      dialog.querySelector('[name="culqi_secret_key"]').value = "";
+      synced();
+    };
+    form.querySelector("[data-choose-ecosystem]").addEventListener("click", () => { form.querySelector("[data-ecosystem-menu]").hidden = !form.querySelector("[data-ecosystem-menu]").hidden; });
+    form.querySelectorAll("[data-ecosystem]").forEach((button) => button.addEventListener("click", () => {
+      if (button.dataset.ecosystem !== "culqi") { toast(`${button.dataset.ecosystem === "izipay" ? "Izipay" : "Niubiz"} estará disponible próximamente.`); return; }
+      if (providerStatus.configured && providerStatus.can_manage) { form.querySelector("[data-ecosystem-menu]").hidden = true; toast("Culqi ya está configurado para esta cuenta."); return; }
+      if (providerStatus.configured) { toast("Esta integración fue configurada por otra cuenta administradora."); return; }
+      form.querySelector("[data-ecosystem-menu]").hidden = true;
+      form.querySelector("[data-ecosystem-culqi]").hidden = false;
+      form.querySelector('[name="culqi_secret_key"]').focus();
+    }));
+    form.querySelector("[data-culqi-add]").addEventListener("click", () => void connectCulqi(form.querySelector('[name="culqi_secret_key"]').value.trim()));
+    form.querySelector("[data-culqi-reveal]")?.addEventListener("click", async () => {
+      const password = await askForPassword(); if (!password) return;
+      const { data, error } = await invokeCulqi({ action: "reveal_key", payment_method_key: key, password });
+      if (error || data?.error) { providerError().textContent = "No se pudo verificar la contraseña o recuperar la llave."; return; }
+      const box = form.querySelector("[data-culqi-revealed]"); box.hidden = false;
+      box.innerHTML = `<label class="dialog-label">API key privada<input data-culqi-secret-key type="text" readonly value="${esc(data.secret_key)}"></label>`;
+    });
+    form.querySelector("[data-culqi-change]")?.addEventListener("click", async () => {
+      const password = await askForPassword(); if (!password) { culqiEditPassword = ""; return; }
+      culqiEditPassword = password;
+      form.querySelector("[data-culqi-edit]").hidden = false;
+      form.querySelector('[name="culqi_new_secret_key"]').focus();
+    });
+    form.querySelector("[data-culqi-save-replacement]")?.addEventListener("click", async () => {
+      if (!culqiEditPassword) { providerError().textContent = "Vuelve a confirmar tu contraseña para editar la API key."; return; }
+      const input = form.querySelector('[name="culqi_new_secret_key"]');
+      await connectCulqi(input.value.trim(), culqiEditPassword);
+      culqiEditPassword = "";
+      input.value = "";
+    });
+    form.querySelector("[data-culqi-rotate-webhook]")?.addEventListener("click", async () => {
+      const password = await askForPassword(); if (!password) return;
+      const { data, error } = await invokeCulqi({ action: "rotate_webhook_auth", payment_method_key: key, password });
+      if (error || data?.error) { providerError().textContent = "No se pudo renovar el acceso del webhook."; return; }
+      showWebhook(data.webhook);
+    });
+    form.querySelector("[data-culqi-delete]")?.addEventListener("click", async () => {
+      const password = await askForPassword(); if (!password) return;
+      const { data, error } = await invokeCulqi({ action: "delete", payment_method_key: key, password });
+      if (error || data?.error) { providerError().textContent = "No se pudo desconectar Culqi."; return; }
+      providerStatus = { ...providerStatus, configured: false, can_manage: false };
+      form.querySelector("[data-ecosystem-current]").hidden = true;
+      activeToggle.checked = false;
+      synced();
+    });
+    form.querySelector("[data-payment-cancel]").addEventListener("click", () => dialog.close());
+    form.querySelector("[data-payment-remove]")?.addEventListener("click", () => {
+      if (providerStatus.configured) { form.querySelector("[data-bank-error]").textContent = "Desconecta el ecosistema antes de quitar esta cuenta."; return; }
+      paymentInput(key, "name").value = ""; paymentInput(key, "enabled").checked = false; paymentInput(key, "manual").checked = false; paymentInput(key, "automatic").checked = false; paymentInput(key, "color").value = ""; paymentInput(key, "locations").value = "";
+      dialog.close();
+      const cards = document.getElementById("payment-method-cards"); if (cards) cards.innerHTML = renderPaymentCards(); bindPaymentCards(); syncSaveButton();
+    });
+    form.querySelector("[data-payment-apply]").addEventListener("click", () => {
+      const name = form.querySelector('[name="name"]').value.trim();
+      const ids = selectedLocations();
+      if (activeToggle.checked && (!name || !ids.length || !providerStatus.configured)) { form.querySelector("[data-bank-error]").textContent = "Para guardar, activa la cuenta, completa el nombre, selecciona sedes y agrega un ecosistema."; return; }
+      paymentInput(key, "name").value = activeToggle.checked ? name : currentName;
+      paymentInput(key, "enabled").checked = activeToggle.checked;
+      paymentInput(key, "manual").checked = false;
+      paymentInput(key, "automatic").checked = activeToggle.checked;
+      paymentInput(key, "color").value = colorToggle.checked ? colorPicker.querySelector('[data-bw-color-value]').value : "";
+      paymentInput(key, "locations").value = ids.join(",");
+      dialog.close();
+      const cards = document.getElementById("payment-method-cards"); if (cards) cards.innerHTML = renderPaymentCards(); bindPaymentCards(); syncSaveButton();
+    });
+    dialog.addEventListener("close", () => { culqiEditPassword = ""; dialog.querySelectorAll('input[name*="culqi"], [data-culqi-secret-key]').forEach((input) => { if (input instanceof HTMLInputElement) input.value = ""; }); dialog.remove(); });
+    synced();
+  }
   async function openPaymentMethodEditor(key) {
     const method = methods.find((item) => item.key === key);
     if (!method) return;
+    if (method.bank) return openBankAccountEditor(method, key, paymentName(key), paymentColor(key));
     const required = key === "cash";
     const currentName = paymentName(key);
     const currentColor = paymentColor(key);
@@ -71,12 +215,12 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog payment-method-dialog";
     const standardOptions = `<div class="settings-checks payment-method-editor-options"><label class="settings-check"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span>Activado</span></label><label class="settings-check"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span>Manual</span></label>${method.automatic ? `<label class="settings-check"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""} ${method.bank && !providerStatus.configured ? "disabled title='Conecta Culqi para esta cuenta primero'" : ""}><span>Automático</span></label>` : ""}</div>`;
-    const walletOptions = `<div class="wallet-payment-activation"><label class="wallet-payment-activation-row"><span>Activar ${esc(method.label)}</span><span class="payment-modern-switch"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label><div class="wallet-payment-modes" ${paymentEnabled(key) ? "" : "hidden"}><label class="wallet-payment-mode"><span>Manual</span><span class="payment-modern-switch"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label><label class="wallet-payment-mode"><span>Automático</span><span class="payment-modern-switch"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label></div></div>`;
+    const walletOptions = `<div class="wallet-payment-activation"><label class="wallet-payment-activation-row"><span>Activar ${esc(method.label)}</span><span class="payment-modern-switch"><input name="enabled" type="checkbox" ${paymentEnabled(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label><div class="wallet-payment-modes" ${paymentEnabled(key) ? "" : "hidden"}><label class="wallet-payment-mode"><span>Manual</span><span class="payment-modern-switch"><input name="manual" type="checkbox" ${paymentManual(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label>${method.automatic ? `<label class="wallet-payment-mode"><span>Automático</span><span class="payment-modern-switch"><input name="automatic" type="checkbox" ${paymentAutomatic(key) ? "checked" : ""}><span aria-hidden="true"></span></span></label>` : ""}</div></div>`;
     const savedLocations = paymentLocationMap[key] || [];
     const selectedLocationIds = new Set(savedLocations.length ? savedLocations : paymentLocations.map((location) => location.id));
     const providerLocations = paymentLocations.filter((location) => selectedLocationIds.has(location.id));
     const providerLocationOptions = providerLocations.map((location) => `<option value="${esc(location.id)}" ${providerStatus.location_id === location.id ? "selected" : ""}>${esc(location.name)}</option>`).join("");
-    const providerPanel = method.bank ? `<section class="payment-provider-setup"><div class="payment-provider-heading"><strong>Integración Culqi</strong><span class="meta">${providerStatus.configured ? `Llave configurada · ${providerStatus.environment === "live" ? "Producción" : "Pruebas"}` : "Conecta Culqi para registrar cobros automáticamente."}</span></div><p class="meta">Cada cobro verificado se registra como ingreso automático en esta cuenta y sede.</p>${providerStatus.configured ? `<div class="payment-provider-actions"><button type="button" class="btn secondary" data-culqi-reveal>Ver API key</button><button type="button" class="btn secondary" data-culqi-change>Cambiar API key</button><button type="button" class="btn secondary" data-culqi-rotate-webhook>Renovar webhook</button><button type="button" class="btn danger" data-culqi-delete>Desconectar</button></div><div data-culqi-revealed hidden></div><div data-culqi-edit hidden><label class="dialog-label">Nueva API key privada<input name="culqi_new_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><label class="dialog-label">Sede de esta integración<select name="culqi_new_location">${providerLocationOptions}</select></label><button type="button" class="btn secondary" data-culqi-save-replacement>Guardar API key</button></div>` : `<p class="meta">Guarda primero esta cuenta y su sede; luego vuelve a abrirla para conectar Culqi.</p><label class="dialog-label">API key privada<input name="culqi_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><label class="dialog-label">Sede de esta integración<select name="culqi_location">${providerLocationOptions}</select></label><button type="button" class="btn secondary" data-culqi-save-key ${providerLocations.length ? "" : "disabled"}>Conectar Culqi</button>`}<div data-culqi-webhook hidden></div><p class="meta">En CulqiPanel configura el webhook de CulqiFull para <strong>charge.creation.succeeded</strong> con autenticación habilitada. La contraseña de webhook se muestra una sola vez. Esta primera integración asigna los cobros a una sola sede por cuenta bancaria.</p><p class="password-error" data-culqi-error role="alert"></p></section>` : "";
+    const providerPanel = method.bank ? `<section class="payment-provider-setup"><div class="payment-provider-heading"><strong>Integración Culqi</strong><span class="meta">${providerStatus.configured ? `Llave configurada · ${providerStatus.environment === "live" ? "Producción" : "Pruebas"}` : "Conecta Culqi para registrar cobros automáticamente."}</span></div><p class="meta">Cada cobro verificado se registra como ingreso automático en esta cuenta y sede.</p>${providerStatus.configured ? providerStatus.can_manage ? `<div class="payment-provider-actions"><button type="button" class="btn secondary" data-culqi-reveal>Ver API key</button><button type="button" class="btn secondary" data-culqi-change>Cambiar API key</button><button type="button" class="btn secondary" data-culqi-rotate-webhook>Renovar webhook</button><button type="button" class="btn danger" data-culqi-delete>Desconectar</button></div><div data-culqi-revealed hidden></div><div data-culqi-edit hidden><label class="dialog-label">Nueva API key privada<input name="culqi_new_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><label class="dialog-label">Sede de esta integración<select name="culqi_new_location">${providerLocationOptions}</select></label><button type="button" class="btn secondary" data-culqi-save-replacement>Guardar API key</button></div>` : '<p class="meta">Esta integración la configuró otra cuenta administradora. Solo esa cuenta puede ver o cambiar la API key.</p>' : `<p class="meta">Guarda primero esta cuenta y su sede; luego vuelve a abrirla para conectar Culqi.</p><label class="dialog-label">API key privada<input name="culqi_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><label class="dialog-label">Sede de esta integración<select name="culqi_location">${providerLocationOptions}</select></label><button type="button" class="btn secondary" data-culqi-save-key ${providerLocations.length ? "" : "disabled"}>Conectar Culqi</button>`}<div data-culqi-webhook hidden></div><p class="meta">En CulqiPanel configura el webhook de CulqiFull para <strong>charge.creation.succeeded</strong> con autenticación habilitada. La contraseña de webhook se muestra una sola vez. Esta primera integración asigna los cobros a una sola sede por cuenta bancaria.</p><p class="password-error" data-culqi-error role="alert"></p></section>` : "";
     const locationOptions = required
       ? '<p class="meta payment-location-fixed">Efectivo está disponible en todas las sedes.</p>'
       : `<fieldset class="payment-location-fieldset"><legend>Disponible en sedes</legend><div class="payment-location-options">${paymentLocations.map((location) => `<label><input type="checkbox" name="location" value="${esc(location.id)}" ${selectedLocationIds.has(location.id) ? "checked" : ""}><span>${esc(location.name)}</span></label>`).join("") || '<span class="meta">Este restaurante no tiene sedes activas.</span>'}</div></fieldset>`;
@@ -132,7 +276,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const { data, error } = await invokeCulqi({ action: "save_key", payment_method_key: key, secret_key: secretKey, location_id: locationId, password });
       if (error || data?.error) {
         const code = data?.error;
-        providerError().textContent = code === "culqi_key_rejected" ? "Culqi rechazó la llave. Revisa que sea una API key privada vigente." : code === "culqi_secret_key_format_invalid" ? "El formato no parece una API key privada de Culqi." : code === "password_reauthentication_failed" ? "La contraseña no es correcta." : code === "payment_method_location_required" ? "Guarda primero la disponibilidad de esta cuenta para la sede elegida." : code === "payment_credentials_master_key_not_configured" ? "La conexión todavía no está habilitada en el servidor. Contacta al administrador de Black&White." : "No se pudo conectar con Culqi. Revisa la llave y vuelve a intentar.";
+        providerError().textContent = code === "culqi_key_rejected" ? "Culqi rechazó la llave. Revisa que sea una API key privada vigente." : code === "culqi_secret_key_format_invalid" ? "El formato no parece una API key privada de Culqi." : code === "password_reauthentication_failed" ? "La contraseña no es correcta." : code === "credential_owner_required" ? "Solo la cuenta administradora que configuró esta API key puede verla, cambiarla o desconectarla." : code === "payment_method_location_required" ? "Guarda primero la disponibilidad de esta cuenta para la sede elegida." : "No se pudo conectar con Culqi. Revisa la llave y vuelve a intentar.";
         return;
       }
       providerStatus = { ...providerStatus, configured: true, environment: data.environment, location_id: locationId, webhook_ready: true };
@@ -1824,6 +1968,15 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         return;
       }
     }
+    for (const method of methods.filter((item) => item.bank)) {
+      const active = paymentInput(method.key, "enabled")?.checked;
+      const name = paymentInput(method.key, "name")?.value.trim() || "";
+      const locationIds = String(paymentInput(method.key, "locations")?.value || "").split(",").filter(Boolean);
+      if (active && (!name || locationIds.length === 0 || !paymentInput(method.key, "automatic")?.checked)) {
+        toast(`Completa el nombre, las sedes y el ecosistema de ${method.label} antes de guardar.`);
+        return;
+      }
+    }
     settingsSaving = true;
     button.disabled = true;
     try {
@@ -1903,6 +2056,12 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
           p_location_ids: selectedLocationIds,
         });
         if (locationSaveError) throw locationSaveError;
+        if (method.bank && enabled && payload.automatic_enabled) {
+          const { data: integrationData, error: integrationError } = await supabase.functions.invoke("culqi-integration", {
+            body: { action: "set_locations", payment_method_key: method.key, location_ids: selectedLocationIds },
+          });
+          if (integrationError || integrationData?.error) throw new Error("No se pudo actualizar las sedes de la integración. Vuelve a abrir la cuenta bancaria y verifica su configuración.");
+        }
       }
       for (const role of state.settingRoles || []) {
         if (["admin", "employee"].includes(role.key)) continue;
