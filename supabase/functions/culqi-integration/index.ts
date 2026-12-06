@@ -89,7 +89,7 @@ async function authenticateAdmin(req: Request) {
   const { data: roles, error: roleError } = await service.from("roles").select("key").in("id", roleIds);
   if (roleError) return { error: "role_lookup_failed" as const };
   if (!(roles || []).some((role) => role.key === "admin")) return { error: "administrator_required" as const };
-  return { user, account, service, anonKey };
+  return { user, account, service, anonKey, token };
 }
 
 async function verifyPassword(user: { id: string; email?: string }, anonKey: string, password: unknown) {
@@ -101,7 +101,7 @@ async function verifyPassword(user: { id: string; email?: string }, anonKey: str
   return !error && data.user?.id === user.id;
 }
 
-async function validAccountLocations(service: ReturnType<typeof createClient>, restaurantId: string, values: unknown) {
+async function validAccountLocations(reader: ReturnType<typeof createClient>, restaurantId: string, values: unknown) {
   const submitted = Array.isArray(values) ? values : typeof values === "string" ? [values] : [];
   const ids = [...new Set(submitted.map((value) => String(value).trim()).filter(Boolean))];
   if (!ids.length) return { error: "payment_method_location_required" as const };
@@ -111,7 +111,7 @@ async function validAccountLocations(service: ReturnType<typeof createClient>, r
   // Filter by restaurant first, then check active state explicitly. This keeps
   // validation errors distinguishable (and avoids conflating query failures
   // with an empty selection).
-  const { data, error } = await service.from("locations").select("id,is_active")
+  const { data, error } = await reader.from("locations").select("id,is_active")
     .eq("restaurant_id", restaurantId).in("id", ids);
   if (error) {
     console.error("culqi_location_validation_failed", { reason: "database_query_failed", requested_count: ids.length, code: error.code });
@@ -128,7 +128,7 @@ async function validAccountLocations(service: ReturnType<typeof createClient>, r
 async function handleAdmin(req: Request) {
   const session = await authenticateAdmin(req);
   if ("error" in session) return json(session.error === "invalid_session" || session.error === "authentication_required" ? 401 : 403, { error: session.error });
-  const { user, account, service, anonKey } = session;
+  const { user, account, service, anonKey, token } = session;
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json(400, { error: "invalid_json" }); }
   const action = String(body.action || "");
@@ -161,7 +161,14 @@ async function handleAdmin(req: Request) {
     const submittedLocations = Array.isArray(body.location_ids) && body.location_ids.length
       ? body.location_ids
       : body.location_id ? [body.location_id] : body.location_ids;
-    const locationValidation = await validAccountLocations(service, restaurantId, submittedLocations);
+    // The database grants location reads to authenticated restaurant members,
+    // not to service_role. Reuse the verified administrator JWT so RLS applies
+    // the normal restaurant scope without widening database privileges.
+    const locationReader = createClient(Deno.env.get("SUPABASE_URL")!, anonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const locationValidation = await validAccountLocations(locationReader, restaurantId, submittedLocations);
     if (!/^sk_(test|live)_[A-Za-z0-9_]+$/.test(secretKey)) return json(400, { error: "culqi_secret_key_format_invalid" });
     if (existing && existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (existing && !(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
