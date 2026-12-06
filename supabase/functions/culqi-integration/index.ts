@@ -225,7 +225,7 @@ async function handleAdmin(req: Request) {
     });
   }
 
-  if (!existing) return json(404, { error: "culqi_credential_not_configured" });
+  if (!existing && action !== "delete") return json(404, { error: "culqi_credential_not_configured" });
 
   if (action === "set_locations") {
     // Location reads must use the authenticated admin JWT because service_role
@@ -271,17 +271,18 @@ async function handleAdmin(req: Request) {
   }
 
   if (action === "delete") {
-    if (existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
+    if (existing && existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (!(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
     const { error } = await service.rpc("disconnect_culqi_payment_method", {
       p_restaurant_id: restaurantId,
       p_method_key: methodKey,
-      p_credential_id: existing.id,
+      p_credential_id: existing?.id ?? null,
     });
     if (error) {
-      const safeCode = String(error.message || "").match(/payment_method_invalid|payment_method_not_found|credential_delete_failed/)?.[0];
-      console.error("culqi_credential_disconnect_failed", { code: error.code, reason: safeCode || "database_operation_failed" });
-      return json(500, { error: safeCode || "credential_disconnect_failed" });
+      const safeCode = String(error.message || "").match(/payment_method_invalid|payment_method_not_found|credential_delete_failed|payment_method_update_failed|restaurant_not_found/)?.[0];
+      const databaseCode = /^[0-9A-Z]{5}$/.test(String(error.code || "")) ? String(error.code) : "unknown";
+      console.error("culqi_credential_disconnect_failed", { code: databaseCode, reason: safeCode || "database_operation_failed" });
+      return json(500, { error: safeCode || "credential_disconnect_failed", database_code: databaseCode });
     }
     return json(200, { configured: false });
   }

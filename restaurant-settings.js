@@ -2234,6 +2234,10 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
               const code = data?.error;
               throw new Error(code === "password_reauthentication_failed" ? "La contraseña ya no es válida. Abre la cuenta bancaria y confirma nuevamente su eliminación."
                 : code === "credential_owner_required" ? "Solo la cuenta que conectó Culqi puede eliminar esta cuenta bancaria."
+                : code === "credential_delete_failed" ? "No se pudo borrar la credencial de Culqi; la cuenta bancaria se conserva sin modificar."
+                : code === "payment_method_not_found" ? "La cuenta bancaria ya fue eliminada o su registro quedó incompleto. Actualiza la página para sincronizar el estado."
+                : code === "payment_method_invalid" ? "La cuenta bancaria seleccionada no es válida. Actualiza la página e inténtalo otra vez."
+                : code === "credential_disconnect_failed" ? `La base de datos rechazó la eliminación (código ${data?.database_code || "sin detalle"}). La cuenta se conserva.`
                 : "No se pudo desconectar Culqi; la cuenta bancaria y sus datos siguen intactos.");
             }
           } else {
