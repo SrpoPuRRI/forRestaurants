@@ -37,6 +37,17 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     },
   });
   const paymentInput = (key, field) => document.querySelector(`[data-setting="payment:${key}:${field}"]`);
+  const clearBankPaymentDraft = (key) => {
+    for (const field of ["enabled", "manual", "automatic"]) {
+      const input = paymentInput(key, field);
+      if (input) input.checked = false;
+    }
+    for (const field of ["name", "color", "locations"]) {
+      const input = paymentInput(key, field);
+      if (input) input.value = "";
+    }
+    paymentLocationMap[key] = [];
+  };
   const paymentEnabled = (key) => key === "cash" || Boolean(paymentInput(key, "enabled")?.checked ?? state.paymentSettings?.[key]?.enabled);
   const paymentManual = (key) => key === "cash" || Boolean(paymentInput(key, "manual")?.checked ?? state.paymentSettings?.[key]?.manual_enabled);
   const paymentAutomatic = (key) => Boolean(paymentInput(key, "automatic")?.checked ?? state.paymentSettings?.[key]?.automatic_enabled);
@@ -2249,11 +2260,13 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
             if (error) throw error;
           }
           pendingBankRemovals.delete(method.key);
+          clearBankPaymentDraft(method.key);
           continue;
         }
         if (method.bank && !name) {
           const { error: removeError } = await supabase.rpc("remove_bank_payment_method", { p_method_key: method.key });
           if (removeError) throw removeError;
+          clearBankPaymentDraft(method.key);
           continue;
         }
         const enabled = requiredCash || (method.bank ? Boolean(name) && read("enabled") : read("enabled"));
