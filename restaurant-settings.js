@@ -200,11 +200,22 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     });
     form.querySelector("[data-culqi-delete]")?.addEventListener("click", async () => {
       const password = await askForPassword(); if (!password) return;
+      const button = form.querySelector("[data-culqi-delete]");
+      button.disabled = true;
       const { data, error } = await invokeCulqi({ action: "delete", payment_method_key: key, password });
-      if (error || data?.error) { providerError().textContent = "No se pudo desconectar Culqi."; return; }
+      button.disabled = false;
+      if (error || data?.error) {
+        providerError().textContent = data?.error === "password_reauthentication_failed" ? "La contraseña no es correcta."
+          : data?.error === "credential_owner_required" ? "Solo la cuenta que configuró Culqi puede desconectarlo."
+          : data?.error === "payment_method_not_found" ? "No se encontró la cuenta bancaria que contiene esta integración."
+          : data?.error === "credential_delete_failed" ? "No se borró la credencial; la cuenta sigue conectada. Actualiza el estado e inténtalo de nuevo."
+          : "No se pudo desconectar Culqi; no se aplicaron cambios. Inténtalo otra vez.";
+        return;
+      }
       providerStatus = { ...providerStatus, configured: false, can_manage: false };
       form.querySelector("[data-ecosystem-current]").hidden = true;
       activeToggle.checked = false;
+      providerError().textContent = "La credencial y el acceso del webhook se eliminaron. Ya puedes quitar esta cuenta bancaria.";
       synced();
     });
     form.querySelector("[data-payment-cancel]").addEventListener("click", () => dialog.close());
@@ -383,12 +394,22 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (!window.confirm("¿Desconectar Culqi de esta cuenta? Los próximos cobros ya no se registrarán automáticamente. El modo manual de la cuenta seguirá disponible.")) return;
       const password = await askForPassword();
       if (!password) return;
+      const button = dialog.querySelector("[data-culqi-delete]");
+      button.disabled = true;
       const { data, error } = await invokeCulqi({ action: "delete", payment_method_key: key, password });
-      if (error || data?.error) { providerError().textContent = data?.error === "password_reauthentication_failed" ? "La contraseña no es correcta." : "No se pudo desconectar Culqi."; return; }
+      button.disabled = false;
+      if (error || data?.error) {
+        providerError().textContent = data?.error === "password_reauthentication_failed" ? "La contraseña no es correcta."
+          : data?.error === "credential_owner_required" ? "Solo la cuenta que configuró Culqi puede desconectarlo."
+          : data?.error === "payment_method_not_found" ? "No se encontró la cuenta bancaria que contiene esta integración."
+          : data?.error === "credential_delete_failed" ? "No se borró la credencial; la cuenta sigue conectada. Actualiza el estado e inténtalo de nuevo."
+          : "No se pudo desconectar Culqi; no se aplicaron cambios. Inténtalo otra vez.";
+        return;
+      }
       providerStatus.configured = false;
       if (autoToggle) { autoToggle.checked = false; autoToggle.disabled = true; }
       paymentInput(key, "automatic").checked = false;
-      providerError().textContent = "Culqi se desconectó. La cuenta seguirá disponible para cobros manuales; cierra y vuelve a abrir el editor para actualizar la conexión.";
+      providerError().textContent = "La credencial y el acceso del webhook se eliminaron. Ya puedes quitar esta cuenta bancaria.";
     });
     dialog.querySelector("[data-payment-cancel]").onclick = () => dialog.close();
     dialog.querySelector("[data-payment-remove]")?.addEventListener("click", () => {

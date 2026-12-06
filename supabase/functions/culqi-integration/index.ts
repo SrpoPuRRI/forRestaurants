@@ -273,13 +273,16 @@ async function handleAdmin(req: Request) {
   if (action === "delete") {
     if (existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (!(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
-    const { error: disableError } = await service.from("restaurant_payment_methods").update({
-      automatic_enabled: false,
-      updated_at: new Date().toISOString(),
-    }).eq("restaurant_id", restaurantId).eq("method_key", methodKey);
-    if (disableError) return json(500, { error: "culqi_method_disable_failed" });
-    const { error } = await service.from("restaurant_payment_provider_credentials").delete().eq("id", existing.id);
-    if (error) return json(500, { error: "credential_delete_failed" });
+    const { error } = await service.rpc("disconnect_culqi_payment_method", {
+      p_restaurant_id: restaurantId,
+      p_method_key: methodKey,
+      p_credential_id: existing.id,
+    });
+    if (error) {
+      const safeCode = String(error.message || "").match(/payment_method_invalid|payment_method_not_found|credential_delete_failed/)?.[0];
+      console.error("culqi_credential_disconnect_failed", { code: error.code, reason: safeCode || "database_operation_failed" });
+      return json(500, { error: safeCode || "credential_disconnect_failed" });
+    }
     return json(200, { configured: false });
   }
   return json(400, { error: "unknown_action" });
