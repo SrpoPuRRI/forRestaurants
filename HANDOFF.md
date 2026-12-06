@@ -1,9 +1,9 @@
 # Handoff de Black&White POS
 
-**Actualizado:** 25 de noviembre de 2026
+**Actualizado:** 5 de diciembre de 2026
 **Repositorio:** `F:\PROYECTOS\forRestaurants`
-**Rama y último commit base:** `main`, commit `61a6ae4` (`ankfasnkfamkafamfak`). Hay cambios locales sin commit después de este corte; revisa `git status` antes de continuar.
-**Estado de publicación:** el propietario confirmó que subió a producción los últimos cambios y que funcionan. No se consultaron directamente GitHub Actions, Cloudflare Pages ni el historial remoto de Supabase en esta sesión; verifica esos estados antes de asumir que una migración se aplicó.
+**Rama y último commit base:** `main`, commit `322701c` (`Finish shared Culqi payment ingestion`).
+**Estado de publicación:** migraciones `202612050002` y `202612050003` aplicadas; `culqi-integration` activa, versión 2; GitHub Actions terminó exitosamente en el commit `322701c`; `bnw.cash` sirve `app.js`/`styles.css` con el identificador de caché `20261205-culqi-shared-v1`. Falta que el administrador configure la primera llave y el webhook en CulqiPanel para probar el primer cobro.
 
 ## Instrucciones importantes para el siguiente agente
 
@@ -41,7 +41,7 @@ El POS autenticado muestra el nombre y logo del restaurante como marca principal
 4. **Terminar la arquitectura de CRM** — definir datos, permisos y flujos necesarios para que deje de ser solo un prototipo visual.
 5. **Investigar la arquitectura de Delivery** — determinar las necesidades del restaurante, roles, estados y coordinación con pedidos, Cocina y Salón antes de implementarlo.
 
-El trabajo más reciente terminó la recepción de ingresos Culqi compartidos entre sedes. Las migraciones `202612050002` y `202612050003` están aplicadas y `culqi-integration` está desplegada; la interfaz se publica en el siguiente push a `main`. Los cobros quedan sin sede/turno hasta que un pedido pagado los vincule. No se configura una llave de pago ni una llave maestra en Supabase Secrets. La primera conexión y el webhook de CulqiPanel siguen pendientes.
+El trabajo más reciente terminó y publicó la recepción de ingresos Culqi compartidos entre sedes. Los cobros quedan sin sede/turno hasta que un pedido pagado los vincule. No se configura una llave de pago ni una llave maestra en Supabase Secrets. La primera conexión y el webhook de CulqiPanel siguen pendientes.
 
 ## Estado de producción más reciente
 
@@ -161,7 +161,7 @@ El catálogo de administración solo crea productos estándar. Ingreso/Egreso se
 
 - El flujo de pago permite seleccionar ingresos libres de la sede y turno actuales, y cubrir el saldo del subtotal de productos con una o más asignaciones manuales entre métodos permitidos. El servidor valida que la suma cuadre y el pedido no supere diez referencias.
 - Culqi automático: recibe `charge.creation.succeeded`, verifica el cargo por API y lo registra idempotentemente en `cash_transactions`, sin crear pedidos ni iniciar cobros; solo PEN/capturados. Un movimiento de la cuenta bancaria se comparte entre sus sedes configuradas, inicialmente sin sede ni turno. Al anexarlo a un pedido pagado, se asigna atómicamente a la sede y caja del pedido; el resto de sedes sigue viendo que ya está vinculado y no puede anexarlo otra vez. El ID externo `provider_transaction_id` se muestra en Caja y en el selector de ingresos para cotejarlo. No se cubren Yape/Plin automáticos, reembolsos/correcciones ni cierres de Caja Culqi.
-- Para activar Culqi, completar la cuenta bancaria, validar su API key privada y registrar en CulqiPanel el webhook de `charge.creation.succeeded` con autenticación básica. Las migraciones `202612050002` y `202612050003` están aplicadas y la Edge Function está desplegada; el frontend se publica con el siguiente push a `main`. No hay que configurar API keys de Culqi ni una llave maestra de cifrado en Supabase Secrets. La contraseña del webhook se copia al crearla; después solo se puede renovar, no recuperar.
+- Para activar Culqi, completar la cuenta bancaria, validar su API key privada y registrar en CulqiPanel el webhook de `charge.creation.succeeded` con autenticación básica. Las migraciones y la Edge Function están desplegadas, y el frontend actualizado está publicado. No hay que configurar API keys de Culqi ni una llave maestra de cifrado en Supabase Secrets. La contraseña del webhook se copia al crearla; después solo se puede renovar, no recuperar.
 - Caja y cobros manuales: `202612030001_manual_cash_payment_flow.sql` agrega el registro directo de transacciones y el pago manual atómico con hasta diez ingresos anexos. El mismo `payment_request_id` hace idempotente el pago completo; una clave única por `order_item_id` evita duplicar cada Ingreso/Egreso especial si se vuelve a procesar una línea. Los movimientos de saldo se insertan solo en la transacción de base de datos que confirma el pedido; ante error se revierte todo. Pedidos pagados sigue siendo la fuente de ventas, separada del saldo de Caja.
 - Disponibilidad por sede: el frontend y `202612030002_payment_methods_by_location.sql` agregan la selección de sedes por método, el backfill conserva la disponibilidad previa, las sedes nuevas reciben métodos globalmente habilitados y la base valida el sitio al registrar movimientos manuales o automáticos. Historiales no se reescriben; Estadísticas sigue leyendo snapshots históricos.
 - Corrección de pago reportada el 2026-12-04: el guard de pedidos pagados rechazaba las dos actualizaciones de finalización de `record_paid_order_manual`. `202612040001_allow_manual_payment_finalization.sql` permite fijar una única clave idempotente y actualizar el resumen solo cuando coincide con las transacciones anexadas; el resto de cambios continúa rechazado. Aplicar después de `202612030001_manual_cash_payment_flow.sql`.

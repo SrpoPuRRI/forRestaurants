@@ -109,7 +109,7 @@ Al configurar una cuenta bancaria para un ecosistema compatible, el administrado
 
 El cifrado no depende de que el algoritmo sea secreto. El acceso desde la aplicación queda restringido a la Edge Function y a la cuenta administradora propietaria, con reautenticación. La tabla interna que guarda el material de cifrado no es consultable por cuentas autenticadas, Setter ni el navegador; el propietario del proyecto Supabase conserva el acceso administrativo a la base.
 
-**Estado:** las migraciones `202612050002` y `202612050003` ya están aplicadas y `culqi-integration` está desplegada. La interfaz local incluye las cuentas bancarias multisedes, el ID externo de Culqi en Caja y el selector del movimiento al registrar el pago; se publica en el siguiente despliegue del sitio. Después, el administrador configura su llave y crea en CulqiPanel el webhook `charge.creation.succeeded`; entonces se realiza la primera prueba controlada. No hace falta configurar una llave de pago o una llave maestra en Supabase Secrets.
+**Estado:** las migraciones `202612050002` y `202612050003` están aplicadas, `culqi-integration` está desplegada y la interfaz actualizada está publicada. Incluye cuentas bancarias multisedes, el ID externo de Culqi en Caja y la selección del movimiento al registrar el pago. El administrador puede ahora configurar su llave y crear en CulqiPanel el webhook `charge.creation.succeeded`; después se realizará la primera prueba controlada. No hace falta configurar una llave de pago o una llave maestra en Supabase Secrets.
 
 ### Disponibilidad por sede
 
@@ -178,7 +178,7 @@ Los controles por rol solo pueden referirse a roles disponibles y habilitados pa
 - La entrega actual ofrece Efectivo manual, Yape manual, Plin manual y hasta tres cuentas bancarias automáticas asociadas a un ecosistema. Yape automático queda pendiente de un evento verificable que identifique ese canal. No hay métodos independientes de transferencia bancaria ni de tarjeta.
 - Los bancos elegibles son BCP, BBVA, Interbank, Scotiabank y Mibanco. Cada cuenta debe tener asociado un ecosistema aprobado. Plin puede recibir en la misma cuenta Interbank asociada o en otra cuenta, sin adquirir modalidad automática.
 - Los diez espacios del pedido dejan de significar diez importes/métodos directos: significan hasta diez ingresos de Caja anexados. En el nuevo modelo el pedido referencia transacciones; véase Flujo de pedidos para el proceso y las reglas del límite.
-- **Estado actual:** la interfaz local muestra hasta tres cuentas y permite escoger las sedes donde cada método está disponible. `202612040003_culqi_automatic_payment_ingestion.sql` agrega credenciales protegidas y habilita automático para una cuenta bancaria conectada a Culqi; véase el flujo detallado arriba. Izipay, Niubiz y otros canales automáticos siguen pendientes.
+- **Estado actual:** la interfaz publicada muestra hasta tres cuentas y permite escoger las sedes donde cada método está disponible. `202612040003_culqi_automatic_payment_ingestion.sql` agrega credenciales protegidas y habilita automático para una cuenta bancaria conectada a Culqi; `202612050002` y `202612050003` permiten compartir el movimiento pendiente entre esas sedes. Yape automático, Izipay, Niubiz y otros canales automáticos siguen pendientes.
 
 ## Apariencia y tema personal
 
