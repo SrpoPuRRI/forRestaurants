@@ -102,12 +102,27 @@ async function verifyPassword(user: { id: string; email?: string }, anonKey: str
 }
 
 async function validAccountLocations(service: ReturnType<typeof createClient>, restaurantId: string, values: unknown) {
-  const ids = [...new Set(Array.isArray(values) ? values.map(String).filter(Boolean) : [])];
-  if (!ids.length) return null;
-  const { data, error } = await service.from("locations").select("id")
-    .eq("restaurant_id", restaurantId).eq("is_active", true).in("id", ids);
-  if (error || (data || []).length !== ids.length) return null;
-  return ids;
+  const submitted = Array.isArray(values) ? values : typeof values === "string" ? [values] : [];
+  const ids = [...new Set(submitted.map((value) => String(value).trim()).filter(Boolean))];
+  if (!ids.length) return { error: "payment_method_location_required" as const };
+  if (ids.some((id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))) {
+    return { error: "payment_method_location_invalid" as const };
+  }
+  // Filter by restaurant first, then check active state explicitly. This keeps
+  // validation errors distinguishable (and avoids conflating query failures
+  // with an empty selection).
+  const { data, error } = await service.from("locations").select("id,is_active")
+    .eq("restaurant_id", restaurantId).in("id", ids);
+  if (error) {
+    console.error("culqi_location_validation_failed", { reason: "database_query_failed", requested_count: ids.length, code: error.code });
+    return { error: "payment_location_validation_failed" as const };
+  }
+  const rows = data || [];
+  if (rows.length !== ids.length || rows.some((location) => !location.is_active)) {
+    console.warn("culqi_location_validation_failed", { reason: "inactive_or_outside_restaurant", requested_count: ids.length, matched_count: rows.length });
+    return { error: "payment_method_location_invalid" as const };
+  }
+  return { ids };
 }
 
 async function handleAdmin(req: Request) {
@@ -143,12 +158,16 @@ async function handleAdmin(req: Request) {
 
   if (action === "save_key") {
     const secretKey = String(body.secret_key || "").trim();
-    const locationIds = await validAccountLocations(service, restaurantId, body.location_ids || (body.location_id ? [body.location_id] : []));
-    const locationId = locationIds?.[0] || "";
+    const submittedLocations = Array.isArray(body.location_ids) && body.location_ids.length
+      ? body.location_ids
+      : body.location_id ? [body.location_id] : body.location_ids;
+    const locationValidation = await validAccountLocations(service, restaurantId, submittedLocations);
     if (!/^sk_(test|live)_[A-Za-z0-9_]+$/.test(secretKey)) return json(400, { error: "culqi_secret_key_format_invalid" });
     if (existing && existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (existing && !(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
-    if (!locationIds) return json(400, { error: "payment_method_location_required" });
+    if (!("ids" in locationValidation)) return json(400, { error: locationValidation.error });
+    const locationIds = locationValidation.ids;
+    const locationId = locationIds[0];
 
     let validation: Response;
     try {
