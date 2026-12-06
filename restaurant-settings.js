@@ -2238,7 +2238,11 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
                 : code === "payment_method_not_found" ? "La cuenta bancaria ya fue eliminada o su registro quedó incompleto. Actualiza la página para sincronizar el estado."
                 : code === "payment_method_invalid" ? "La cuenta bancaria seleccionada no es válida. Actualiza la página e inténtalo otra vez."
                 : code === "credential_disconnect_failed" ? `La base de datos rechazó la eliminación (código ${data?.database_code || "sin detalle"}). La cuenta se conserva.`
-                : "No se pudo desconectar Culqi; la cuenta bancaria y sus datos siguen intactos.");
+                : code === "restaurant_configuration_read_failed" ? `No se pudo leer la configuración del restaurante (código ${data?.database_code || "sin detalle"}).`
+                : code === "restaurant_configuration_update_failed" ? `No se pudo actualizar la configuración del restaurante (código ${data?.database_code || "sin detalle"}).`
+                : code === "payment_method_delete_failed" ? `No se pudo quitar la cuenta bancaria (código ${data?.database_code || "sin detalle"}).`
+                : code ? `No se completó la eliminación de Culqi (${code}${data?.database_code ? ` · ${data.database_code}` : ""}).`
+                : `No hubo respuesta válida al eliminar Culqi (${error?.name || "error de conexión"}).`);
             }
           } else {
             const { error } = await supabase.rpc("remove_bank_payment_method", { p_method_key: method.key });

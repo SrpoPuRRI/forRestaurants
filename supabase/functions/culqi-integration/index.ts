@@ -279,10 +279,50 @@ async function handleAdmin(req: Request) {
       p_credential_id: existing?.id ?? null,
     });
     if (error) {
-      const safeCode = String(error.message || "").match(/payment_method_invalid|payment_method_not_found|credential_delete_failed|payment_method_update_failed|restaurant_not_found/)?.[0];
-      const databaseCode = /^[0-9A-Z]{5}$/.test(String(error.code || "")) ? String(error.code) : "unknown";
-      console.error("culqi_credential_disconnect_failed", { code: databaseCode, reason: safeCode || "database_operation_failed" });
-      return json(500, { error: safeCode || "credential_disconnect_failed", database_code: databaseCode });
+      // Keep deletion recoverable if the atomic RPC is missing or its schema
+      // cache is stale. These service-role writes are individually idempotent;
+      // retries finish the cleanup without touching historical transactions.
+      const { error: credentialError } = await service.from("restaurant_payment_provider_credentials")
+        .delete().eq("restaurant_id", restaurantId).eq("payment_method_key", methodKey).eq("provider_key", "culqi");
+      if (credentialError) {
+        const databaseCode = /^[0-9A-Z]{5}$/.test(String(credentialError.code || "")) ? String(credentialError.code) : "unknown";
+        console.error("culqi_credential_disconnect_failed", { stage: "credential_delete", code: databaseCode });
+        return json(500, { error: "credential_delete_failed", database_code: databaseCode });
+      }
+
+      const { data: restaurant, error: restaurantReadError } = await service.from("restaurants")
+        .select("payment_configuration").eq("id", restaurantId).maybeSingle();
+      if (restaurantReadError || !restaurant) {
+        const databaseCode = /^[0-9A-Z]{5}$/.test(String(restaurantReadError?.code || "")) ? String(restaurantReadError.code) : "unknown";
+        console.error("culqi_credential_disconnect_failed", { stage: "restaurant_read", code: databaseCode });
+        return json(500, { error: "restaurant_configuration_read_failed", database_code: databaseCode });
+      }
+      const configuration = restaurant.payment_configuration && typeof restaurant.payment_configuration === "object"
+        ? { ...restaurant.payment_configuration as Record<string, unknown> }
+        : {};
+      const accounts = configuration.bank_accounts && typeof configuration.bank_accounts === "object"
+        ? { ...configuration.bank_accounts as Record<string, unknown> } : {};
+      const colors = configuration.colors && typeof configuration.colors === "object"
+        ? { ...configuration.colors as Record<string, unknown> } : {};
+      delete accounts[methodKey];
+      delete colors[methodKey];
+      configuration.bank_accounts = accounts;
+      configuration.colors = colors;
+      const { error: configurationError } = await service.from("restaurants")
+        .update({ payment_configuration: configuration }).eq("id", restaurantId);
+      if (configurationError) {
+        const databaseCode = /^[0-9A-Z]{5}$/.test(String(configurationError.code || "")) ? String(configurationError.code) : "unknown";
+        console.error("culqi_credential_disconnect_failed", { stage: "restaurant_update", code: databaseCode });
+        return json(500, { error: "restaurant_configuration_update_failed", database_code: databaseCode });
+      }
+      const { error: methodError } = await service.from("restaurant_payment_methods")
+        .delete().eq("restaurant_id", restaurantId).eq("method_key", methodKey);
+      if (methodError) {
+        const databaseCode = /^[0-9A-Z]{5}$/.test(String(methodError.code || "")) ? String(methodError.code) : "unknown";
+        console.error("culqi_credential_disconnect_failed", { stage: "method_delete", code: databaseCode });
+        return json(500, { error: "payment_method_delete_failed", database_code: databaseCode });
+      }
+      console.warn("culqi_credential_disconnect_recovered", { rpc_code: error.code || "unknown", method_key: methodKey });
     }
     return json(200, { configured: false });
   }
