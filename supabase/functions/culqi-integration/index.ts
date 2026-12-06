@@ -150,9 +150,16 @@ async function handleAdmin(req: Request) {
     if (existing && !(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
     if (!locationIds) return json(400, { error: "payment_method_location_required" });
 
-    const validation = await fetch("https://api.culqi.com/v2/charges?limit=1", {
-      headers: { Authorization: `Bearer ${secretKey}`, "Cache-Control": "no-cache" },
-    });
+    let validation: Response;
+    try {
+      validation = await fetch("https://api.culqi.com/v2/charges?limit=1", {
+        headers: { Authorization: `Bearer ${secretKey}`, "Cache-Control": "no-cache" },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+      return json(502, { error: timedOut ? "culqi_connection_timeout" : "culqi_connection_unreachable" });
+    }
     if (validation.status === 401) return json(400, { error: "culqi_key_rejected" });
     if (!validation.ok) return json(502, { error: "culqi_connection_check_failed", status: validation.status });
     await validation.body?.cancel();
@@ -373,6 +380,14 @@ Deno.serve(async (req) => {
   catch (error) {
     const message = error instanceof Error ? error.message : "internal_error";
     console.error("culqi_integration_failed", message);
-    return json(500, { error: "internal_error" });
+    // Surface only a known, non-sensitive internal code. Never include request
+    // data, credentials, provider response bodies, or stack traces in the reply.
+    const safeCodes = new Set([
+      "supabase_environment_missing",
+      "payment_credential_encryption_key_lookup_failed",
+      "payment_credential_encryption_key_store_failed",
+      "payment_credential_encryption_key_invalid",
+    ]);
+    return json(500, { error: safeCodes.has(message) ? message : "internal_error" });
   }
 });

@@ -95,6 +95,32 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (result.error) { try { return { data: await result.error.context.json(), error: result.error }; } catch { return result; } }
       return result;
     };
+    const culqiErrorMessage = (data, error) => {
+      const code = data?.error;
+      const messages = {
+        culqi_key_rejected: "Culqi rechazó la API key. Confirma que sea la llave privada vigente del mismo entorno (pruebas o producción).",
+        culqi_secret_key_format_invalid: "El formato no parece una API key privada de Culqi (sk_test_… o sk_live_…).",
+        password_reauthentication_failed: "La contraseña no es correcta.",
+        credential_owner_required: "Solo la cuenta administradora que configuró esta API key puede verla, cambiarla o desconectarla.",
+        payment_method_location_required: "Selecciona al menos una sede activa para esta cuenta bancaria y vuelve a guardar.",
+        culqi_connection_timeout: "Culqi no respondió en 10 segundos. Intenta de nuevo en un momento.",
+        culqi_connection_unreachable: "No se pudo establecer conexión con Culqi. Intenta de nuevo; tu API key no se guardó.",
+        payment_credential_encryption_key_lookup_failed: "No se pudo leer la configuración interna para guardar la API key. Revisa la función Culqi en Supabase.",
+        payment_credential_encryption_key_store_failed: "No se pudo inicializar el cifrado de la API key. Revisa la configuración de la función Culqi en Supabase.",
+        payment_credential_encryption_key_invalid: "La configuración interna de cifrado no es válida. Revisa la función Culqi en Supabase.",
+        credential_save_failed: "Culqi validó la llave, pero la base de datos no pudo guardar la integración.",
+        supabase_environment_missing: "La función de Culqi no tiene toda su configuración de Supabase.",
+      };
+      if (code === "culqi_connection_check_failed") {
+        const status = Number(data?.status);
+        if (status === 403) return "Culqi rechazó esta consulta (HTTP 403). Confirma que la llave privada corresponda a la cuenta y entorno esperados.";
+        if (status === 429) return "Culqi limitó temporalmente las consultas (HTTP 429). Espera un minuto e inténtalo otra vez.";
+        return `Culqi respondió con HTTP ${Number.isFinite(status) ? status : "desconocido"}; la llave no se guardó. Revisa el entorno de la llave e inténtalo otra vez.`;
+      }
+      if (messages[code]) return messages[code];
+      if (error) return "No se recibió una respuesta de la función Culqi. Comprueba tu conexión e inténtalo otra vez.";
+      return "No se pudo completar la conexión con Culqi. La API key no se guardó; vuelve a intentarlo.";
+    };
     const askForPassword = () => new Promise((resolve) => {
       const prompt = document.createElement("dialog");
       prompt.className = "password-dialog payment-method-dialog";
@@ -115,12 +141,15 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const locations = selectedLocations();
       if (!activeToggle.checked || !form.querySelector('[name="name"]').value.trim() || !locations.length) { providerError().textContent = "Activa la cuenta, escribe su nombre y selecciona al menos una sede antes de agregar el ecosistema."; return; }
       if (!secretKey) { providerError().textContent = "Ingresa la API key privada de Culqi."; return; }
-      const { data, error } = await invokeCulqi({ action: "save_key", payment_method_key: key, secret_key: secretKey, location_ids: locations, password });
-      if (error || data?.error) {
-        const code = data?.error;
-        providerError().textContent = code === "culqi_key_rejected" ? "Culqi rechazó la llave. Revisa que sea una API key privada vigente." : code === "culqi_secret_key_format_invalid" ? "El formato no parece una API key privada de Culqi." : code === "password_reauthentication_failed" ? "La contraseña no es correcta." : code === "credential_owner_required" ? "Solo la cuenta que configuró esta API key puede modificarla." : "No se pudo agregar Culqi. Revisa la llave e inténtalo otra vez.";
-        return;
-      }
+      const addButton = form.querySelector("[data-culqi-add]");
+      const originalLabel = addButton?.textContent;
+      if (addButton) { addButton.disabled = true; addButton.textContent = "Verificando…"; }
+      let result;
+      try { result = await invokeCulqi({ action: "save_key", payment_method_key: key, secret_key: secretKey, location_ids: locations, password }); }
+      catch { result = { data: null, error: new Error("request_failed") }; }
+      finally { if (addButton) { addButton.disabled = false; addButton.textContent = originalLabel; } }
+      const { data, error } = result;
+      if (error || data?.error) { providerError().textContent = culqiErrorMessage(data, error); return; }
       providerStatus = { ...providerStatus, configured: true, can_manage: true, environment: data.environment, location_id: locations[0], location_ids: locations, webhook_ready: true };
       const current = form.querySelector("[data-ecosystem-current]");
       current.hidden = false;
@@ -250,6 +279,31 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       }
       return result;
     };
+    const culqiErrorMessage = (data, error) => {
+      const code = data?.error;
+      const messages = {
+        culqi_key_rejected: "Culqi rechazó la API key. Confirma que sea la llave privada vigente del mismo entorno (pruebas o producción).",
+        culqi_secret_key_format_invalid: "El formato no parece una API key privada de Culqi (sk_test_… o sk_live_…).",
+        password_reauthentication_failed: "La contraseña no es correcta.",
+        credential_owner_required: "Solo la cuenta administradora que configuró esta API key puede verla, cambiarla o desconectarla.",
+        payment_method_location_required: "Guarda primero la disponibilidad de esta cuenta bancaria para la sede elegida.",
+        culqi_connection_timeout: "Culqi no respondió en 10 segundos. Intenta de nuevo en un momento.",
+        culqi_connection_unreachable: "No se pudo establecer conexión con Culqi. Intenta de nuevo; tu API key no se guardó.",
+        payment_credential_encryption_key_lookup_failed: "No se pudo leer la configuración interna para guardar la API key. Revisa la función Culqi en Supabase.",
+        payment_credential_encryption_key_store_failed: "No se pudo inicializar el cifrado de la API key. Revisa la configuración de la función Culqi en Supabase.",
+        payment_credential_encryption_key_invalid: "La configuración interna de cifrado no es válida. Revisa la función Culqi en Supabase.",
+        credential_save_failed: "Culqi validó la llave, pero la base de datos no pudo guardar la integración.",
+        supabase_environment_missing: "La función de Culqi no tiene toda su configuración de Supabase.",
+      };
+      if (code === "culqi_connection_check_failed") {
+        const status = Number(data?.status);
+        if (status === 403) return "Culqi rechazó esta consulta (HTTP 403). Confirma que la llave privada corresponda a la cuenta y entorno esperados.";
+        if (status === 429) return "Culqi limitó temporalmente las consultas (HTTP 429). Espera un minuto e inténtalo otra vez.";
+        return `Culqi respondió con HTTP ${Number.isFinite(status) ? status : "desconocido"}; la llave no se guardó. Revisa el entorno de la llave e inténtalo otra vez.`;
+      }
+      if (messages[code]) return messages[code];
+      return error ? "No se recibió una respuesta de la función Culqi. Comprueba tu conexión e inténtalo otra vez." : "No se pudo completar la conexión con Culqi. La API key no se guardó; vuelve a intentarlo.";
+    };
     const askForPassword = () => new Promise((resolve) => {
       const promptDialog = document.createElement("dialog");
       promptDialog.className = "password-dialog payment-method-dialog";
@@ -275,8 +329,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       providerError().textContent = "";
       const { data, error } = await invokeCulqi({ action: "save_key", payment_method_key: key, secret_key: secretKey, location_id: locationId, password });
       if (error || data?.error) {
-        const code = data?.error;
-        providerError().textContent = code === "culqi_key_rejected" ? "Culqi rechazó la llave. Revisa que sea una API key privada vigente." : code === "culqi_secret_key_format_invalid" ? "El formato no parece una API key privada de Culqi." : code === "password_reauthentication_failed" ? "La contraseña no es correcta." : code === "credential_owner_required" ? "Solo la cuenta administradora que configuró esta API key puede verla, cambiarla o desconectarla." : code === "payment_method_location_required" ? "Guarda primero la disponibilidad de esta cuenta para la sede elegida." : "No se pudo conectar con Culqi. Revisa la llave y vuelve a intentar.";
+        providerError().textContent = culqiErrorMessage(data, error);
         return;
       }
       providerStatus = { ...providerStatus, configured: true, environment: data.environment, location_id: locationId, webhook_ready: true };
