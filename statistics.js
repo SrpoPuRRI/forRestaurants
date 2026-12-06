@@ -714,12 +714,8 @@ export default function createStatistics({
   }
   function paymentSnapshotHtml(amounts = [], methods = [], locationId = null) {
     const totals = new Map();
-    const enabledAtLocation = new Set(data.paymentMethods
-      .filter((row) => (row.location_ids || []).includes(locationId))
-      .map((row) => row.method_key));
     methods.forEach((snapshotMethod, index) => {
       const method = normalizePaymentMethodKey(snapshotMethod);
-      if (!enabledAtLocation.has(method)) return;
       totals.set(method, (totals.get(method) || 0) + Number(amounts[index] || 0));
     });
     if (totals.size < 2) return "";
@@ -771,16 +767,13 @@ export default function createStatistics({
     const siteFilter = isEmployee
       ? `<span class="stats-site-label">${esc(state.site)}</span>`
       : `<select class="select" id="stats-site-filter"><option value="">Todas las sedes</option>${data.locations.map((loc) => `<option value="${esc(loc.id)}" ${data.selectedLocation === loc.id ? "selected" : ""}>${esc(loc.name)}</option>`).join("")}</select>`;
-    const showPaymentBreakdown = data.paymentMethods.length > 1;
-    const paymentKeys = [...new Set(data.paymentMethods.map((row) => row.method_key))];
-    const paymentLocationsByMethod = new Map(data.paymentMethods.map((row) => [row.method_key, new Set(row.location_ids || [])]));
+    const paymentKeys = [...new Set(summary.valid.flatMap((order) => (order.payment_method_keys || []).map(normalizePaymentMethodKey)))];
+    const showPaymentBreakdown = paymentKeys.length > 1;
     const scopedPaymentTotals = new Map(paymentKeys.map((method) => [method, 0]));
     summary.valid.forEach((order) => {
       (order.payment_method_keys || []).forEach((snapshotMethod, index) => {
         const method = normalizePaymentMethodKey(snapshotMethod);
-        const locations = paymentLocationsByMethod.get(method);
-        if (locations?.has(order.location_id))
-          scopedPaymentTotals.set(method, scopedPaymentTotals.get(method) + Number(order.payment_amounts?.[index] || 0));
+        scopedPaymentTotals.set(method, (scopedPaymentTotals.get(method) || 0) + Number(order.payment_amounts?.[index] || 0));
       });
     });
     const paymentBreakdown = paymentKeys
