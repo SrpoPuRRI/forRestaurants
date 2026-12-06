@@ -1,4 +1,5 @@
 import { ALLOWED_FONTS, DEFAULT_COLOR_THEMES } from "./appearance.js?v=20261113-appearance-builder";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // Configuración operativa del restaurante, persistida en columnas y tablas de dominio.
 export default function createRestaurantSettings({ supabase, state, esc, toast, render }) {
@@ -8,6 +9,11 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   let paymentLocations = [];
   let paymentLocationMap = {};
   const pendingBankRemovals = new Map();
+  const openBankEditors = new Set();
+  // Verify credentials through an isolated client so the active app session stays unchanged.
+  const passwordVerifier = createClient(supabase.supabaseUrl, supabase.supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
   const methods = [
     { key: "cash", label: "Efectivo", manual: true, automatic: false },
     { key: "yape", label: "Yape", manual: true, automatic: false },
@@ -180,7 +186,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const verifyCurrentPassword = async (password) => {
       const { data: { user } = {}, error: userError } = await supabase.auth.getUser();
       if (userError || !user?.email) return false;
-      const { data, error } = await supabase.auth.signInWithPassword({ email: user.email, password });
+      const { data, error } = await passwordVerifier.auth.signInWithPassword({ email: user.email, password });
       return !error && data.user?.id === user.id;
     };
     const showWebhook = (webhook) => {
@@ -310,6 +316,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const cards = document.getElementById("payment-method-cards"); if (cards) cards.innerHTML = renderPaymentCards(); bindPaymentCards(); syncSaveButton();
     });
     dialog.addEventListener("close", () => {
+      openBankEditors.delete(key);
       culqiEditPassword = "";
       deactivationPassword = "";
       dialog.querySelectorAll('input[name*="culqi"], [data-culqi-secret-key]').forEach((input) => { if (input instanceof HTMLInputElement) input.value = ""; });
@@ -326,7 +333,17 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   async function openPaymentMethodEditor(key) {
     const method = methods.find((item) => item.key === key);
     if (!method) return;
-    if (method.bank) return openBankAccountEditor(method, key, paymentName(key), paymentColor(key));
+    if (method.bank) {
+      if (openBankEditors.has(key)) return;
+      openBankEditors.add(key);
+      try {
+        await openBankAccountEditor(method, key, paymentName(key), paymentColor(key));
+      } catch (error) {
+        openBankEditors.delete(key);
+        throw error;
+      }
+      return;
+    }
     const required = key === "cash";
     const currentName = paymentName(key);
     const currentColor = paymentColor(key);
@@ -545,7 +562,11 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     dialog.addEventListener("close", () => { reauthPassword = ""; dialog.querySelectorAll("[data-culqi-secret-key],input[name*='culqi']").forEach((input) => { if (input instanceof HTMLInputElement) input.value = ""; }); dialog.remove(); });
   }
   function bindPaymentCards() {
-    document.querySelectorAll("[data-edit-payment]").forEach((card) => card.addEventListener("click", () => { void openPaymentMethodEditor(card.dataset.editPayment); }));
+    document.querySelectorAll("[data-edit-payment]").forEach((card) => {
+      if (card.dataset.paymentEditorBound === "true") return;
+      card.dataset.paymentEditorBound = "true";
+      card.addEventListener("click", () => { void openPaymentMethodEditor(card.dataset.editPayment); });
+    });
   }
   function openRolePermissionEditor(action, { requiresSelection = false, onCancel = null } = {}) {
     const roles = (state.settingRoles || []).filter((role) => !["admin", "employee"].includes(role.key));
@@ -2215,8 +2236,6 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
                 : code === "credential_owner_required" ? "Solo la cuenta que conectó Culqi puede eliminar esta cuenta bancaria."
                 : "No se pudo desconectar Culqi; la cuenta bancaria y sus datos siguen intactos.");
             }
-            const { error: methodRemovalError } = await supabase.rpc("remove_bank_payment_method", { p_method_key: method.key });
-            if (methodRemovalError) throw methodRemovalError;
           } else {
             const { error } = await supabase.rpc("remove_bank_payment_method", { p_method_key: method.key });
             if (error) throw error;
