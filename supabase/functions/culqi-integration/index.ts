@@ -228,8 +228,15 @@ async function handleAdmin(req: Request) {
   if (!existing) return json(404, { error: "culqi_credential_not_configured" });
 
   if (action === "set_locations") {
-    const locationIds = await validAccountLocations(service, restaurantId, body.location_ids);
-    if (!locationIds) return json(400, { error: "payment_method_location_required" });
+    // Location reads must use the authenticated admin JWT because service_role
+    // has intentionally not been granted access to public.locations.
+    const locationReader = createClient(Deno.env.get("SUPABASE_URL")!, anonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const locationValidation = await validAccountLocations(locationReader, restaurantId, body.location_ids);
+    if (!("ids" in locationValidation)) return json(400, { error: locationValidation.error });
+    const locationIds = locationValidation.ids;
     const { error } = await service.from("restaurant_payment_provider_credentials").update({
       location_id: locationIds[0], location_ids: locationIds, updated_at: new Date().toISOString(),
     }).eq("id", existing.id);

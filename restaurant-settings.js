@@ -2117,7 +2117,19 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
           const { data: integrationData, error: integrationError } = await supabase.functions.invoke("culqi-integration", {
             body: { action: "set_locations", payment_method_key: method.key, location_ids: selectedLocationIds },
           });
-          if (integrationError || integrationData?.error) throw new Error("No se pudo actualizar las sedes de la integración. Vuelve a abrir la cuenta bancaria y verifica su configuración.");
+          if (integrationError || integrationData?.error) {
+            const integrationCode = integrationData?.error;
+            const integrationMessages = {
+              payment_method_location_required: "Selecciona al menos una sede activa para esta cuenta bancaria.",
+              payment_method_location_invalid: "La sede seleccionada ya no está activa o no pertenece a este restaurante. Actualiza la configuración y vuelve a seleccionarla.",
+              payment_location_validation_failed: "No se pudo validar la sede para Culqi. La configuración bancaria quedó guardada; vuelve a intentarlo.",
+              payment_location_update_failed: "Culqi validó la sede, pero no se pudo actualizar su integración. Vuelve a intentarlo.",
+              culqi_credential_not_configured: "La integración Culqi ya no está configurada para esta cuenta bancaria. Configúrala nuevamente.",
+            };
+            throw new Error(integrationMessages[integrationCode] || (integrationError
+              ? "No se recibió respuesta de la integración Culqi al guardar las sedes. Vuelve a intentarlo."
+              : "No se pudo actualizar las sedes de la integración Culqi. Vuelve a intentarlo."));
+          }
         }
       }
       for (const role of state.settingRoles || []) {
