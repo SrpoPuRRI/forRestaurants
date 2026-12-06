@@ -2139,7 +2139,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   }
   async function save() {
     const button = document.getElementById("save-restaurant-settings");
-    if (!button || !supabase || state.roleKey !== "admin") return;
+    if (!button || !supabase || state.roleKey !== "admin" || settingsSaving) return;
     for (const key of ["yape", "plin"]) {
       const enabled = paymentInput(key, "enabled")?.checked;
       const manual = paymentInput(key, "manual")?.checked;
@@ -2307,7 +2307,10 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const saveButton = document.getElementById("save-restaurant-settings");
     savedSettingsSnapshot = settingsSnapshot();
     syncSaveButton();
-    saveButton?.addEventListener("click", save);
+    if (saveButton && saveButton.dataset.settingsSaveBound !== "true") {
+      saveButton.dataset.settingsSaveBound = "true";
+      saveButton.addEventListener("click", save);
+    }
     document.querySelector("[data-sunat-coming-soon]")?.addEventListener("click", () => toast("La conexión con SUNAT estará disponible próximamente."));
     bindColorSchemeCards();
     bindPrintingSettings();
