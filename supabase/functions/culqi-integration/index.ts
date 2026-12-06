@@ -192,7 +192,10 @@ async function handleAdmin(req: Request) {
 
     const encrypted = await encryptSecret(secretKey, service);
     const webhookUsername = `bw${randomHex(8)}`;
-    const webhookPassword = randomHex(32);
+    // CulqiPanel limits webhook authentication passwords to 20 characters.
+    // Twenty cryptographically random hexadecimal characters remain safe for
+    // Basic Auth and fit that limit.
+    const webhookPassword = randomHex(10);
     const webhookPasswordHash = await sha256(webhookPassword);
     const { data, error } = await service.from("restaurant_payment_provider_credentials").upsert({
       restaurant_id: restaurantId,
@@ -245,7 +248,7 @@ async function handleAdmin(req: Request) {
     if (existing.credential_owner_id !== user.id) return json(403, { error: "credential_owner_required" });
     if (!(await verifyPassword(user, anonKey, body.password))) return json(401, { error: "password_reauthentication_failed" });
     const webhookUsername = `bw${randomHex(8)}`;
-    const webhookPassword = randomHex(32);
+    const webhookPassword = randomHex(10);
     const { error } = await service.from("restaurant_payment_provider_credentials").update({
       webhook_username: webhookUsername,
       webhook_password_sha256: await sha256(webhookPassword),
