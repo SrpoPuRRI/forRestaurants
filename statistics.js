@@ -22,6 +22,10 @@ export default function createStatistics({
     initialized: false,
     loading: false,
     error: "",
+    unlinkedCashIncomes: [],
+    unlinkedCashError: "",
+    unlinkedCashDates: [],
+    unlinkedCashDatesError: "",
     taxonomyError: "",
     allOrders: [],
     orders: [],
@@ -211,8 +215,15 @@ export default function createStatistics({
       ? data.allOrders.filter((o) => o.location_id === data.selectedLocation)
       : data.allOrders;
     data.availableDates = [
-      ...new Set(filtered.map((o) => limaDate(o.paid_at))),
+      ...new Set([...filtered.map((o) => limaDate(o.paid_at)), ...(data.unlinkedCashDates || [])]),
     ].sort();
+  }
+  async function loadUnlinkedCashDates() {
+    const { data: rows, error } = await supabase.rpc("list_unlinked_manual_cash_income_dates", {
+      p_location_id: data.selectedLocation || null,
+    });
+    data.unlinkedCashDates = error ? [] : (rows || []).map((row) => row.activity_date);
+    data.unlinkedCashDatesError = error ? loadErrorMessage(error, "No se pudieron cargar las fechas de ingresos manuales sin vincular.") : "";
   }
   // Carga categorias, etiquetas y relaciones desde Supabase.
   async function loadTaxonomy() {
@@ -282,6 +293,7 @@ export default function createStatistics({
             .lt("paid_at", bounds.until);
         }
         data.allOrders = await fetchAll(() => query);
+        await loadUnlinkedCashDates();
         updateAvailableDates();
         if (state.role === "Administrador" && data.taxonomyError)
           await loadTaxonomy();
@@ -326,6 +338,7 @@ export default function createStatistics({
       data.locations = locations;
       data.allOrders = orders;
       await loadPaymentMethods();
+      await loadUnlinkedCashDates();
       // Dates and paid orders must remain available even if optional catalog ranking data fails to load.
       updateAvailableDates();
       data.initialized = true;
@@ -409,7 +422,7 @@ export default function createStatistics({
       let query = supabase
         .from("orders")
         .select(
-          "id,location_id,status,amount_yape,amount_cash,payment_amounts,payment_method_keys,total,paid_at,operator_name_snapshot,note,locations(name)",
+          "id,location_id,status,amount_yape,amount_cash,payment_amounts,payment_method_keys,payment_method_labels,total,paid_at,operator_name_snapshot,note,locations(name)",
         )
         .gte("paid_at", from)
         .lt("paid_at", until)
@@ -419,6 +432,13 @@ export default function createStatistics({
       else if (data.selectedLocation)
         query = query.eq("location_id", data.selectedLocation);
       data.orders = await fetchAll(() => query);
+      const { data: unlinkedRows, error: unlinkedError } = await supabase.rpc("list_unlinked_manual_cash_incomes", {
+        p_from_date: data.start,
+        p_until_date: addDays(data.end, 1),
+        p_location_id: data.selectedLocation || null,
+      });
+      data.unlinkedCashIncomes = unlinkedError ? [] : (unlinkedRows || []);
+      data.unlinkedCashError = unlinkedError ? loadErrorMessage(unlinkedError, "No se pudo comprobar si hay ingresos manuales sin pedido asociado.") : "";
       const orderIds = data.orders.map((o) => o.id);
       data.items = await fetchInChunks(orderIds, (ids) =>
         fetchAll(() =>
@@ -712,14 +732,18 @@ export default function createStatistics({
     const color = state.restaurantSettings?.payment_configuration?.colors?.[method];
     return /^#[0-9a-f]{6}$/i.test(String(color || "")) ? color : null;
   }
-  function paymentSnapshotHtml(amounts = [], methods = [], locationId = null) {
+  function paymentSnapshotHtml(amounts = [], methods = [], labels = []) {
     const totals = new Map();
     methods.forEach((snapshotMethod, index) => {
       const method = normalizePaymentMethodKey(snapshotMethod);
-      totals.set(method, (totals.get(method) || 0) + Number(amounts[index] || 0));
+      const label = labels[index] || paymentMethodLabel(method);
+      const key = `${method}\u0000${label}`;
+      const prior = totals.get(key) || { method, label, amount: 0 };
+      prior.amount += Number(amounts[index] || 0);
+      totals.set(key, prior);
     });
     if (totals.size < 2) return "";
-    return `<div class="stats-detail-split">${[...totals].map(([method, amount]) => `<span ${paymentMethodColor(method) ? `style="border-left:2px solid ${paymentMethodColor(method)};padding-left:5px"` : ""}>${esc(paymentMethodLabel(method))} ${money(amount)}</span>`).join("")}</div>`;
+    return `<div class="stats-detail-split">${[...totals.values()].map(({ method, label, amount }) => `<span ${paymentMethodColor(method) ? `style="border-left:2px solid ${paymentMethodColor(method)};padding-left:5px"` : ""}>${esc(label)} ${money(amount)}</span>`).join("")}</div>`;
   }
   // Genera una descripcion de los articulos de un pedido.
   function itemDescription(order) {
@@ -767,17 +791,20 @@ export default function createStatistics({
     const siteFilter = isEmployee
       ? `<span class="stats-site-label">${esc(state.site)}</span>`
       : `<select class="select" id="stats-site-filter"><option value="">Todas las sedes</option>${data.locations.map((loc) => `<option value="${esc(loc.id)}" ${data.selectedLocation === loc.id ? "selected" : ""}>${esc(loc.name)}</option>`).join("")}</select>`;
-    const paymentKeys = [...new Set(summary.valid.flatMap((order) => (order.payment_method_keys || []).map(normalizePaymentMethodKey)))];
-    const showPaymentBreakdown = paymentKeys.length > 1;
-    const scopedPaymentTotals = new Map(paymentKeys.map((method) => [method, 0]));
+    const scopedPaymentTotals = new Map();
     summary.valid.forEach((order) => {
       (order.payment_method_keys || []).forEach((snapshotMethod, index) => {
         const method = normalizePaymentMethodKey(snapshotMethod);
-        scopedPaymentTotals.set(method, (scopedPaymentTotals.get(method) || 0) + Number(order.payment_amounts?.[index] || 0));
+        const label = order.payment_method_labels?.[index] || paymentMethodLabel(method);
+        const key = `${method}\u0000${label}`;
+        const prior = scopedPaymentTotals.get(key) || { method, label, amount: 0 };
+        prior.amount += Number(order.payment_amounts?.[index] || 0);
+        scopedPaymentTotals.set(key, prior);
       });
     });
-    const paymentBreakdown = paymentKeys
-      .map((method) => `<span ${paymentMethodColor(method) ? `style="border-left:3px solid ${paymentMethodColor(method)};padding-left:6px"` : ""}>${esc(paymentMethodLabel(method))} <strong>${money(scopedPaymentTotals.get(method) || 0)}</strong></span>`)
+    const showPaymentBreakdown = scopedPaymentTotals.size > 1;
+    const paymentBreakdown = [...scopedPaymentTotals.values()]
+      .map(({ method, label, amount }) => `<span ${paymentMethodColor(method) ? `style="border-left:3px solid ${paymentMethodColor(method)};padding-left:6px"` : ""}>${esc(label)} <strong>${money(amount)}</strong></span>`)
       .join("");
     const cards = `<div class="metrics"><article class="metric"><div class="metric-label">Saldo neto</div><div class="metric-value">${money(summary.total)}</div><div class="metric-foot">Solo pedidos correctos</div></article><article class="metric"><div class="metric-label">Pedidos pagados</div><div class="metric-value">${summary.valid.length}</div><div class="metric-foot neutral">${esc(dateText)}</div></article><article class="metric"><div class="metric-label">Promedio por pedido</div><div class="metric-value">${money(summary.average)}</div><div class="metric-foot neutral">Saldo neto / pedidos correctos</div></article>${showMinimumOrder ? `<article class="metric"><div class="metric-label">Pedido de menor importe</div><div class="metric-value">${summary.minimumCustomerOrder == null ? "—" : money(summary.minimumCustomerOrder)}</div><div class="metric-foot neutral">${summary.minimumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de menor importe"}</div></article>` : ""}${showMaximumOrder ? `<article class="metric"><div class="metric-label">Pedido de mayor importe</div><div class="metric-value">${summary.maximumCustomerOrder == null ? "—" : money(summary.maximumCustomerOrder)}</div><div class="metric-foot neutral">${summary.maximumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de mayor importe"}</div></article>` : ""}${showPaymentBreakdown ? `<article class="metric"><div class="metric-label">Desglose por medio de pago</div><div class="stats-payments">${paymentBreakdown || '<span>Sin pedidos pagados en el periodo.</span>'}</div></article>` : ""}</div>`;
     const sections = [];
@@ -803,7 +830,14 @@ export default function createStatistics({
           `<article class="stats-movement ${order.status === "erroneous" ? "is-erroneous" : ""}"><div class="stats-movement-info"><div class="stats-movement-title"><strong>${esc(order.operator_name_snapshot || "Pedido")}</strong>${order.status === "erroneous" ? '<span class="badge erroneous-badge">Erróneo</span>' : ""}</div><div class="stats-movement-meta">${esc(order.locations?.name || data.locations.find((x) => x.id === order.location_id)?.name || "Sede")} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(order.paid_at))}</div><div class="stats-movement-items">${esc(itemDescription(order))}</div></div><div class="stats-movement-total"><strong>${money(order.total)}</strong><button type="button" class="btn secondary stats-view-button" data-view-movement="${esc(order.id)}">Ver</button></div></article>`,
       )
       .join("");
-    return `<section class="page-head stats-page-head"><div><div class="eyebrow">${isEmployee ? "Resumen diario" : "Visión general"}</div><h1>${isEmployee ? `Hoy en ${esc(state.site)}` : "Estadísticas"}</h1><p class="desc">${isEmployee ? "Resumen y pedidos pagados de hoy en tu sede." : "Consulta pagos e indicadores del periodo seleccionado."}</p></div><div class="stats-toolbar">${isEmployee ? `<span class="stats-period-label">${esc(dateText)}</span>` : `<button type="button" class="icon stats-calendar-trigger" id="stats-open-date" aria-label="Elegir fechas" title="Elegir fechas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/></svg></button>${siteFilter}`}</div></section>${data.error ? `<div class="inline-error" role="alert">${esc(data.error)}</div>` : ""}${data.taxonomyError ? `<div class="inline-error" role="status">No se pudieron cargar los datos de categorías/etiquetas; los pagos e historial siguen disponibles. ${esc(data.taxonomyError)}</div>` : ""}${data.loading ? '<div class="stats-loading-bar">Actualizando estadísticas…</div>' : ""}${cards}<section class="panel stats-chart-panel"><div class="panel-head"><div class="panel-title">${data.mode === "single" ? "Pedidos por hora" : "Pedidos por día"}</div><span class="meta">${data.mode === "single" ? "Hora de Lima" : esc(dateText)}</span></div>${chartHtml()}</section>${sections.length ? `<div class="stats-rankings">${sections.join("")}</div>` : ""}<section class="panel stats-history-panel"><div class="panel-head"><div><div class="panel-title">${isEmployee ? "Pedidos pagados hoy" : "Pedidos pagados del periodo"}</div><div class="meta">${data.orders.length} pedidos · los erróneos se conservan y no suman al saldo</div></div><span class="stats-scroll-hint">Desplázate para ver todos</span></div><div class="stats-history-list" role="region" aria-label="Pedidos pagados del periodo" tabindex="0">${movementRows || '<div class="empty">No hay pedidos pagados en este periodo.</div>'}</div></section>`;
+    const unlinkedNotice = data.unlinkedCashError
+      ? `<div class="inline-error" role="alert">${esc(data.unlinkedCashError)}</div>`
+      : data.unlinkedCashDatesError
+        ? `<div class="inline-error" role="alert">${esc(data.unlinkedCashDatesError)}</div>`
+      : data.unlinkedCashIncomes.length
+        ? `<div class="inline-error stats-unlinked-cash" role="status"><strong>No todos los pagos están relacionados a un pedido pagado</strong><ul>${data.unlinkedCashIncomes.map((row) => `<li>${esc(row.location_name)} · Turno ${Number(row.shift_number)} · ${esc(formatDateLong(row.shift_date))}: ${Number(row.unlinked_income_count)} ingreso(s) manual(es) sin vincular, ${money(row.unlinked_income_total)}.</li>`).join("")}</ul></div>`
+        : "";
+    return `<section class="page-head stats-page-head"><div><div class="eyebrow">${isEmployee ? "Resumen diario" : "Visión general"}</div><h1>${isEmployee ? `Hoy en ${esc(state.site)}` : "Estadísticas"}</h1><p class="desc">${isEmployee ? "Resumen y pedidos pagados de hoy en tu sede." : "Consulta pagos e indicadores del periodo seleccionado."}</p></div><div class="stats-toolbar">${isEmployee ? `<span class="stats-period-label">${esc(dateText)}</span>` : `<button type="button" class="icon stats-calendar-trigger" id="stats-open-date" aria-label="Elegir fechas" title="Elegir fechas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/></svg></button>${siteFilter}`}</div></section>${data.error ? `<div class="inline-error" role="alert">${esc(data.error)}</div>` : ""}${data.taxonomyError ? `<div class="inline-error" role="status">No se pudieron cargar los datos de categorías/etiquetas; los pagos e historial siguen disponibles. ${esc(data.taxonomyError)}</div>` : ""}${unlinkedNotice}${data.loading ? '<div class="stats-loading-bar">Actualizando estadísticas…</div>' : ""}${cards}<section class="panel stats-chart-panel"><div class="panel-head"><div class="panel-title">${data.mode === "single" ? "Pedidos por hora" : "Pedidos por día"}</div><span class="meta">${data.mode === "single" ? "Hora de Lima" : esc(dateText)}</span></div>${chartHtml()}</section>${sections.length ? `<div class="stats-rankings">${sections.join("")}</div>` : ""}<section class="panel stats-history-panel"><div class="panel-head"><div><div class="panel-title">${isEmployee ? "Pedidos pagados hoy" : "Pedidos pagados del periodo"}</div><div class="meta">${data.orders.length} pedidos · los erróneos se conservan y no suman al saldo</div></div><span class="stats-scroll-hint">Desplázate para ver todos</span></div><div class="stats-history-list" role="region" aria-label="Pedidos pagados del periodo" tabindex="0">${movementRows || '<div class="empty">No hay pedidos pagados en este periodo.</div>'}</div></section>`;
   }
   // Genera el calendario para seleccionar un periodo.
   function datePickerHtml(month, selectedStart, selectedEnd, mode) {
@@ -1095,7 +1129,7 @@ export default function createStatistics({
     const correction = data.corrections.find(
       (row) => row.order_id === order.id,
     );
-    dialog.innerHTML = `<div class="stats-dialog-head"><div><div class="panel-title">Detalle del pedido pagado</div><div class="meta">${esc(location)} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "full", timeStyle: "short" }).format(new Date(order.paid_at))}</div></div><button type="button" class="dialog-close" data-close-detail aria-label="Cerrar">×</button></div><div class="stats-detail-summary"><div><span>Registró</span><strong>${esc(order.operator_name_snapshot || "Equipo")}</strong></div><div><span>Estado</span><strong class="${order.status === "erroneous" ? "status-error" : "status-ok"}">${order.status === "erroneous" ? "Erróneo" : "Correcto"}</strong></div></div>${correction ? `<section class="stats-detail-note correction-note"><span>Corrección</span><p>${esc(correction.reason || "Pedido marcado como erróneo")}</p><small>Confirmó ${esc(correction.operator_name_snapshot || "Equipo")} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" }).format(new Date(correction.corrected_at))}</small></section>` : ""}<section class="stats-detail-note"><span>Nota del pedido</span><p>${order.note ? esc(order.note) : "Este pedido no tiene nota."}</p></section><div class="stats-detail-lines">${rows || '<div class="empty">Este pedido no tiene líneas de detalle.</div>'}</div><div class="stats-detail-totals">${paymentSnapshotHtml(order.payment_amounts, order.payment_method_keys, order.location_id)}<div class="grand-total"><span>Total neto</span><strong>${money(order.total)}</strong></div></div><div class="stats-detail-footer">${(state.restaurantNeeds || []).includes("printing_systems") ? '<button type="button" class="btn secondary" data-print-movement>Reimprimir ticket</button>' : ""}<button type="button" class="btn primary" data-close-detail>Cerrar</button></div>`;
+    dialog.innerHTML = `<div class="stats-dialog-head"><div><div class="panel-title">Detalle del pedido pagado</div><div class="meta">${esc(location)} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "full", timeStyle: "short" }).format(new Date(order.paid_at))}</div></div><button type="button" class="dialog-close" data-close-detail aria-label="Cerrar">×</button></div><div class="stats-detail-summary"><div><span>Registró</span><strong>${esc(order.operator_name_snapshot || "Equipo")}</strong></div><div><span>Estado</span><strong class="${order.status === "erroneous" ? "status-error" : "status-ok"}">${order.status === "erroneous" ? "Erróneo" : "Correcto"}</strong></div></div>${correction ? `<section class="stats-detail-note correction-note"><span>Corrección</span><p>${esc(correction.reason || "Pedido marcado como erróneo")}</p><small>Confirmó ${esc(correction.operator_name_snapshot || "Equipo")} · ${new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" }).format(new Date(correction.corrected_at))}</small></section>` : ""}<section class="stats-detail-note"><span>Nota del pedido</span><p>${order.note ? esc(order.note) : "Este pedido no tiene nota."}</p></section><div class="stats-detail-lines">${rows || '<div class="empty">Este pedido no tiene líneas de detalle.</div>'}</div><div class="stats-detail-totals">${paymentSnapshotHtml(order.payment_amounts, order.payment_method_keys, order.payment_method_labels || [])}<div class="grand-total"><span>Total neto</span><strong>${money(order.total)}</strong></div></div><div class="stats-detail-footer">${(state.restaurantNeeds || []).includes("printing_systems") ? '<button type="button" class="btn secondary" data-print-movement>Reimprimir ticket</button>' : ""}<button type="button" class="btn primary" data-close-detail>Cerrar</button></div>`;
     dialog
       .querySelectorAll("[data-close-detail]")
       .forEach((button) => (button.onclick = () => dialog.close()));
@@ -1136,6 +1170,7 @@ export default function createStatistics({
       ?.addEventListener("change", async (event) => {
         data.selectedLocation = event.target.value;
         await loadPaymentMethods();
+        await loadUnlinkedCashDates();
         updateAvailableDates();
         await loadRange();
       });

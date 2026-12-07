@@ -2343,3 +2343,18 @@ button.salon-map-cell{cursor:default}
 .cash-available-main small {
   overflow-wrap: anywhere;
 }
+
+.stats-unlinked-cash {
+  padding: 14px 16px;
+  line-height: 1.5;
+}
+.stats-unlinked-cash strong {
+  display: block;
+  margin-bottom: 5px;
+}
+.stats-unlinked-cash ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 18px;
+}
