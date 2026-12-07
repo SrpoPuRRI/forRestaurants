@@ -1,4 +1,5 @@
 export default function createCashier({ state, supabase, render: rerender, esc, money, verifyPassword, toast, getLocations = () => [], getSelectedLocationId = () => "", onCashClosed = () => {} }) {
+  let cashStatusTimer = null;
   const data = {
     session: { is_open: false },
     busy: false,
@@ -260,6 +261,23 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   }
 
   function bind() {
+    if (!cashStatusTimer) {
+      const refreshVisibleCash = async () => {
+        if (state.page !== "cash" || document.hidden) return;
+        try {
+          const status = await refreshStatus();
+          if (status._changed) {
+            await loadTransactions(true);
+            rerender();
+          }
+        } catch (error) {
+          data.transactionError = explainCashError(error);
+          rerender();
+        }
+      };
+      cashStatusTimer = window.setInterval(refreshVisibleCash, 60_000);
+      document.addEventListener("visibilitychange", refreshVisibleCash);
+    }
     document.querySelector("#cash-location-select")?.addEventListener("change", async (event) => {
       data.locationId = event.target.value;
       data.transactionsLoaded = false;

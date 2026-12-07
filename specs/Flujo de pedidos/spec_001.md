@@ -59,7 +59,7 @@ La interfaz carga los métodos manuales habilitados del restaurante al abrir el 
 
 ## Cierre automático de Caja y operaciones pendientes
 
-Al acercarse el cambio al siguiente turno a menos de cinco minutos, el proceso automático de Caja puede cancelar operaciones pendientes que dependan de una Caja abierta. Esto es preventivo y no afirma que el flujo actual tenga una operación pendiente de ese tipo. Si en el futuro el cierre afecta una operación, su resultado devuelve `closedCashier` en lugar de éxito o una fecha; se trata como error y no se incluye en Estadísticas. Una cola u otro flujo que espere ese resultado debe manejarlo como error y cerrar su espera. El camino normal de pedidos no debería generar `closedCashier`. Se avisa al administrador que respetar los horarios evita estas cancelaciones y datos operativos erróneos.
+Cinco minutos antes del siguiente periodo de atención de la sede, Supabase cierra automáticamente la sesión de Caja aunque no haya cuentas conectadas. La revisión corre cada minuto. El cierre conserva pagos ya confirmados y cancela pedidos abiertos y sus tareas pendientes; solicitudes que intenten operar después reciben `cash_session_closed`. La migración `202612070001_cash_statistics_and_shift_close.sql` instala el proceso. No se usa `closedCashier` como resultado de un pago.
 
 El ciclo principal de pedidos conserva los pedidos abiertos y los pedidos pagados. Las colas de preparación y servicio son capas opcionales: solo se crean/consultan cuando el restaurante tiene activa la necesidad correspondiente. Si no están activas, el pedido sigue el flujo normal sin pasar por esas colas.
 

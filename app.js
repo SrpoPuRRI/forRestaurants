@@ -7,7 +7,7 @@ import {
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
 import createOrderFlow from "./order-flow.js?v=20261205-culqi-shared-v1";
-import createStatistics from "./statistics.js?v=20261206-payment-history-integrity-v1";
+import createStatistics from "./statistics.js?v=20261207-cash-shift-stats-v1";
 import createCashier from "./cashier.js?v=20261205-culqi-shared-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261206-bank-removal-fix-v7";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261130-salon-location-ui-v10";

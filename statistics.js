@@ -23,6 +23,8 @@ export default function createStatistics({
     loading: false,
     error: "",
     unlinkedCashIncomes: [],
+    openCashSessions: [],
+    openCashSessionsError: "",
     unlinkedCashError: "",
     unlinkedCashDates: [],
     unlinkedCashDatesError: "",
@@ -49,6 +51,7 @@ export default function createStatistics({
     dateDialog: null,
     settingsDialog: null,
   };
+  let cashStatusTimer = null;
 
   function loadErrorMessage(error, fallback) {
     const message = String(error?.message || "");
@@ -147,6 +150,34 @@ export default function createStatistics({
     for (let index = 0; index < ids.length; index += size)
       out.push(...(await fetchChunk(ids.slice(index, index + size))));
     return out;
+  }
+  async function refreshOpenCashSessions({ repaint = false } = {}) {
+    if (!supabase || !data.initialized) return;
+    const { data: rows, error } = await supabase.rpc("list_open_cash_statistics", {
+      p_location_id: data.selectedLocation || null,
+    });
+    data.openCashSessionsError = error
+      ? loadErrorMessage(error, "No se pudo consultar el resumen de las cajas abiertas.")
+      : "";
+    const nextRows = error ? [] : (rows || []);
+    const changed = JSON.stringify(nextRows) !== JSON.stringify(data.openCashSessions);
+    data.openCashSessions = nextRows;
+    if (repaint && (changed || error)) {
+      const scrollTop = window.scrollY;
+      refreshApp();
+      requestAnimationFrame(() => window.scrollTo(0, scrollTop));
+    }
+  }
+  function startCashStatusRefresh() {
+    if (cashStatusTimer) return;
+    cashStatusTimer = window.setInterval(() => {
+      if (state.page === "stats" && !document.hidden)
+        refreshOpenCashSessions({ repaint: true });
+    }, 60_000);
+    document.addEventListener("visibilitychange", () => {
+      if (state.page === "stats" && !document.hidden)
+        refreshOpenCashSessions({ repaint: true });
+    });
   }
   // Detecta grupos de categorias relacionados.
   function detectGroups() {
@@ -274,6 +305,7 @@ export default function createStatistics({
   // Inicializa o actualiza las estadisticas.
   async function enter() {
     if (!supabase || !state.user || data.loading) return;
+    startCashStatusRefresh();
     if (data.initialized) {
       data.loading = true;
       data.error = "";
@@ -439,6 +471,7 @@ export default function createStatistics({
       });
       data.unlinkedCashIncomes = unlinkedError ? [] : (unlinkedRows || []);
       data.unlinkedCashError = unlinkedError ? loadErrorMessage(unlinkedError, "No se pudo comprobar si hay ingresos manuales sin pedido asociado.") : "";
+      await refreshOpenCashSessions();
       const orderIds = data.orders.map((o) => o.id);
       data.items = await fetchInChunks(orderIds, (ids) =>
         fetchAll(() =>
@@ -806,6 +839,9 @@ export default function createStatistics({
     const paymentBreakdown = [...scopedPaymentTotals.values()]
       .map(({ method, label, amount }) => `<span ${paymentMethodColor(method) ? `style="border-left:3px solid ${paymentMethodColor(method)};padding-left:6px"` : ""}>${esc(label)} <strong>${money(amount)}</strong></span>`)
       .join("");
+    const cashStats = data.openCashSessions.length
+      ? `<section class="panel stats-open-cash-panel"><div class="panel-head"><div><div class="panel-title">Caja · Turnos abiertos</div><div class="meta">Resumen operativo actual; solo aparecen sedes con Caja abierta.</div></div></div><div class="stats-open-cash-list">${data.openCashSessions.map((session) => `<article class="stats-open-cash-card"><div class="stats-open-cash-heading"><strong>${esc(session.location_name)}</strong><span>Turno ${Number(session.shift_number)} · ${esc(formatDateLong(session.shift_date))}</span></div><div class="stats-open-cash-metrics"><div><span>Abierta por</span><strong>${esc(session.opened_by || "—")}</strong></div><div><span>Fondo inicial</span><strong>${money(session.opening_amount)}</strong></div><div><span>Ventas pagadas</span><strong>${money(session.sales_total)}</strong></div><div><span>Ingresos − egresos</span><strong>${money(session.net_movements)}</strong></div><div><span>Pagos manuales</span><strong>${money(session.manual_payments)}</strong></div><div><span>Pagos automáticos</span><strong>${money(session.automatic_payments)}</strong></div><div><span>Efectivo esperado</span><strong>${money(session.cash_balance)}</strong></div></div></article>`).join("")}</div></section>`
+      : "";
     const cards = `<div class="metrics"><article class="metric"><div class="metric-label">Saldo neto</div><div class="metric-value">${money(summary.total)}</div><div class="metric-foot">Solo pedidos correctos</div></article><article class="metric"><div class="metric-label">Pedidos pagados</div><div class="metric-value">${summary.valid.length}</div><div class="metric-foot neutral">${esc(dateText)}</div></article><article class="metric"><div class="metric-label">Promedio por pedido</div><div class="metric-value">${money(summary.average)}</div><div class="metric-foot neutral">Saldo neto / pedidos correctos</div></article>${showMinimumOrder ? `<article class="metric"><div class="metric-label">Pedido de menor importe</div><div class="metric-value">${summary.minimumCustomerOrder == null ? "—" : money(summary.minimumCustomerOrder)}</div><div class="metric-foot neutral">${summary.minimumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de menor importe"}</div></article>` : ""}${showMaximumOrder ? `<article class="metric"><div class="metric-label">Pedido de mayor importe</div><div class="metric-value">${summary.maximumCustomerOrder == null ? "—" : money(summary.maximumCustomerOrder)}</div><div class="metric-foot neutral">${summary.maximumCustomerOrder == null ? "Sin pedidos de clientes" : "Pedido correcto de mayor importe"}</div></article>` : ""}${showPaymentBreakdown ? `<article class="metric"><div class="metric-label">Desglose por medio de pago</div><div class="stats-payments">${paymentBreakdown || '<span>Sin pedidos pagados en el periodo.</span>'}</div></article>` : ""}</div>`;
     const sections = [];
     if (rankVisible("products"))
@@ -837,7 +873,7 @@ export default function createStatistics({
       : data.unlinkedCashIncomes.length
         ? `<div class="inline-error stats-unlinked-cash" role="status"><strong>No todos los pagos están relacionados a un pedido pagado</strong><ul>${data.unlinkedCashIncomes.map((row) => `<li>${esc(row.location_name)} · Turno ${Number(row.shift_number)} · ${esc(formatDateLong(row.shift_date))}: ${Number(row.unlinked_income_count)} ingreso(s) manual(es) sin vincular, ${money(row.unlinked_income_total)}.</li>`).join("")}</ul></div>`
         : "";
-    return `<section class="page-head stats-page-head"><div><div class="eyebrow">${isEmployee ? "Resumen diario" : "Visión general"}</div><h1>${isEmployee ? `Hoy en ${esc(state.site)}` : "Estadísticas"}</h1><p class="desc">${isEmployee ? "Resumen y pedidos pagados de hoy en tu sede." : "Consulta pagos e indicadores del periodo seleccionado."}</p></div><div class="stats-toolbar">${isEmployee ? `<span class="stats-period-label">${esc(dateText)}</span>` : `<button type="button" class="icon stats-calendar-trigger" id="stats-open-date" aria-label="Elegir fechas" title="Elegir fechas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/></svg></button>${siteFilter}`}</div></section>${data.error ? `<div class="inline-error" role="alert">${esc(data.error)}</div>` : ""}${data.taxonomyError ? `<div class="inline-error" role="status">No se pudieron cargar los datos de categorías/etiquetas; los pagos e historial siguen disponibles. ${esc(data.taxonomyError)}</div>` : ""}${unlinkedNotice}${data.loading ? '<div class="stats-loading-bar">Actualizando estadísticas…</div>' : ""}${cards}<section class="panel stats-chart-panel"><div class="panel-head"><div class="panel-title">${data.mode === "single" ? "Pedidos por hora" : "Pedidos por día"}</div><span class="meta">${data.mode === "single" ? "Hora de Lima" : esc(dateText)}</span></div>${chartHtml()}</section>${sections.length ? `<div class="stats-rankings">${sections.join("")}</div>` : ""}<section class="panel stats-history-panel"><div class="panel-head"><div><div class="panel-title">${isEmployee ? "Pedidos pagados hoy" : "Pedidos pagados del periodo"}</div><div class="meta">${data.orders.length} pedidos · los erróneos se conservan y no suman al saldo</div></div><span class="stats-scroll-hint">Desplázate para ver todos</span></div><div class="stats-history-list" role="region" aria-label="Pedidos pagados del periodo" tabindex="0">${movementRows || '<div class="empty">No hay pedidos pagados en este periodo.</div>'}</div></section>`;
+    return `<section class="page-head stats-page-head"><div><div class="eyebrow">${isEmployee ? "Resumen diario" : "Visión general"}</div><h1>${isEmployee ? `Hoy en ${esc(state.site)}` : "Estadísticas"}</h1><p class="desc">${isEmployee ? "Resumen y pedidos pagados de hoy en tu sede." : "Consulta pagos e indicadores del periodo seleccionado."}</p></div><div class="stats-toolbar">${isEmployee ? `<span class="stats-period-label">${esc(dateText)}</span>` : `<button type="button" class="icon stats-calendar-trigger" id="stats-open-date" aria-label="Elegir fechas" title="Elegir fechas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/></svg></button>${siteFilter}`}</div></section>${data.error ? `<div class="inline-error" role="alert">${esc(data.error)}</div>` : ""}${data.taxonomyError ? `<div class="inline-error" role="status">No se pudieron cargar los datos de categorías/etiquetas; los pagos e historial siguen disponibles. ${esc(data.taxonomyError)}</div>` : ""}${unlinkedNotice}${data.openCashSessionsError ? `<div class="inline-error" role="status">${esc(data.openCashSessionsError)}</div>` : ""}${data.loading ? '<div class="stats-loading-bar">Actualizando estadísticas…</div>' : ""}${cards}${cashStats}<section class="panel stats-chart-panel"><div class="panel-head"><div class="panel-title">${data.mode === "single" ? "Pedidos por hora" : "Pedidos por día"}</div><span class="meta">${data.mode === "single" ? "Hora de Lima" : esc(dateText)}</span></div>${chartHtml()}</section>${sections.length ? `<div class="stats-rankings">${sections.join("")}</div>` : ""}<section class="panel stats-history-panel"><div class="panel-head"><div><div class="panel-title">${isEmployee ? "Pedidos pagados hoy" : "Pedidos pagados del periodo"}</div><div class="meta">${data.orders.length} pedidos · los erróneos se conservan y no suman al saldo</div></div><span class="stats-scroll-hint">Desplázate para ver todos</span></div><div class="stats-history-list" role="region" aria-label="Pedidos pagados del periodo" tabindex="0">${movementRows || '<div class="empty">No hay pedidos pagados en este periodo.</div>'}</div></section>`;
   }
   // Genera el calendario para seleccionar un periodo.
   function datePickerHtml(month, selectedStart, selectedEnd, mode) {
