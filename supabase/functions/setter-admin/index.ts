@@ -49,12 +49,15 @@ Deno.serve(async (req) => {
   }
   let body: Record<string, unknown>;
   let logo: File | null = null;
+  let photo: File | null = null;
   try {
     if (req.headers.get("content-type")?.includes("multipart/form-data")) {
       const form = await req.formData();
       body = Object.fromEntries([...form.entries()].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
       const candidate = form.get("logo");
       if (candidate instanceof File && candidate.size > 0) logo = candidate;
+      const photoCandidate = form.get("photo");
+      if (photoCandidate instanceof File && photoCandidate.size > 0) photo = photoCandidate;
     } else {
       body = await req.json();
     }
@@ -178,6 +181,53 @@ Deno.serve(async (req) => {
     if (signError) return reply(400, { error: signError.message });
     const byPath = new Map((signed || []).map((item) => [item.path, item.signedUrl]));
     return reply(200, { logos: Object.fromEntries((rows || []).map((row) => [row.id, byPath.get(row.logo_path) || ""])) });
+  }
+  if (action === "account_photo_urls") {
+    const ids = [...new Set(Array.isArray(body.restaurant_ids) ? body.restaurant_ids.map(String).filter((id) => /^[0-9a-f-]{36}$/i.test(id)) : [])];
+    if (!ids.length) return reply(200, { avatars: {} });
+    const { data: rows, error } = await db.from("accounts").select("auth_user_id,restaurant_id,avatar_path").in("restaurant_id", ids).not("avatar_path", "is", null);
+    if (error) return reply(400, { error: `account_photo_read_failed: ${error.message}` });
+    const validRows = (rows || []).filter((row) => row.avatar_path?.startsWith(`${row.restaurant_id}/accounts/${row.auth_user_id}/`));
+    const paths = validRows.map((row) => row.avatar_path as string);
+    if (!paths.length) return reply(200, { avatars: {} });
+    const { data: signed, error: signError } = await db.storage.from("restaurant-assets").createSignedUrls(paths, 3600);
+    if (signError) return reply(400, { error: `account_photo_sign_failed: ${signError.message}` });
+    const byPath = new Map((signed || []).map((item) => [item.path, item.signedUrl]));
+    return reply(200, { avatars: Object.fromEntries(validRows.map((row) => [row.auth_user_id, byPath.get(row.avatar_path!) || ""])) });
+  }
+  if (action === "password_change_audits") {
+    const ids = [...new Set(Array.isArray(body.restaurant_ids) ? body.restaurant_ids.map(String).filter((id) => /^[0-9a-f-]{36}$/i.test(id)) : [])];
+    if (!ids.length) return reply(200, { events: [] });
+    const { data, error } = await db.from("account_password_change_events").select("id,restaurant_id,auth_user_id,username_snapshot,display_name_snapshot,changed_at,reviewed_at").in("restaurant_id", ids).order("changed_at", { ascending: false }).order("id", { ascending: false });
+    if (error) return reply(400, { error: `password_change_audits_read_failed: ${error.message}` });
+    const latestByAccount = new Map<string, any>();
+    for (const event of data || []) if (event.auth_user_id && !latestByAccount.has(event.auth_user_id)) latestByAccount.set(event.auth_user_id, event);
+    return reply(200, { events: [...latestByAccount.values()] });
+  }
+  if (action === "review_password_change") {
+    const eventId = String(body.event_id ?? "");
+    if (!/^[1-9][0-9]*$/.test(eventId) || !/^[0-9a-f-]{36}$/i.test(restaurantId)) return reply(400, { error: "invalid_password_audit_request" });
+    const { data, error } = await db.from("account_password_change_events").update({ reviewed_at: new Date().toISOString(), reviewed_by: user.id }).eq("id", eventId).eq("restaurant_id", restaurantId).is("reviewed_at", null).select("id").maybeSingle();
+    if (error) return reply(400, { error: `password_change_audit_update_failed: ${error.message}` });
+    if (!data) return reply(404, { error: "password_change_audit_not_found_or_already_reviewed" });
+    return reply(200, { success: true });
+  }
+  if (action === "update_account_photo") {
+    const accountId = String(body.auth_user_id ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(restaurantId) || !/^[0-9a-f-]{36}$/i.test(accountId)) return reply(400, { error: "invalid_account_photo_request" });
+    if (!photo || !["image/png", "image/jpeg", "image/webp"].includes(photo.type) || photo.size > MAX_LOGO_BYTES) return reply(400, { error: "account_photo_must_be_png_jpeg_or_webp_under_5mb" });
+    const { data: account, error: accountError } = await db.from("accounts").select("avatar_path").eq("auth_user_id", accountId).eq("restaurant_id", restaurantId).eq("is_active", true).maybeSingle();
+    if (accountError || !account) return reply(404, { error: accountError?.message || "account_not_found" });
+    const photoPath = `${restaurantId}/accounts/${accountId}/${crypto.randomUUID()}`;
+    const { error: uploadError } = await db.storage.from("restaurant-assets").upload(photoPath, photo, { contentType: photo.type, cacheControl: "3600", upsert: false });
+    if (uploadError) return reply(400, { error: `account_photo_upload_failed: ${uploadError.message}` });
+    const { error: updateError } = await db.from("accounts").update({ avatar_path: photoPath }).eq("auth_user_id", accountId).eq("restaurant_id", restaurantId);
+    if (updateError) {
+      await db.storage.from("restaurant-assets").remove([photoPath]);
+      return reply(400, { error: `account_photo_save_failed: ${updateError.message}` });
+    }
+    if (account.avatar_path?.startsWith(`${restaurantId}/accounts/${accountId}/`)) await db.storage.from("restaurant-assets").remove([account.avatar_path]);
+    return reply(200, { success: true });
   }
   if (action === "update_restaurant") {
     const name = String(body.name ?? "").trim();

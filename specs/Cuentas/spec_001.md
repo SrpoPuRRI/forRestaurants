@@ -115,3 +115,8 @@ La fuente de verdad es una bitácora de eventos: una fila por marca efectiva. La
 ## Pendientes
 
 En la primera implementación quedan por completar turnos que cruzan medianoche, historial de asignaciones de sede/horarios y el historial general de acciones administrativas/sesiones. Delivery requiere definir la configuración que habilita Repartidor en la interfaz. La nota personal sigue sin reinicio automático hasta acordar retención. El administrador puede corregir asistencias de hoy o ayer; falta validar estos casos en la UI.
+## Setter: fotos de perfil y auditoría de contraseñas
+
+Setter puede cargar una foto PNG, JPG o WebP de hasta 5 MB para cada cuenta activa del restaurante. La imagen se guarda en el bucket privado `restaurant-assets`, bajo una ruta separada por restaurante y cuenta. La base conserva solo la ruta; Setter solicita URL firmada de corta duración para mostrarla. Reemplazar una foto elimina el objeto anterior tras guardar correctamente el nuevo.
+
+Cuando una cuenta cambia su contraseña, la base compara el hash de autenticación anterior y nuevo y crea un aviso con la cuenta y la hora del cambio. El aviso nunca contiene ni expone la contraseña. En Setter, el operador puede marcarlo como revisado; ese registro queda fechado y deja de aparecer entre los pendientes. Los cambios de correo u otros datos de Auth no generan este aviso.

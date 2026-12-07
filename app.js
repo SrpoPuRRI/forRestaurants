@@ -148,6 +148,10 @@ const sales = [
 ];
 const s = {
   user: null,
+  sidebarCollapsed: (() => {
+    try { return localStorage.getItem("bw.sidebar.collapsed.v1") === "true"; }
+    catch { return false; }
+  })(),
   username: "",
   role: "Administrador",
   roleLabel: "Administrador",
@@ -752,9 +756,13 @@ function shell() {
     shownLabel =
       s.page === "stats" ? statistics.headerLabel() : s.page === "salon" ? workspaces.headerLabel() : formatDateLong(shownDate);
   return (
-    '<div class="shell"><aside class="sidebar">' +
-    restaurantBrandMarkup("sidebar-brand") +
-    '<div><div class="nav-label">Espacio de trabajo</div><nav class="nav">' +
+    `<div class="shell${s.sidebarCollapsed ? " sidebar-collapsed" : ""}"><aside class="sidebar">` +
+    `<button type="button" class="sidebar-brand sidebar-collapse-toggle" data-sidebar-toggle aria-label="${s.sidebarCollapsed ? "Expandir menú" : "Colapsar menú"}" title="${s.sidebarCollapsed ? "Expandir menú" : "Colapsar menú"}" aria-expanded="${!s.sidebarCollapsed}">` +
+    (s.sidebarCollapsed
+      ? '<svg class="sidebar-list-toggle" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".8"/><circle cx="4" cy="12" r=".8"/><circle cx="4" cy="18" r=".8"/></svg>'
+      : restaurantBrandMarkup("sidebar-brand-content")) +
+    '</button>' +
+    `<div><button type="button" class="nav-label sidebar-workspace-toggle sidebar-collapse-toggle" data-sidebar-toggle aria-label="${s.sidebarCollapsed ? "Expandir menú desde Espacio de trabajo" : "Colapsar menú desde Espacio de trabajo"}" title="${s.sidebarCollapsed ? "Expandir menú" : "Colapsar menú"}" aria-expanded="${!s.sidebarCollapsed}"><span>Espacio de trabajo</span></button><nav class="nav">` +
     nav(false) +
     '</nav></div><div class="profile"><div class="avatar">' +
     esc(
@@ -2414,6 +2422,14 @@ function bindWorkspaceNavEdgeScroll() {
 function bind() {
   appearance.bind();
   bindWorkspaceNavEdgeScroll();
+  document.querySelectorAll("[data-sidebar-toggle]").forEach((button) => {
+    button.addEventListener("click", () => {
+      s.sidebarCollapsed = !s.sidebarCollapsed;
+      try { localStorage.setItem("bw.sidebar.collapsed.v1", String(s.sidebarCollapsed)); }
+      catch { /* El estado sigue vigente en memoria si el almacenamiento está bloqueado. */ }
+      render();
+    });
+  });
   document.querySelectorAll("[data-page]").forEach(
     (b) =>
       (b.onclick = () => {
