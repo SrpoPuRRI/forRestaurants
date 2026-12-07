@@ -229,6 +229,20 @@ Deno.serve(async (req) => {
     if (account.avatar_path?.startsWith(`${restaurantId}/accounts/${accountId}/`)) await db.storage.from("restaurant-assets").remove([account.avatar_path]);
     return reply(200, { success: true });
   }
+  if (action === "delete_account_photo") {
+    const accountId = String(body.auth_user_id ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(restaurantId) || !/^[0-9a-f-]{36}$/i.test(accountId)) return reply(400, { error: "invalid_account_photo_request" });
+    const { data: account, error: accountError } = await db.from("accounts").select("avatar_path").eq("auth_user_id", accountId).eq("restaurant_id", restaurantId).maybeSingle();
+    if (accountError || !account) return reply(404, { error: accountError?.message || "account_not_found" });
+    const path = account.avatar_path;
+    if (!path) return reply(200, { success: true, removed: false });
+    if (!path.startsWith(`${restaurantId}/accounts/${accountId}/`)) return reply(400, { error: "account_photo_path_invalid" });
+    const { error: clearError } = await db.from("accounts").update({ avatar_path: null }).eq("auth_user_id", accountId).eq("restaurant_id", restaurantId);
+    if (clearError) return reply(400, { error: `account_photo_clear_failed: ${clearError.message}` });
+    const { error: removeError } = await db.storage.from("restaurant-assets").remove([path]);
+    if (removeError) console.error("account_photo_storage_cleanup_failed", { restaurantId, accountId, message: removeError.message });
+    return reply(200, { success: true, removed: true, storage_cleaned: !removeError });
+  }
   if (action === "update_restaurant") {
     const name = String(body.name ?? "").trim();
     const removeLogo = body.remove_logo === "true";

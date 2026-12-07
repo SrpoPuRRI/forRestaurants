@@ -1,6 +1,6 @@
 // Workspaces opcionales: CRM demostrativo, Delivery próximamente, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket }) {
-  const data = { page: "", loading: false, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes" };
+  const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes" };
   const needs = () => state.restaurantNeeds || [];
   const has = (need) => needs().includes(need);
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
@@ -116,6 +116,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     if (failure) data.error = "No se pudo cargar Salón. Aplica la migración de espacios de trabajo y vuelve a intentarlo.";
     data.floors = (floors.data || []).map((floor) => ({ ...floor, doors: (floor.doors || []).map((door) => normalizeDoor(door, floor)), inset_cells: floor.inset_cells || [] })); data.tables = tables.data || []; data.service = queue.data || [];
     if (!data.floorId || !mapFloors().some((x) => x.id === data.floorId)) data.floorId = mapFloors()[0]?.id || "";
+    if (data.floors.length) data.loadedSalonRestaurantId = state.restaurantId;
     data.loading = false; if (!data.editingMap) refreshView();
   }
   async function loadKitchen({ prune = false } = {}) {
@@ -254,7 +255,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       return `<li>${readyCount > 0 ? `${readyCount} × ${name}` : `Sin unidades disponibles · ${name}`}${unavailableCount > 0 ? ` · ${unavailableCount} sin stock` : ""}</li>`;
     }).join("")}</ul><button class="btn primary" data-salon-delivered="${entry.id}">Marcar como entregado</button></article>`).join("") || '<div class="empty">No hay pedidos esperando entrega.</div>'}</div></section></div>`;
     const editor = `<div class="salon-editor-layout"><section class="panel salon-editor-canvas">${mapHead}${data.placingDoor ? '<p class="salon-map-hint">Selecciona un segmento del borde para colocar o quitar una puerta.</p>' : data.editorTool === "table" ? '<p class="salon-map-hint">Selecciona una celda vacía para colocar la mesa.</p>' : ""}${grid}</section>${editorTools}</div>`;
-    return `${data.error ? `<div class="inline-error" role="alert">${escText(data.error)}</div>` : ""}${data.editingMap && mapHasChanges() ? '<div class="salon-unsaved-banner">Cambios del mapa sin guardar</div>' : ""}${data.loading ? '<div class="stats-loading-bar">Actualizando Salón…</div>' : ""}${data.editingMap ? editor : viewer}`;
+    return `${data.error ? `<div class="inline-error" role="alert">${escText(data.error)}</div>` : ""}${data.editingMap && mapHasChanges() ? '<div class="salon-unsaved-banner">Cambios del mapa sin guardar</div>' : ""}${data.loading && data.loadedSalonRestaurantId !== state.restaurantId ? '<div class="stats-loading-bar">Actualizando Salón…</div>' : ""}${data.editingMap ? editor : viewer}`;
   }
   function headerButton() {
     if (state.page !== "salon") return "";

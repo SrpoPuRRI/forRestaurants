@@ -10,7 +10,7 @@ import createOrderFlow from "./order-flow.js?v=20261205-culqi-shared-v1";
 import createStatistics from "./statistics.js?v=20261207-cash-shift-stats-v1";
 import createCashier from "./cashier.js?v=20261205-culqi-shared-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261206-bank-removal-fix-v7";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261130-salon-location-ui-v10";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -160,6 +160,7 @@ const s = {
   restaurantLogoPath: null,
   restaurantLogoUrl: null,
   restaurantLogoEnabled: true,
+  userAvatarUrl: null,
   site: "Centro",
   page: "orders",
   category: "Todos",
@@ -454,7 +455,7 @@ async function loadAuthenticatedProfile(user) {
   const { data: profile, error } = await supabase
     .from("accounts")
     .select(
-      "auth_user_id,restaurant_id,role_ids,assistance_id,username,display_name,location_id,is_active,must_change_password",
+      "auth_user_id,restaurant_id,role_ids,assistance_id,username,display_name,avatar_path,location_id,is_active,must_change_password",
     )
     .eq("auth_user_id", user.id)
     .single();
@@ -509,6 +510,12 @@ async function loadAuthenticatedProfile(user) {
   }
   s.username = profile.username;
   s.user = profile.display_name;
+  s.userAvatarUrl = null;
+  const ownAvatarPath = profile.avatar_path;
+  if (typeof ownAvatarPath === "string" && ownAvatarPath.startsWith(`${restaurant.id}/accounts/${profile.auth_user_id}/`)) {
+    const { data: avatar } = await supabase.storage.from("restaurant-assets").createSignedUrl(ownAvatarPath, 86400);
+    s.userAvatarUrl = avatar?.signedUrl || null;
+  }
   s.role = isAdmin ? "Administrador" : "Empleado";
   s.roleKey = isAdmin
     ? "admin"
@@ -765,6 +772,7 @@ function shell() {
     `<div><button type="button" class="nav-label sidebar-workspace-toggle sidebar-collapse-toggle" data-sidebar-toggle aria-label="${s.sidebarCollapsed ? "Expandir menú desde Espacio de trabajo" : "Colapsar menú desde Espacio de trabajo"}" title="${s.sidebarCollapsed ? "Expandir menú" : "Colapsar menú"}" aria-expanded="${!s.sidebarCollapsed}"><span>Espacio de trabajo</span></button><nav class="nav">` +
     nav(false) +
     '</nav></div><div class="profile"><div class="avatar">' +
+    (s.userAvatarUrl ? `<img src="${esc(s.userAvatarUrl)}" alt="Foto de ${esc(s.user)}">` :
     esc(
       (s.user || "")
         .split(" ")
@@ -772,7 +780,7 @@ function shell() {
         .join("")
         .slice(0, 2)
         .toUpperCase(),
-    ) +
+    )) +
     '</div><div><div class="person">' +
     esc(s.user) +
     '</div><div class="meta">' +
@@ -949,7 +957,7 @@ async function loadAccounts() {
     supabase
       .from("accounts")
       .select(
-        "auth_user_id,restaurant_id,username,display_name,role_ids,schedule_ids,assistance_id,location_id,is_active,locations(name)",
+        "auth_user_id,restaurant_id,username,display_name,avatar_path,role_ids,schedule_ids,assistance_id,location_id,is_active,locations(name)",
       )
       .eq("restaurant_id", s.restaurantId)
       .order("display_name"),
@@ -1017,6 +1025,17 @@ async function loadAccounts() {
   const accountRows = (accountsResult.data || []).filter(
     (item) => item.is_active,
   );
+  const avatarPaths = accountRows
+    .filter((account) => typeof account.avatar_path === "string" && account.avatar_path.startsWith(`${s.restaurantId}/accounts/${account.auth_user_id}/`))
+    .map((account) => account.avatar_path);
+  const avatarUrlsByPath = new Map();
+  if (avatarPaths.length) {
+    const { data: signedAvatars, error: avatarError } = await supabase.storage
+      .from("restaurant-assets")
+      .createSignedUrls([...new Set(avatarPaths)], 86400);
+    if (avatarError) console.warn("No se pudieron mostrar las fotos de las cuentas", avatarError);
+    for (const avatar of signedAvatars || []) if (avatar.path && avatar.signedUrl) avatarUrlsByPath.set(avatar.path, avatar.signedUrl);
+  }
   s.accounts = accountRows.map((a) => {
     const roleIds = Array.isArray(a.role_ids) ? a.role_ids : [];
     const accountRoles = roleIds.map((id) => roleById.get(id)).filter(Boolean);
@@ -1035,6 +1054,7 @@ async function loadAccounts() {
       auth_user_id: a.auth_user_id,
       username: a.username,
       display_name: a.display_name,
+      avatar_url: avatarUrlsByPath.get(a.avatar_path) || "",
       role_ids: roleIds,
       role_keys: accountRoles.map((role) => role.key),
       role: accountRoles.some((role) => role.key === "admin")
@@ -1160,9 +1180,11 @@ function account() {
                   : "")
               : "Pendiente";
       return (
-        '<tr><td><div class="personcell"><span class="mini">' +
-        esc(initials) +
-        "</span><span><strong>" +
+        '<tr><td><div class="personcell">' +
+        (a.avatar_url
+          ? '<img class="mini account-avatar-photo" src="' + esc(a.avatar_url) + '" alt="Foto de ' + esc(a.display_name) + '">'
+          : '<span class="mini">' + esc(initials) + '</span>') +
+        "<span><strong>" +
         esc(a.display_name) +
         (!a.is_active ? ' <span class="meta">(desactivada)</span>' : "") +
         (self ? ' <span class="meta">(tú)</span>' : "") +

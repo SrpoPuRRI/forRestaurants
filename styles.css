@@ -2370,3 +2370,7 @@ button.salon-map-cell{cursor:default}
 
 /* Resumen operativo de las cajas actualmente abiertas en Estadísticas. */
 .stats-open-cash-panel{margin:0 0 15px}.stats-open-cash-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px}.stats-open-cash-card{min-width:0;border:1px solid var(--line);border-radius:13px;padding:14px;background:color-mix(in srgb,var(--white) 88%,var(--coffee) 12%)}.stats-open-cash-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:11px;border-bottom:1px solid var(--line)}.stats-open-cash-heading strong{font:700 13px Manrope}.stats-open-cash-heading span,.stats-open-cash-metrics span{font-size:10px;color:var(--muted)}.stats-open-cash-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:12px 16px;padding-top:12px}.stats-open-cash-metrics>div{display:grid;gap:4px;min-width:0}.stats-open-cash-metrics strong{font:700 13px Manrope;overflow-wrap:anywhere}@media(max-width:520px){.stats-open-cash-heading{align-items:flex-start;flex-direction:column}.stats-open-cash-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.mini.account-avatar-photo{display:block;object-fit:cover}
+@media(min-width:1081px){body:not(.device-tablet) .orders-workspace>.layout.with-order{grid-template-columns:minmax(0,1fr) 418px}}
