@@ -281,15 +281,12 @@ al aplicar la migración. Consulte la [documentación oficial de Supabase Cron](
   por `create_open_order`/`update_open_order`; los eventos de cocina/salón
   conservan el objeto de cola, la entrada de origen y los productos que ya
   acompañan esos eventos.
-- La modalidad automática crea tareas para BPrint. La vista de impresión
-  manual del navegador sigue pendiente; mientras no se implemente, las rutas
-  manuales fallan con un estado explícito en el reporte y no se presentan como
-  impresas.
+- La impresión de producción es automática mediante BPrint. No existe una vista
+  imprimible ni un flujo de impresión manual desde el navegador.
 
 ### Opciones de salida
 
-- **Manual:** la modalidad se configura en el flujo/ruta, no al crear el punto. Falta completar el renderizador de formatos y la vista imprimible del navegador.
-- **Automática:** crea trabajos y los entrega a un agente local o integración compatible. La arquitectura WPF de BPrint para múltiples impresoras, presencia por lotes, leases, reclamo y reporte de resultados está implementada; el usuario confirmó que la impresión de prueba está lista. BPrint queda cerrado como arquitectura, con protocolo de publicación pendiente de firma Authenticode mediante Velopack, verificación de paquetes/hashes y confirmación de Edge Function.
+- **Automática:** crea trabajos y los entrega al agente local BPrint. El flujo completo de software y la impresión de prueba mediante impresoras virtuales se ejecutaron con éxito; el archivo binario de salida confirmó que el trabajo llegó al simulador. Falta validar el resultado en modelos de impresora física.
 
 La impresión es un módulo desacoplado de SUNAT. Los puntos, formatos, flujos y la cola no guardan RUC, credenciales PSE/OSE ni configuración fiscal. El módulo SUNAT/PSE del POS es responsable de construir el comprobante, verificar su validez y autenticidad, y decidir si se acepta o rechaza antes de emitir el evento de negocio correspondiente.
 
@@ -297,7 +294,7 @@ El contrato es unidireccional: una vez que un evento de impresión recibe un QR,
 
 ### Emisión de comprobantes electrónicos (SUNAT/PSE)
 
-SUNAT no se implementa en esta etapa. Configuración muestra únicamente una tarjeta **Configuración SUNAT — Próximamente**, separada de **Sistemas de Impresión**. No hay formulario, credenciales, PSE ni emisión todavía. Cuando se implemente, pertenecerá al ciclo de movimientos y no será una propiedad de los puntos o flujos de impresión.
+SUNAT sigue sin emisión funcional y permanece separada de **Sistemas de Impresión**. Configuración tiene un prototipo visual con borradores para datos del emisor y conexión PSE; esos valores no se guardan, no contienen credenciales reales y no habilitan emisión. B&W integrará un PSE acreditado, no prestará el servicio como PSE propio. La emisión pertenecerá al ciclo del pedido pagado y los movimientos; no será una propiedad de los puntos o flujos de impresión.
 
 - El restaurante configura y autoriza un PSE (o, en una etapa futura, otra modalidad SEE compatible). La integración transmite la solicitud de emisión y recibe el resultado; el estado del documento y su referencia quedan asociados al movimiento que lo originó.
 - Los movimientos deben distinguir al menos `not_sent`, `sent`, `accepted` y `rejected`, junto con identificadores, timestamps, respuesta/constancia y documento electrónico necesarios para trazabilidad. El rechazo no convierte la impresión en fallida: es un resultado tributario del movimiento y debe informarse al usuario.
@@ -326,34 +323,21 @@ Lista inicial deliberadamente genérica, sujeta a revisión del producto:
 
 Los trabajos contienen un `payload` JSON con una instantánea del evento y una instantánea de ruta/formato para que cambios futuros de configuración no alteren trabajos ya encolados. La base limita la clave a los eventos implementados; habilitar `cpe_accepted` requiere actualizar la validación en base, el emisor y el manejo del documento aprobado. Esta clave es una decisión de producto documentada, no un evento ya soportado.
 
-## Siguiente etapa: decidir eventos y reintentos
+## Eventos y recuperación de impresión
 
-El flujo de impresión se considera **pseudo completo**: la configuración, el
-motor web, la cola y el agente BPrint permiten recorrer el ciclo de software,
-pero quedan por cerrar decisiones de producto sobre qué eventos merecen una
-impresión y cómo recuperar tareas fallidas. La tabla anterior queda como el
-conjunto inicial de trabajo; se conserva sin añadir nuevas claves hasta revisar
-los eventos y estados reales de Caja, Pedidos, Cocina, Salón, Delivery y
-movimientos.
+El flujo de impresión ya cuenta con eventos escuchables y política para
+recuperar/reintentar trabajos fallidos. No se debe volver a presentar esa
+política como pendiente.
 
-Hoy una tarea `failed` es terminal. El reporte del run indica el error y al
-aceptarlo se eliminan sus filas de tarea; no hay una acción para reintentar una
-comanda fallida. `manual_reprint` puede producir una nueva solicitud desde un
-movimiento, pero no constituye un reintento selectivo de una tarea fallida y no
-debe confundirse con la corrección del movimiento original.
+La acción de impresión directamente desde un pedido publicado es una acción
+separada del evento automático del pedido. Su botón de encabezado está reservado
+solo para pedidos publicados y permanece deshabilitado mientras se termina de
+pulir esa ruta en Black&White. No se debe confundir este trabajo pendiente con
+BPrint: el agente ya completó correctamente el flujo virtual automático.
 
-El diseño de reintentos queda pendiente. Debe decidir al menos: reintentar solo
-las tareas fallidas sin repetir las exitosas; qué errores son recuperables
-(por ejemplo, impresora temporalmente inactiva o sin papel); quién puede
-solicitarlo; si se requiere confirmación; cuántos intentos y qué espera entre
-ellos; cómo se conserva el historial y el vínculo con el evento/run original; y
-cómo se comunica que una tarea podría haberse impreso físicamente aunque se haya
-perdido su confirmación. No se debe reencolar todo el run ni crear un movimiento
-financiero nuevo para reintentar una comanda.
-
-Orden de trabajo acordado: primero revisar y cerrar el catálogo de eventos
-escuchables manteniendo esta propuesta como punto de partida; luego definir el
-modelo y la experiencia de reintento antes de implementarlos.
+La prueba de impresión virtual confirmó el recorrido del software hasta la
+salida ESC/POS del simulador. La validación que falta es física: comprobar
+conexión, papel, corte y representación en impresoras reales compatibles.
 
 ## API de aplicación
 
@@ -381,7 +365,9 @@ Referencias técnicas: [guía Epson TM-T20III](https://files.support.epson.com/p
 - Implementado en el código local: alta de punto con nombre e ID, validación de pertenencia al restaurante en UI y RPC, bloqueo de doble enlace, y vista de solo lectura con metadatos/estado de BPrint. SUNAT aparece como característica **Próximamente**, sin implementación funcional. También existen editores de flujos y formatos, cola idempotente, `printTicket()`, registro seguro de dispositivos, estados y monitor web.
 - Requiere las migraciones de impresión 007–011, `202611150001_printing_devices_and_operations.sql` y `202611240001_printing_agent_leases.sql`, además de publicar el frontend. El usuario confirmó que aplicó la migración de leases; el estado remoto no se verificó desde este entorno.
 - BPrint para Windows implementa el agente de escritorio multiimpresora y su impresión de prueba está lista, según confirmó el usuario. El usuario dio por cerrado el alcance arquitectónico de BPrint y generó el paquete 1.0.2 sin Authenticode para distribuir con aviso de Windows; Setup, MSI y hashes están en `F:\PROYECTOS\BPrint\installer\artifacts`. No se declara compatibilidad física certificada sin probar impresoras reales.
-- El sistema de impresión queda en estado pseudo completo. La siguiente etapa de producto es revisar los eventos escuchables propuestos y diseñar reintentos selectivos para tareas `failed`; no hay reintento de una comanda desde la interfaz actualmente. La integración SUNAT/PSE queda aplazada y separada, no bloquea el flujo automático.
+- El ciclo de impresión virtual funcionó de extremo a extremo y la política de
+  reintentos ya está implementada. La comprobación pendiente es con impresoras
+  físicas. SUNAT/PSE permanece aplazada y separada; no bloquea la impresión.
 - `restaurant_receipt_templates` se conserva durante el despliegue como tabla heredada, de solo compatibilidad. Nuevas escrituras deben usar `printing_ticket_templates`.
 
 ### Compatibilidad de datos heredados
@@ -670,11 +656,10 @@ dispositivos.
   exactamente una vez.
 - La web presenta un reporte cuando las tareas del run quedan terminales. Aceptar
   elimina las tareas de esa ejecución y conserva el resumen según el flujo actual.
-- El requisito es que ese reporte aparezca solo a la cuenta motor. El RPC local
-  actual devuelve todos los reportes no aceptados a cada sesión del restaurante;
-  el filtrado/autorización por motor está pendiente y debe corregirse.
-- La salida manual desde el navegador sigue pendiente; no confundirla con el
-  transporte automático BPrint.
+- El reporte de impresión se entrega únicamente a la cuenta que actuó como
+  motor del flujo; las demás sesiones del restaurante no lo reciben.
+- No hay impresión manual desde el navegador; BPrint gestiona la impresión
+  automáticamente.
 
 ## Estado y trabajo pendiente por lado
 
@@ -697,22 +682,24 @@ dispositivos.
   sus rutas ejecutables; requiere las migraciones `202611270011` y
   `202611270012` además del motor implementado en `202611270005` a
   `202611270010`. La `012` corrige una ambigüedad PL/pgSQL de la RPC del editor.
-- Falta completar la salida manual desde el navegador: renderizar el formato
-  elegido y abrir/imprimir la vista adecuada desde el dispositivo.
+- No existe una vista imprimible del navegador. La impresión se gestiona
+  automáticamente mediante BPrint; queda pendiente la validación con hardware
+  físico.
 - En una etapa posterior, mover la captura de cada evento dentro de la misma
   RPC que confirma el pedido, pago o cambio de estado. La cola ya es durable
   desde `enqueue_print_event`, pero una pérdida de sesión en el pequeño
   intervalo entre la operación comercial y esta llamada puede dejar el cambio
   comercial sin su evento de impresión.
-- Revisar en entorno de pruebas el ciclo de evento, selección del motor,
-  materialización en orden, reclamo BPrint, reporte y aceptación. La revisión
-  estática del código no sustituye esa prueba integrada.
+- La revisión pendiente es física: confirmar la impresión, alimentación de
+  papel, corte, red/USB y representación del ticket en modelos reales.
 - Mantener las columnas históricas `printing_points.sunat_enabled` y
   `sunat_config` fuera del flujo web activo; su retiro de base se decidirá con
   una migración compatible posterior.
-- Confirmar que la Edge Function `printing-device-provision` y sus permisos
-  estén desplegados en el proyecto destino y probar el contrato web–BPrint.
+- El recorrido de software entre la app web, Supabase y BPrint se confirmó con
+  impresoras virtuales. Falta la comprobación de impresión física en equipos
+  reales compatibles.
 
-La arquitectura del editor y del motor ya está descrita e implementada en la
-base y en la app web. Antes de ofrecerlo a clientes, falta probar el recorrido
-integrado en Supabase con BPrint y completar la modalidad manual del navegador.
+La arquitectura del editor y del motor está implementada en la base y en la app
+web. La ejecución virtual completa fue satisfactoria. La siguiente comprobación
+pendiente es imprimir desde BPrint en impresoras físicas y confirmar el
+comportamiento por modelo.

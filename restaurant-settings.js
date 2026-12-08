@@ -6,6 +6,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   let savedSettingsSnapshot = null;
   let settingsSaving = false;
   let logoVisibilitySupported = false;
+  let sunatPrototypeOpen = false;
   let paymentLocations = [];
   let paymentLocationMap = {};
   const pendingBankRemovals = new Map();
@@ -22,6 +23,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     { key: "bank_account_2", label: "Cuenta bancaria 2", manual: false, automatic: true, bank: true },
     { key: "bank_account_3", label: "Cuenta bancaria 3", manual: false, automatic: true, bank: true },
   ];
+  const bankMethodKeys = new Set(methods.filter((method) => method.bank).map((method) => method.key));
   const normalizePaymentConfiguration = (value = {}) => ({
     bank_accounts: {
       ...(value?.bank_accounts || {}),
@@ -48,7 +50,14 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     }
     paymentLocationMap[key] = [];
   };
-  const paymentEnabled = (key) => key === "cash" || Boolean(paymentInput(key, "enabled")?.checked ?? state.paymentSettings?.[key]?.enabled);
+  const paymentEnabled = (key) => {
+    if (key === "cash") return true;
+    const enabled = Boolean(paymentInput(key, "enabled")?.checked ?? state.paymentSettings?.[key]?.enabled);
+    if (!enabled || !bankMethodKeys.has(key)) return enabled;
+    const nameInput = paymentInput(key, "name");
+    const savedName = state.restaurantSettings?.payment_configuration?.bank_accounts?.[key]?.name;
+    return Boolean(String(nameInput ? nameInput.value : savedName || "").trim());
+  };
   const paymentManual = (key) => key === "cash" || Boolean(paymentInput(key, "manual")?.checked ?? state.paymentSettings?.[key]?.manual_enabled);
   const paymentAutomatic = (key) => Boolean(paymentInput(key, "automatic")?.checked ?? state.paymentSettings?.[key]?.automatic_enabled);
   const paymentName = (key) => paymentInput(key, "name")?.value ?? state.restaurantSettings?.payment_configuration?.bank_accounts?.[key]?.name ?? "";
@@ -961,7 +970,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       ? `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Delivery</div><div class="meta">Configura cuándo los pedidos de Delivery se integran a Cocina.</div></div></div>${check("delivery_kitchen_after_virtual_payment", "Delivery entra a Cocina cuando se confirma su pago virtual", v.delivery_kitchen_after_virtual_payment)}</section>`
       : comingSoon("Delivery");
     const printingSection = needs.includes("printing_systems") ? renderPrintingSettings() : "";
-    const sunatComingSoon = `<section class="panel settings-panel settings-coming-soon sunat-coming-panel"><div class="sunat-coming-copy"><div class="panel-title">SUNAT</div><div class="meta">Has desactivado la conexión con SUNAT</div></div><button type="button" class="sunat-coming-switch" role="switch" aria-checked="false" aria-label="Conexión con SUNAT próximamente" data-sunat-coming-soon><i aria-hidden="true"></i></button></section>`;
+    const sunatLocationFields = paymentLocations.map((location) => `<div class="sunat-location-row"><strong>${esc(location.name)}</strong><label class="settings-field">Código de establecimiento<input data-sunat-draft maxlength="4" placeholder="0000" aria-label="Código de establecimiento de ${esc(location.name)}"></label><label class="settings-field">Serie de boleta<input data-sunat-draft maxlength="4" placeholder="B001" aria-label="Serie de boleta de ${esc(location.name)}"></label><label class="settings-field">Serie de factura<input data-sunat-draft maxlength="4" placeholder="F001" aria-label="Serie de factura de ${esc(location.name)}"></label></div>`).join("");
+    const sunatComingSoon = `<section class="panel settings-panel sunat-settings-panel"><div class="sunat-settings-head"><div><div class="panel-title">SUNAT</div><div class="meta">Datos fiscales y proveedor de emisión electrónica.</div></div><button type="button" class="sunat-coming-switch ${sunatPrototypeOpen ? "is-on" : ""}" role="switch" aria-checked="${sunatPrototypeOpen}" aria-label="Mostrar configuración SUNAT" data-sunat-prototype-toggle><i aria-hidden="true"></i></button></div><div class="sunat-prototype-content" data-sunat-prototype-content ${sunatPrototypeOpen ? "" : "hidden"}><div class="sunat-prototype-notice"><strong>Modelo de configuración</strong><span>Esta pantalla aún no guarda datos ni emite comprobantes.</span></div><div class="sunat-config-grid"><section class="sunat-config-card"><div><h3>Datos del emisor</h3><p class="meta">Información tributaria del restaurante.</p></div><div class="sunat-emitter-grid"><label class="settings-field">RUC<input data-sunat-draft inputmode="numeric" maxlength="11" placeholder="11 dígitos"></label><label class="settings-field">Razón social<input data-sunat-draft maxlength="200" placeholder="Nombre registrado en SUNAT"></label><label class="settings-field sunat-address-field">Domicilio fiscal<input data-sunat-draft maxlength="240" placeholder="Dirección fiscal declarada"></label><label class="settings-field">Correo para comprobantes<input data-sunat-draft type="email" maxlength="200" placeholder="correo@restaurante.pe"></label></div><div class="sunat-location-list"><strong>Sedes y series</strong><p class="meta">Cada sede emisora necesita su código de establecimiento y las series que utilizará.</p>${sunatLocationFields || '<div class="empty">Primero registra una sede para configurar su establecimiento.</div>'}</div></section><section class="sunat-config-card sunat-provider-card"><div><h3>Conexión con un PSE</h3><p class="meta">B&amp;W se conectará con un proveedor acreditado para emitir en nombre del restaurante.</p></div><div class="sunat-provider-status"><span class="sunat-provider-dot" aria-hidden="true"></span><div><strong>Proveedor por elegir</strong><span>La conexión y sus credenciales dependen del PSE seleccionado.</span></div></div><label class="settings-field">Proveedor de emisión<select data-sunat-draft disabled><option>Se definirá al elegir el PSE</option></select></label><div class="sunat-provider-credentials"><strong>Acceso al proveedor</strong><p class="meta">No solicites ni pegues credenciales aquí todavía. Primero elegiremos un PSE acreditado y confirmaremos su API, ambiente de pruebas y requisitos.</p><button type="button" class="btn secondary" data-sunat-provider-info>Revisar requisitos del PSE</button></div><p class="meta sunat-security-note">Cuando se implemente, las credenciales se enviarán directamente al servidor y no serán visibles desde Setter.</p></section></div></div></section>`;
     const settingsSwitch = (key, label, checked) => `<label class="module-switch-option"><span>${label}</span><span class="module-switch"><input type="checkbox" data-setting="${key}" ${checked ? "checked" : ""}><i aria-hidden="true"></i></span></label>`;
     const moduleSettings = (needs.includes("kitchen") || needs.includes("salon"))
       ? `<section class="panel settings-panel kitchen-salon-panel"><div class="panel-head"><div class="panel-title">Cocina y Salón</div></div><div class="kitchen-salon-layout"><div class="kitchen-salon-block"><div class="kitchen-salon-block-title">Integración de pedidos</div><div class="kitchen-salon-integration-grid">${needs.includes("kitchen") ? `<label class="settings-field">Cocina integra pedidos desde<select data-setting="kitchen_entry_mode"><option value="open" ${v.kitchen_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.kitchen_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}${needs.includes("salon") ? `<label class="settings-field">Salón integra pedidos desde<select data-setting="salon_entry_mode"><option value="open" ${v.salon_entry_mode === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.salon_entry_mode === "paid" ? "selected" : ""}>Pedido pagado</option></select></label>` : ""}</div></div>${needs.includes("salon") ? `<div class="kitchen-salon-block"><div class="kitchen-salon-block-title">Edición del mapa</div><div class="module-switch-grid">${settingsSwitch("salon_waiter_map_edit", "Mesero puede editar el mapa", v.salon_waiter_map_edit)}${settingsSwitch("salon_host_map_edit", "Portero puede editar el mapa", v.salon_host_map_edit)}${settingsSwitch("salon_show_seats", "Mostrar cantidad de sillas por piso", v.salon_show_seats)}</div></div>` : ""}${needs.includes("kitchen") ? `<div class="kitchen-bar-setting">${settingsSwitch("kitchen_has_separate_bar", "Tengo una barra separada de la cocina", v.kitchen_has_separate_bar)}</div>` : ""}</div></section>`
@@ -2164,7 +2174,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const active = paymentInput(method.key, "enabled")?.checked;
       const name = paymentInput(method.key, "name")?.value.trim() || "";
       const locationIds = String(paymentInput(method.key, "locations")?.value || "").split(",").filter(Boolean);
-      if (active && (!name || locationIds.length === 0 || !paymentInput(method.key, "automatic")?.checked)) {
+      if (active && name && (locationIds.length === 0 || !paymentInput(method.key, "automatic")?.checked)) {
         toast(`Completa el nombre, las sedes y el ecosistema de ${method.label} antes de guardar.`);
         return;
       }
@@ -2264,6 +2274,9 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
           continue;
         }
         if (method.bank && !name) {
+          const hasStoredMethod = Boolean(state.paymentSettings?.[method.key]);
+          const hasStoredAccount = Boolean(state.restaurantSettings?.payment_configuration?.bank_accounts?.[method.key]?.name);
+          if (!hasStoredMethod && !hasStoredAccount) continue;
           const { error: removeError } = await supabase.rpc("remove_bank_payment_method", { p_method_key: method.key });
           if (removeError) throw removeError;
           clearBankPaymentDraft(method.key);
@@ -2332,7 +2345,13 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       saveButton.dataset.settingsSaveBound = "true";
       saveButton.addEventListener("click", save);
     }
-    document.querySelector("[data-sunat-coming-soon]")?.addEventListener("click", () => toast("La conexión con SUNAT estará disponible próximamente."));
+    document.querySelector("[data-sunat-prototype-toggle]")?.addEventListener("click", (event) => {
+      sunatPrototypeOpen = !sunatPrototypeOpen;
+      event.currentTarget.classList.toggle("is-on", sunatPrototypeOpen);
+      event.currentTarget.setAttribute("aria-checked", String(sunatPrototypeOpen));
+      document.querySelector("[data-sunat-prototype-content]")?.toggleAttribute("hidden", !sunatPrototypeOpen);
+    });
+    document.querySelector("[data-sunat-provider-info]")?.addEventListener("click", () => toast("Primero elegiremos un PSE acreditado y confirmaremos sus requisitos de integración."));
     bindColorSchemeCards();
     bindPrintingSettings();
     bindPaymentCards();

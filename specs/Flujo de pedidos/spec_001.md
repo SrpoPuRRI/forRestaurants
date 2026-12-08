@@ -26,6 +26,14 @@ Flujo de pedidos siempre está disponible. Las necesidades opcionales pueden cam
 - El flujo de impresión de Kffe’to POS no se adopta como diseño predeterminado.
 - Las opciones llamadas antes «importe mínimo/máximo» no limitan el pago. Son indicadores de pedido de menor/mayor importe en Estadísticas y no pueden bloquear ni rechazar un cobro.
 
+### Acciones del encabezado del pedido
+
+- El encabezado muestra las acciones en este orden: **Imprimir**, **Promociones** y **Notas**, omitiendo las que no correspondan.
+- **Imprimir** solo se muestra para un pedido publicado. La acción está reservada y deshabilitada mientras se termina de pulir el algoritmo de impresión iniciado desde un pedido en Black&White; este pendiente no corresponde a BPrint ni modifica su impresión automática.
+- **Promociones** solo se muestra cuando la función de promociones está habilitada y hay al menos una promoción activa y disponible para la sede del pedido. La interfaz actual permite consultar esas promociones; su aplicación completa al pedido sigue pendiente.
+- Las reglas de promociones deben decidir si el descuento modifica el precio de una línea o el total, qué condiciones lo habilitan y cómo se calcula con cantidades mayores o varias unidades (por ejemplo, una unidad frente a cuatro o seis). No se debe asumir que cada unidad mantiene el mismo precio promocional sin definir esas reglas.
+- **Notas** permanece disponible para pedidos nuevos y publicados.
+
 ### Métodos y canales de pago por sede
 
 La caja y el pago de pedidos ofrecen solo métodos habilitados globalmente y asignados a la sede del pedido o del turno. Efectivo es obligatorio y está disponible en todas las sedes activas. Si se deshabilita un método o se quita una sede de su lista, deja de ofrecerse para nuevos ingresos y pagos manuales allí; la base vuelve a validar la disponibilidad al crear una transacción. Los ingresos que ya existen en una caja pueden seguir anexándose a un pedido de su propia sede aunque el método haya sido deshabilitado después. Los registros históricos y sus snapshots nunca cambian por editar la configuración.
@@ -140,7 +148,9 @@ El registro vigente persiste cada pedido pagado con su timestamp, total y desglo
 - El total del pedido pagado es igual a la suma de los importes usados. Cada importe y el total se representan con precisión de dos decimales, sin cálculos monetarios de punto flotante.
 - Un pedido pagado puede tener un solo importe ocupado o varios cuando se paga en partes. Los importes vacíos no cuentan para el total.
 
-La descripción anterior de las diez posiciones como métodos/importe directos se conserva para interpretar datos históricos. Para cobros nuevos rige la semántica de ingresos de Caja anexados descrita arriba. La UI admite hasta tres cuentas; aplicar `202612040002_third_bank_account_and_payment_breakdown.sql` habilita la tercera clave en la base. Culqi automático tiene implementación inicial local; falta aplicar la migración, desplegar la función y configurar el webhook del comercio. Izipay, Niubiz y correcciones externas siguen pendientes.
+La descripción anterior de las diez posiciones como métodos/importe directos se conserva para interpretar datos históricos. Para cobros nuevos rige la semántica de ingresos de Caja anexados descrita arriba. La UI admite hasta tres cuentas; aplicar `202612040002_third_bank_account_and_payment_breakdown.sql` habilita la tercera clave en la base. Culqi automático cuenta con una implementación inicial. La validación física y su preparación para producción están pendientes: soporte de Culqi revisará el comercio y ayudará a acordar un método de prueba que no requiera compras innecesarias ni cobros ficticios entre cuentas propias. Izipay, Niubiz y correcciones externas siguen pendientes.
+
+En Culqi, el ingreso automático actual no queda restringido a una sede por el identificador del producto: se publica a todas las sedes asociadas a la integración. Cuando una sede anexa el ingreso a un pedido, queda vinculado y las otras sedes ya no pueden anexarlo. La interfaz de Culqi sugiere que cada producto de cobro tiene un identificador; queda como posible mejora, sujeta a documentación y pruebas, usar ese ID para filtrar los ingresos por producto y conceder acceso solo a las sedes correspondientes. No asumir que el ID llega de forma fiable en el webhook o en la consulta del cargo hasta verificarlo.
 
 **Política de pagos automáticos:** Black&White solo soportará confirmaciones automáticas provenientes de productos aprobados de los ecosistemas Culqi, Izipay o Niubiz. La confirmación debe llegar mediante un mecanismo autorizado del proveedor y quedar vinculada de forma verificable a la operación correspondiente. No se soporta inferir pagos ni escuchar notificaciones de una app, SMS, correo, captura de pantalla o movimientos bancarios externos. Los abonos directos a una cuenta receptora, incluidos Yape y Plin, son manuales salvo que la transacción se haya iniciado mediante un producto aprobado e integrado de esos ecosistemas. Ese producto solo confirma su propia operación; no habilita la escucha de otros abonos directos.
 

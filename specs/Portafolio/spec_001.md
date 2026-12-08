@@ -21,6 +21,8 @@ Una entrada DNS por sí sola no redirige una visita web. La redirección se conf
 
 ## Contenido y diseño
 
+La navegación principal incluye una vista independiente **Integraciones**. Debe explicar en lenguaje accesible que Black&White es una aplicación web utilizable desde computadoras, tablets y celulares, incluidos dispositivos iOS; resumir el modelo de cobros automáticos mediante los ecosistemas aprobados Culqi, Izipay y Niubiz (B&W registra confirmaciones, no cobra ni sustituye el terminal); y presentar la emisión SUNAT como una conexión de B&W con un PSE autorizado, no como un servicio PSE propio. Plin permanece manual. No se debe presentar como seleccionado un proveedor PSE hasta que se confirme la elección y sus condiciones.
+
 El sitio tendrá como audiencia principal a dueños y administradores de restaurantes que evalúan un sistema POS. El contenido debe explicar el valor del producto con lenguaje directo y mostrar una identidad visual coherente con Black&White. También funcionará como página comercial informativa con opciones y recomendaciones de hardware.
 
 Antes de considerar terminado el sitio, se definirán y revisarán como mínimo:

@@ -89,4 +89,4 @@ El administrador puede editar el plano. Mesero y Portero solo pueden hacerlo si 
 
 ## Pendiente
 
-Reservas, lista de espera, anfitriones, asignación de meseros, transferencias/divisiones de cuenta, permisos por acción y reglas de pedidos abiertos al combinar Cocina, Salón y Delivery se definen por separado. La cola del editor requiere validación final en una cuenta de producción después de aplicar la migración.
+Reservas, lista de espera, anfitriones, asignación de meseros, transferencias/divisiones de cuenta, permisos por acción y reglas de pedidos abiertos al combinar Cocina, Salón y Delivery se definen por separado. La cola del editor requiere validación final en una cuenta de producción después de aplicar la migración. También queda pendiente pulir el algoritmo de sillas y su comportamiento visual en los pisos.

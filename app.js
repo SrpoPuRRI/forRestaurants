@@ -6,10 +6,10 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261205-culqi-shared-v1";
+import createOrderFlow from "./order-flow.js?v=20261208-order-header-actions-v2";
 import createStatistics from "./statistics.js?v=20261207-cash-shift-stats-v1";
 import createCashier from "./cashier.js?v=20261205-culqi-shared-v1";
-import createRestaurantSettings from "./restaurant-settings.js?v=20261206-bank-removal-fix-v7";
+import createRestaurantSettings from "./restaurant-settings.js?v=20261208-sunat-setup-prototype-v1";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
@@ -396,12 +396,45 @@ function total(o) {
 
 // Muestra un mensaje temporal de confirmación al usuario.
 function toast(t) {
+  if (window.__bnwConnectionBlocked) return;
   let e = $("#toast");
   if (!e) return;
   e.textContent = t;
   e.classList.add("show");
+  // Keep notifications in the browser top layer so open dialogs and panels
+  // cannot cover them. Reopen the popover after later dialogs enter that layer.
+  if (typeof e.showPopover === "function") {
+    try {
+      if (e.matches(":popover-open")) e.hidePopover();
+      e.showPopover();
+      if (!s.toastLayerObserver) {
+        s.toastLayerObserver = new MutationObserver(() => {
+          const current = $("#toast");
+          if (!current || typeof current.showPopover !== "function") return;
+          try {
+            if (current.matches(":popover-open")) {
+              current.hidePopover();
+              current.showPopover();
+            }
+          } catch {}
+        });
+        s.toastLayerObserver.observe(document.body, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["open"],
+        });
+      }
+    } catch {}
+  }
   clearTimeout(s.timer);
-  s.timer = setTimeout(() => e.classList.remove("show"), 2000);
+  s.timer = setTimeout(() => {
+    e.classList.remove("show");
+    setTimeout(() => {
+      try {
+        if (e.matches(":popover-open")) e.hidePopover();
+      } catch {}
+    }, 220);
+  }, 2000);
 }
 
 // Muestra un diálogo interno y devuelve si el usuario confirmó la acción.
@@ -803,7 +836,7 @@ function shell() {
     (s.role === "Administrador" ? "admin-nav" : "") +
     '">' +
     nav(true) +
-    '</nav></div><div class="toast" id="toast" role="status"></div>'
+    '</nav></div><div class="toast" id="toast" popover="manual" role="status" aria-live="polite"></div>'
   );
 }
 // Selecciona y renderiza el contenido de la página activa.
