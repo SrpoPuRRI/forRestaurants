@@ -15,6 +15,7 @@ Este directorio contiene las especificaciones del producto y decisiones que guí
 - [Estadísticas](Estad%C3%ADsticas/spec_001.md)
 - [Catálogo](Cat%C3%A1logo/spec_001.md)
 - [Configuración](Configuraci%C3%B3n/spec_001.md)
+- [Integración SUNAT/PSE](SUNAT/spec_001.md): estado de la rama inicial, diagnóstico de acceso a tefacturo y pendientes antes de habilitar emisión o producción.
 - [Datáfonos y terminales de cobro](Datafonos.md): categorías de dispositivos y los cuatro modelos AllInOne objetivo de compatibilidad para Black&White.
 - [Decisiones pendientes por flujo](Pendientes%20por%20definir/spec_001.md): preguntas abiertas que debemos resolver antes de implementar cada módulo.
 - [Portafolio web](Portafolio/spec_001.md): alcance y publicación del sitio comercial de Black&White POS en GitHub Pages y su subdominio.

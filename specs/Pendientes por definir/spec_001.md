@@ -10,12 +10,13 @@ Este documento reúne las decisiones funcionales que todavía requieren conversa
 - Al quitar una necesidad, ¿qué hacemos con los roles que ya tienen asignados los empleados? Si se vuelve a activar, ¿se restauran?
 - ¿Cómo se administran las asignaciones de horarios y cómo se conserva su historial cuando cambian?
 
-## Asistencias
+## Asistencias: implementación local y verificación pendiente
 
-- ¿Qué información guarda cada marca además de empleado, hora y sede?
-- ¿Se registra entrada y salida, y cómo se corrigen marcas equivocadas?
-- ¿Quién puede marcar la asistencia de otra persona y bajo qué condiciones?
-- ¿Cómo se relaciona cada marca con el horario y la sede vigentes en ese momento?
+Las reglas funcionales están cerradas en [Cuentas](../Cuentas/spec_001.md#asistencia-turnos-y-mapa-de-calor). La implementación local de ocurrencias diarias, relación de marcas, estados, mapa mensual, notas, tarifas y cierre de turnos está en `202612130001_attendance_shift_workflow.sql`, `attendance-action` y la interfaz de Cuentas. No se mantienen preguntas funcionales abiertas para esos puntos.
+
+Antes de usarlo con cuentas reales, falta aplicar las migraciones `202612120001_account_location_shift_assignments.sql` y `202612130001_attendance_shift_workflow.sql`, desplegar `attendance-action` y verificar RLS, permisos, concurrencia, doble marcación, turnos nocturnos, múltiples ocurrencias por día, falta de entrada/salida, renovación y expiración del aviso de 60 segundos, inactividad de diez minutos, cierre cinco minutos antes del siguiente turno y cuentas desactivadas. También confirmar soporte de `pg_cron` para intervalos de 10 segundos en la instancia. Los detalles y límites están en la sección de verificación de Cuentas.
+
+Las marcas anteriores a las ocurrencias no se pueden enlazar de forma fiable y se muestran como histórico sin turno. El periodo de liquidación y el reinicio automático de la nota mensual siguen sin definirse; el importe actual es una estimación operativa, no una liquidación.
 
 ## Catálogo
 

@@ -11,13 +11,7 @@ const reply = (status: number, body: unknown) =>
 const normalize = (value: string) =>
   value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const validUsername = (value: string) => /^[a-z0-9._-]{1,49}$/.test(value);
-const validSchedule = (value: any) =>
-  Number.isInteger(Number(value?.weekday)) && Number(value.weekday) >= 0 && Number(value.weekday) <= 6 &&
-  /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(String(value?.starts_at ?? "")) &&
-  /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(String(value?.ends_at ?? "")) &&
-  String(value.starts_at) < String(value.ends_at);
-
-type Schedule = { weekday: number; starts_at: string; ends_at: string };
+type ShiftAssignment = { location_hour_id: string; work_minutes: number; match_shift_end: boolean };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -84,44 +78,45 @@ Deno.serve(async (req) => {
     return ids;
   };
 
-  const parseSchedules = (input: unknown): Schedule[] | null => {
-    if (!Array.isArray(input)) return null;
-    if (input.length > 21 || input.some((schedule) => !validSchedule(schedule))) return null;
-    const schedules = input.map((schedule: any) => ({
-      weekday: Number(schedule.weekday),
-      starts_at: String(schedule.starts_at).slice(0, 8),
-      ends_at: String(schedule.ends_at).slice(0, 8),
-    }));
-    const byDay = new Map<number, Schedule[]>();
-    for (const schedule of schedules) byDay.set(schedule.weekday, [...(byDay.get(schedule.weekday) || []), schedule]);
-    for (const day of byDay.values()) {
-      day.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-      for (let index = 1; index < day.length; index++) if (day[index].starts_at < day[index - 1].ends_at) return null;
+  const parseShiftAssignments = (input: unknown): ShiftAssignment[] | null => {
+    if (!Array.isArray(input) || input.length === 0) return null;
+    const assignments: ShiftAssignment[] = [];
+    const seen = new Set<string>();
+    for (const value of input as any[]) {
+      const id = String(value?.location_hour_id ?? "");
+      const minutes = Number(value?.work_minutes);
+      const matchShiftEnd = Boolean(value?.match_shift_end);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ||
+          seen.has(id) || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return null;
+      seen.add(id);
+      assignments.push({ location_hour_id: id, work_minutes: minutes, match_shift_end: matchShiftEnd });
     }
-    return schedules.filter((schedule, index) => schedules.findIndex((other) =>
-      other.weekday === schedule.weekday && other.starts_at === schedule.starts_at && other.ends_at === schedule.ends_at
-    ) === index);
+    return assignments;
+  };
+  const parseHourlyRate = (input: unknown): number | null | "invalid" => {
+    if (input === null || input === "" || typeof input === "undefined") return null;
+    const value = Number(input);
+    return Number.isFinite(value) && value >= 0 && value <= 100000 ? value : "invalid";
   };
 
-  const saveScheduleBlocks = async (schedules: Schedule[]) => {
-    const ids: string[] = [];
-    const created: string[] = [];
-    for (const schedule of schedules) {
-      const existing = await admin.from("account_schedules").select("id")
-        .eq("restaurant_id", restaurantId).eq("weekday", schedule.weekday)
-        .eq("starts_at", schedule.starts_at).eq("ends_at", schedule.ends_at).maybeSingle();
-      if (existing.error) return { ids, created, error: existing.error };
-      if (existing.data?.id) {
-        ids.push(existing.data.id);
-        continue;
-      }
-      const inserted = await admin.from("account_schedules")
-        .insert({ restaurant_id: restaurantId, ...schedule }).select("id").single();
-      if (inserted.error || !inserted.data?.id) return { ids, created, error: inserted.error || new Error("schedule_insert_failed") };
-      ids.push(inserted.data.id);
-      created.push(inserted.data.id);
-    }
-    return { ids, created, error: null };
+  const replaceShiftAssignments = async (authUserId: string, locationId: string, assignments: ShiftAssignment[]) => {
+    const { error } = await admin.rpc("staff_replace_account_shift_assignments", {
+      p_auth_user_id: authUserId,
+      p_restaurant_id: restaurantId,
+      p_location_id: locationId,
+      p_assignments: assignments,
+    });
+    return error;
+  };
+
+  const shiftErrorResponse = (error: any) => {
+    const message = String(error?.message || "");
+    if (/account_shift_not_available|account_shift_location_mismatch|account_shift_duration_exceeds_period/.test(message))
+      return reply(400, { error: "selected_shift_is_no_longer_available_or_duration_invalid" });
+    if (/account_shift_weekly_limit_exceeded/.test(message))
+      return reply(400, { error: "account_shift_weekly_limit_exceeded" });
+    if (/employee_requires_work_shift/.test(message)) return reply(400, { error: "employee_requires_valid_work_schedule" });
+    return reply(400, { error: "account_shift_assignments_save_failed", detail: message });
   };
 
   const validateLocation = async (value: unknown, required: boolean) => {
@@ -137,27 +132,23 @@ Deno.serve(async (req) => {
     const displayName = String(body.display_name ?? "").trim();
     const password = String(body.password ?? "");
     const roleIds = parseRoleIds(body.role_ids);
-    const schedules = parseSchedules(body.schedules);
     const isAdmin = Boolean(roleIds?.some((id) => rolesById.get(id)?.key === "admin"));
+    const shifts = isAdmin ? [] : parseShiftAssignments(body.shift_assignments);
     const locationId = await validateLocation(body.location_id, !isAdmin);
     if (!validUsername(username) || !displayName || password.length < 6)
       return reply(400, { error: "valid_username_display_name_and_password_required_min_6" });
     if (!roleIds) return reply(400, { error: "choose_only_roles_enabled_for_restaurant" });
+    const hourlyRate = parseHourlyRate(body.hourly_rate);
+    if (hourlyRate === "invalid") return reply(400, { error: "hourly_rate_invalid" });
     const { data: usernameMatch, error: usernameLookupError } = await admin.from("accounts").select("auth_user_id")
       .eq("username", username).eq("is_active", true).maybeSingle();
     if (usernameLookupError) return reply(500, { error: "username_lookup_failed" });
     if (usernameMatch) return reply(409, { error: "username_taken" });
     const archiveError = await archiveInactiveUsername(username);
     if (archiveError) return reply(500, { error: "inactive_username_archive_failed", detail: archiveError });
-    if (!schedules || (!isAdmin && schedules.length === 0))
+    if (shifts === null || (!isAdmin && shifts.length === 0))
       return reply(400, { error: "employee_requires_valid_work_schedule" });
     if (locationId === null) return reply(400, { error: "location_not_in_restaurant" });
-
-    const storedSchedules = await saveScheduleBlocks(schedules);
-    if (storedSchedules.error) {
-      if (storedSchedules.created.length) await admin.from("account_schedules").delete().in("id", storedSchedules.created);
-      return reply(400, { error: storedSchedules.error.message });
-    }
     const [local, domain] = baseEmail.split("@");
     const { data: created, error: createError } = await admin.auth.admin.createUser({
       email: `${local}+k-${username}@${domain}`,
@@ -166,7 +157,6 @@ Deno.serve(async (req) => {
       user_metadata: { account_type: "restaurant", username },
     });
     if (createError || !created.user) {
-      if (storedSchedules.created.length) await admin.from("account_schedules").delete().in("id", storedSchedules.created);
       if (/already registered|already been registered|already exists/i.test(createError?.message || "")) return reply(409, { error: "username_taken" });
       return reply(409, { error: createError?.message ?? "auth_user_creation_failed" });
     }
@@ -174,16 +164,31 @@ Deno.serve(async (req) => {
       auth_user_id: created.user.id,
       restaurant_id: restaurantId,
       role_ids: roleIds,
-      schedule_ids: storedSchedules.ids,
+      schedule_ids: [],
       username,
       display_name: displayName,
       location_id: locationId || null,
     });
     if (insertError) {
       await admin.auth.admin.deleteUser(created.user.id);
-      if (storedSchedules.created.length) await admin.from("account_schedules").delete().in("id", storedSchedules.created);
       if (insertError.code === "23505") return reply(409, { error: "username_taken" });
       return reply(400, { error: insertError.message });
+    }
+    if (!isAdmin) {
+      const shiftSaveError = await replaceShiftAssignments(created.user.id, locationId!, shifts!);
+      if (shiftSaveError) {
+        await admin.auth.admin.deleteUser(created.user.id);
+        return shiftErrorResponse(shiftSaveError);
+      }
+      if (hourlyRate !== null) {
+        const { error: rateError } = await admin.from("employee_hourly_rates").upsert({
+          restaurant_id: restaurantId, auth_user_id: created.user.id, rate: hourlyRate, updated_at: new Date().toISOString(),
+        }, { onConflict: "restaurant_id,auth_user_id" });
+        if (rateError) {
+          await admin.auth.admin.deleteUser(created.user.id);
+          return reply(400, { error: "employee_hourly_rate_save_failed" });
+        }
+      }
     }
     return reply(201, {
       auth_user_id: created.user.id,
@@ -195,7 +200,7 @@ Deno.serve(async (req) => {
 
   const targetId = String(body.auth_user_id ?? "");
   const { data: target, error: targetError } = await admin.from("accounts")
-    .select("auth_user_id,restaurant_id,role_ids,schedule_ids,location_id,is_active")
+    .select("auth_user_id,restaurant_id,role_ids,location_id,display_name,is_active")
     .eq("auth_user_id", targetId).eq("restaurant_id", restaurantId).maybeSingle();
   if (targetError) return reply(500, { error: "account_lookup_failed" });
   if (!target) return reply(404, { error: "account_not_found" });
@@ -252,12 +257,6 @@ Deno.serve(async (req) => {
       if (!displayName) return reply(400, { error: "display_name_required" });
       update.display_name = displayName;
     }
-    if (typeof body.location_id !== "undefined") {
-      const currentAdmin = hasAdminRole(target.role_ids || []);
-      const locationId = await validateLocation(body.location_id, !currentAdmin);
-      if (locationId === null) return reply(400, { error: "location_not_in_restaurant" });
-      update.location_id = locationId || null;
-    }
     if (typeof body.role_ids !== "undefined") {
       const roleIds = parseRoleIds(body.role_ids);
       if (!roleIds) return reply(400, { error: "choose_only_roles_enabled_for_restaurant" });
@@ -267,18 +266,39 @@ Deno.serve(async (req) => {
       }
       update.role_ids = roleIds;
     }
-    if (typeof body.schedules !== "undefined") {
-      const schedules = parseSchedules(body.schedules);
-      const resultingRoles = (update.role_ids as string[] | undefined) || target.role_ids || [];
-      const resultingAdmin = hasAdminRole(resultingRoles);
-      if (!schedules || (!resultingAdmin && schedules.length === 0))
-        return reply(400, { error: "employee_requires_valid_work_schedule" });
-      const storedSchedules = await saveScheduleBlocks(schedules);
-      if (storedSchedules.error) return reply(400, { error: storedSchedules.error.message });
-      update.schedule_ids = storedSchedules.ids;
+    const resultingRoles = (update.role_ids as string[] | undefined) || target.role_ids || [];
+    const resultingAdmin = hasAdminRole(resultingRoles);
+    const hourlyRate = typeof body.hourly_rate === "undefined" ? undefined : parseHourlyRate(body.hourly_rate);
+    if (hourlyRate === "invalid") return reply(400, { error: "hourly_rate_invalid" });
+    const locationId = resultingAdmin
+      ? null
+      : await validateLocation(typeof body.location_id === "undefined" ? target.location_id : body.location_id, true);
+    if (locationId === null && !resultingAdmin) return reply(400, { error: "location_not_in_restaurant" });
+    const emptyShiftSelection = Array.isArray(body.shift_assignments) && body.shift_assignments.length === 0;
+    const shifts = resultingAdmin ? [] : emptyShiftSelection ? [] : parseShiftAssignments(body.shift_assignments);
+    if (!resultingAdmin && shifts === null)
+      return reply(400, { error: "employee_requires_valid_work_schedule" });
+    const { error: shiftSaveError } = await admin.rpc("staff_update_account_shift_assignments", {
+      p_auth_user_id: targetId,
+      p_restaurant_id: restaurantId,
+      p_display_name: String(update.display_name ?? target.display_name),
+      p_role_ids: resultingRoles,
+      p_location_id: locationId,
+      p_assignments: resultingAdmin ? [] : shifts,
+    });
+    if (shiftSaveError) return shiftErrorResponse(shiftSaveError);
+    if (resultingAdmin) {
+      await admin.from("employee_hourly_rates").delete().eq("restaurant_id", restaurantId).eq("auth_user_id", targetId);
+    } else if (typeof hourlyRate !== "undefined") {
+      if (hourlyRate === null) {
+        const { error } = await admin.from("employee_hourly_rates").delete().eq("restaurant_id", restaurantId).eq("auth_user_id", targetId);
+        if (error) return reply(400, { error: "employee_hourly_rate_save_failed" });
+      } else {
+        const { error } = await admin.from("employee_hourly_rates").upsert({ restaurant_id: restaurantId, auth_user_id: targetId, rate: hourlyRate, updated_at: new Date().toISOString() }, { onConflict: "restaurant_id,auth_user_id" });
+        if (error) return reply(400, { error: "employee_hourly_rate_save_failed" });
+      }
     }
-    const { error } = await admin.from("accounts").update(update).eq("auth_user_id", targetId);
-    return error ? reply(400, { error: error.message }) : reply(200, { success: true });
+    return reply(200, { success: true });
   }
 
   return reply(400, { error: "unknown_action" });

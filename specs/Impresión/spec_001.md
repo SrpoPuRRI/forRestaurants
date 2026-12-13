@@ -294,7 +294,7 @@ El contrato es unidireccional: una vez que un evento de impresión recibe un QR,
 
 ### Emisión de comprobantes electrónicos (SUNAT/PSE)
 
-SUNAT sigue sin emisión funcional y permanece separada de **Sistemas de Impresión**. Configuración tiene un prototipo visual con borradores para datos del emisor y conexión PSE; esos valores no se guardan, no contienen credenciales reales y no habilitan emisión. B&W integrará un PSE acreditado, no prestará el servicio como PSE propio. La emisión pertenecerá al ciclo del pedido pagado y los movimientos; no será una propiedad de los puntos o flujos de impresión.
+En `main`, SUNAT sigue sin emisión funcional y permanece separada de **Sistemas de Impresión**. Existe trabajo inicial en la rama local `codex/sunat-pse-initial-flow`, pendiente de integrar y validar; consultar [SUNAT/PSE](../SUNAT/spec_001.md) para su estado, límites y tareas de salida. B&W integrará un PSE acreditado, no prestará el servicio como PSE propio. La emisión pertenece al ciclo del pedido pagado y sus movimientos; no es una propiedad de los puntos o flujos de impresión.
 
 - El restaurante configura y autoriza un PSE (o, en una etapa futura, otra modalidad SEE compatible). La integración transmite la solicitud de emisión y recibe el resultado; el estado del documento y su referencia quedan asociados al movimiento que lo originó.
 - Los movimientos deben distinguir al menos `not_sent`, `sent`, `accepted` y `rejected`, junto con identificadores, timestamps, respuesta/constancia y documento electrónico necesarios para trazabilidad. El rechazo no convierte la impresión en fallida: es un resultado tributario del movimiento y debe informarse al usuario.
@@ -319,9 +319,9 @@ Lista inicial deliberadamente genérica, sujeta a revisión del producto:
 | `kitchen_order_ready` | Cocina marca pedido/lista su preparación | Aviso o ticket de pase para salón |
 | `salon_order_delivered` | Salón marca pedido entregado | Constancia operativa opcional |
 | `manual_reprint` | Una persona solicita reimprimir desde un movimiento | Copia explícita; no crea otro movimiento financiero |
-| `cpe_accepted` (propuesto; requiere implementación) | El PSE/SUNAT confirma la aceptación del comprobante asociado al movimiento | Imprimir la representación aprobada, si existe una ruta configurada |
+| `cpe_accepted` / `sunat_document_accepted` (la segunda clave está en la rama inicial; falta validar el contrato integrado) | El PSE/SUNAT confirma la aceptación del comprobante asociado al pedido | Imprimir la representación aprobada, si existe una ruta configurada |
 
-Los trabajos contienen un `payload` JSON con una instantánea del evento y una instantánea de ruta/formato para que cambios futuros de configuración no alteren trabajos ya encolados. La base limita la clave a los eventos implementados; habilitar `cpe_accepted` requiere actualizar la validación en base, el emisor y el manejo del documento aprobado. Esta clave es una decisión de producto documentada, no un evento ya soportado.
+Los trabajos contienen un `payload` JSON con una instantánea del evento y una instantánea de ruta/formato para que cambios futuros de configuración no alteren trabajos ya encolados. La base limita las claves a los eventos permitidos por el esquema instalado. La rama SUNAT añade `sunat_document_accepted`; aún debe verificarse que el esquema remoto, el emisor y el manejo del documento aprobado estén desplegados y funcionen juntos. Esta clave no es una promesa de impresión fiscal validada.
 
 ## Eventos y recuperación de impresión
 
@@ -362,7 +362,7 @@ Referencias técnicas: [guía Epson TM-T20III](https://files.support.epson.com/p
 
 ## Estado de implementación
 
-- Implementado en el código local: alta de punto con nombre e ID, validación de pertenencia al restaurante en UI y RPC, bloqueo de doble enlace, y vista de solo lectura con metadatos/estado de BPrint. SUNAT aparece como característica **Próximamente**, sin implementación funcional. También existen editores de flujos y formatos, cola idempotente, `printTicket()`, registro seguro de dispositivos, estados y monitor web.
+- Implementado en el código local: alta de punto con nombre e ID, validación de pertenencia al restaurante en UI y RPC, bloqueo de doble enlace, y vista de solo lectura con metadatos/estado de BPrint. En `main`, SUNAT sigue como **Próximamente**; la rama de integración inicial y sus verificaciones pendientes están en `specs/SUNAT/spec_001.md`. También existen editores de flujos y formatos, cola idempotente, `printTicket()`, registro seguro de dispositivos, estados y monitor web.
 - Requiere las migraciones de impresión 007–011, `202611150001_printing_devices_and_operations.sql` y `202611240001_printing_agent_leases.sql`, además de publicar el frontend. El usuario confirmó que aplicó la migración de leases; el estado remoto no se verificó desde este entorno.
 - BPrint para Windows implementa el agente de escritorio multiimpresora y su impresión de prueba está lista, según confirmó el usuario. El usuario dio por cerrado el alcance arquitectónico de BPrint y generó el paquete 1.0.2 sin Authenticode para distribuir con aviso de Windows; Setup, MSI y hashes están en `F:\PROYECTOS\BPrint\installer\artifacts`. No se declara compatibilidad física certificada sin probar impresoras reales.
 - El ciclo de impresión virtual funcionó de extremo a extremo y la política de
@@ -383,8 +383,8 @@ La tabla aún conserva columnas históricas `sunat_enabled` y `sunat_config`, y 
 - POS consulta puntos y dispositivos por separado y los relaciona por UUID; no depende de una unión PostgREST respaldada por la clave foránea retirada.
 - `printing_devices.network_name` representa la red donde la propia ticketera está configurada para operar (por ejemplo, el SSID configurado en la ticketera o en su utilidad oficial). BPrint debe leer el valor de la ticketera o del software del fabricante y publicarlo; no debe usar el perfil de Windows del PC ni inferirlo mediante rutas/IP. Si aún no hay una fuente compatible, deja el valor sin informar. El simulador puede publicar `Red de ejemplo (simulada)`, claramente marcado como ilustrativo. `connection_type` conserva por separado `Red` o `USB`; nunca pongas `LAN` en `network_name`.
 - El RPC nuevo asigna valores internos compatibles para salida BPrint automática. El usuario no configura modo, transporte ni SUNAT desde el alta.
-- Configuración SUNAT solo muestra **Próximamente**. No se ha implementado la emisión ni su arquitectura.
-- `cpe_accepted` sigue siendo un evento propuesto; no está conectado a la cola.
+- En `main`, Configuración SUNAT solo muestra el prototipo **Próximamente**. La implementación inicial en otra rama no está integrada ni validada como flujo operativo.
+- `sunat_document_accepted` existe en la rama inicial; falta confirmar su contrato completo con la cola de impresión en un entorno desplegado.
 
 ## Editor completo de formatos de ticket — especificación pendiente de implementar
 

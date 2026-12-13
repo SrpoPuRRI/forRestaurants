@@ -19,8 +19,9 @@ La siguiente tabla describe el modelo que ya se implementó y desplegó para el 
 | `locations` | Sedes del restaurante, con dirección opcional y horario de atención. |
 | `printing_devices` | Dispositivos que BPrint registra para un restaurante; Setter debe mostrar todos los de ese restaurante con su UUID `id` y datos de conexión/último latido. Que exista aquí no significa que se haya creado un punto de impresión ni que el dispositivo pertenezca a un flujo. |
 | `location_hours` | Uno o más periodos de atención por día de la semana; admite intervalos que terminan al día siguiente. Caja consulta estos periodos para validar la apertura de cada sede. |
-| `account_schedules` | Uno o más horarios de entrada y salida asignados a una cuenta de empleado. |
-| Asistencia (propuesta) | Marcas de entrada/salida con actor, sede efectiva, turno y auditoría; el mapa de calor es un resumen derivado. |
+| `account_shift_assignments` | Asignaciones de una cuenta de empleado a periodos reales de `location_hours`, con duración de trabajo desde la entrada. `account_schedules` queda como modelo legado. |
+| `attendance_objects` / `attendance_records` / `attendance_shift_occurrences` | `attendance_records` conserva eventos append-only; las nuevas marcas enlazan su ocurrencia diaria, asignación, turno y fecha laboral mediante `shift_occurrence_id`. `mark_attendance` está bloqueada para marcas nuevas directas; `attendance-action` reautentica la contraseña del actor. Las correcciones están prohibidas. Las marcas anteriores quedan como históricas sin vínculo reconstruido. |
+| Notas y pago por hora de cuentas | `employee_notes` conserva la nota mensual; `employee_shift_notes` guarda una nota por ocurrencia y la cierra al terminar el turno. `employee_hourly_rates` guarda la tarifa individual con lectura restringida al Admin del restaurante y al empleado correspondiente. RPC `attendance_month` limita las lecturas al mes solicitado. |
 | Movimientos y pagos (propuesta) | Registro común para todos los restaurantes, con timestamp, total, hasta diez importes y un arreglo ordenado que identifica el método usado en cada espacio. |
 
 Los nombres se mantienen en inglés para mantener consistencia con las tablas y consultas actuales del proyecto. La pantalla usa etiquetas en español.
@@ -114,7 +115,7 @@ El frontend consulta `staff_profiles`, `locations`, catálogo, `open_orders`, `o
 - La relación objetivo de configuraciones con necesidades/secciones y los valores por restaurante está en [Configuración](../Configuraci%C3%B3n/spec_001.md).
 - La migración `202611070001_setter_architecture_catalog.sql` agregó temporalmente catálogos versionados de arquitecturas y configuraciones; el siguiente cambio de esquema los retira porque ya no forman parte del modelo elegido.
 - La migración `202611080001_fixed_optional_needs.sql` migra los datos a la lista fija de cinco necesidades opcionales, reemplaza la configuración genérica de asistencia por columnas booleanas tipadas y retira del esquema los catálogos de arquitectura/configuración.
-- `account_schedules` todavía no lleva sede/vigencia y aún no existe una tabla de marcas de asistencia.
+- La migración `202612120001_account_location_shift_assignments.sql` añade las asignaciones ligadas a sede; `account_schedules` se conserva como legado. La cobertura histórica de cambios de sede/horarios aún no existe.
 
 ## Activación de producción
 

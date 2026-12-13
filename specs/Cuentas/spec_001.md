@@ -1,6 +1,6 @@
 # Black&White POS — Cuentas 001
 
-**Estado:** Primera implementación en código y migraciones 202611120001–120002; UI por probar por el propietario.
+**Estado:** El flujo está implementado en el árbol local mediante las migraciones `202612120001_account_location_shift_assignments.sql` y `202612130001_attendance_shift_workflow.sql`, la función Edge `attendance-action` y la interfaz de Cuentas. Falta aplicar/desplegar esas piezas en el proyecto Supabase y completar la verificación integrada; no se afirma que ya esté activo en producción.
 **Tipo:** Sección fija para todos los restaurantes. La autenticación es infraestructura base.
 
 ## Propósito
@@ -43,8 +43,11 @@ Ejemplo: Setter crea el restaurante con la necesidad **Cocina**; quedan disponib
 - El administrador del restaurante puede añadir o quitar necesidades opcionales después de crear el restaurante, sin recrearlo. La edición controla disponibilidad de módulos y roles; no borra registros existentes ni los mueve a otro restaurante.
 - Cada sede puede tener una dirección opcional y un horario semanal editable. Un día puede quedar sin definir, cerrado o abierto en uno o varios periodos. Un periodo guarda entrada y salida; un control circular con flecha indica que termina al día siguiente. Los periodos no pueden cruzarse. Si el día siguiente no tiene horario propio, queda abierto por el periodo nocturno y no requiere otra entrada. Si sí tiene periodos propios, la salida nocturna debe coincidir con la primera entrada o quedar como máximo una hora antes. El horario puede guardarse sin definir para terminar su configuración después, pero Caja no puede abrirse hasta que haya al menos un periodo abierto válido.
 - Setter pide una sede principal al crear el restaurante. Todo restaurante existente sin sede recibe **Sede principal**; el administrador puede crear más sedes desde Cuentas y no puede eliminar la última.
-- Cada empleado puede tener asignado uno o más bloques reutilizables de horario.
-- Cada horario debe indicar día, entrada y salida; la salida debe ser posterior a la entrada y los bloques del mismo día no se pueden cruzar.
+- Al crear una cuenta que no sea Administrador es obligatorio elegir una sede y asignarle al menos un periodo abierto que el administrador haya configurado para esa sede. El selector de horarios se construye desde los periodos semanales de `location_hours`; no permite inventar días ni horas desde Cuentas.
+- Cada periodo elegido se asigna por su ID y configura el tiempo de trabajo desde la entrada del periodo. En el bloque **Tiempo de trabajo**, el switch **Hacer coincidir con la salida** hace que la duración asignada llegue hasta la salida del periodo configurado para la sede. Apagado, el administrador indica cuántas horas trabajará la persona desde el inicio. La duración debe ser positiva y no exceder el periodo, incluidos los que terminan al día siguiente. Se pueden asignar varios periodos de la sede a una cuenta.
+- La suma semanal de los tiempos efectivos asignados no puede superar 96 horas por cuenta; es un límite preventivo de producto para evitar configuraciones erróneas. Al superar 48 horas semanales, la app muestra una advertencia solo al Administrador, tanto al consultar como al editar la cuenta. La advertencia informa y no bloquea el guardado.
+- Los horarios de trabajo de las cuentas se guardan en `account_shift_assignments`, separados de la configuración semanal de la sede. Al eliminar un periodo, primero se desacoplan las cuentas asignadas y después se elimina el periodo; la cuenta permanece activa y puede quedar sin horarios. La tabla de Cuentas muestra **Sin horario asignado**; esa cuenta no puede marcar asistencia ni usar la app como si estuviera en turno. La creación de un empleado exige al menos un periodo; una cuenta que quedó sin periodos por una eliminación puede seguir editándose mientras conserve su sede, pero debe seleccionar periodos para cambiar de sede o volver a tener horario.
+- Si se intenta acortar un periodo por debajo de la duración ya asignada a una cuenta, se rechaza el cambio y se pide ajustar primero la asignación de la cuenta. Las actualizaciones de periodos conservan sus IDs para no perder asignaciones; los periodos quitados sí las eliminan.
 - El administrador puede establecer una contraseña temporal de al menos seis caracteres; la persona debe cambiarla al siguiente inicio de sesión y confirmar esa contraseña temporal como contraseña actual.
 - Cambiar contraseña verifica primero la contraseña actual, incluso cuando se exige cambiar una contraseña temporal. Supabase Auth conserva la credencial efectiva. El propietario también pidió guardar una copia legible en `accounts.passwords`; la implementación local intenta actualizar esa columna al cambiar la contraseña, pero el campo no existe en una migración del repositorio, la operación no comprueba el error y el alta de cuenta aún no tiene persistencia confirmada. No tratar esta copia como implementada hasta revisar base, permisos y flujo de alta/cambio.
 - Las cuentas se desactivan sin borrar su historial y no se restauran desde la interfaz.
@@ -61,39 +64,109 @@ Cada empleado tiene una nota de texto asociada a su cuenta para apuntar informac
 
 El criterio temporal exacto para contar el intervalo, la hora de ejecución y qué ocurre con el contenido al reiniciar (borrado, archivo o historial) aún no están decididos. La interfaz no debe borrar contenido hasta definir y documentar ese comportamiento.
 
-## Modelo de asistencia y salida
+La nota mensual es independiente de las notas de turno. No se usa como nota diaria, no se incluye en el historial de turnos y su reinicio no debe eliminar ni modificar notas de turno.
 
-**Estado: modelo acordado e implementado en la migración 202611120001; falta la prueba funcional del propietario.** La tabla `attendance_records` guarda cada marca como evento, y `attendance_objects` agrupa el historial de cada empleado. `accounts.assistance_id` se crea al crear la cuenta y se backfill para las cuentas existentes. Cada registro conserva restaurante, sede, tipo de evento, hora efectiva, hora de registro, quién lo registró, método y motivo de corrección cuando corresponda.
+## Asistencia, turnos y mapa de calor
 
-### Agrupación por empleado
+**Estado:** El flujo está implementado localmente con ocurrencias diarias, marcas vinculadas, bloqueo de acceso por turno, notas, mapa de calor y consulta mensual acotada. Requiere aplicar la migración y desplegar `attendance-action` antes de probarlo con sesiones reales.
 
-El propietario propone dos entidades compartidas por todos los restaurantes:
+### Configuración modular de marcas
 
-- `attendance_objects`: un objeto de asistencia asociado a un empleado, al que apunta la cuenta. Se crea al crear la cuenta del empleado, aunque todavía no existan marcas. Sirve como identificador desacoplado del historial de asistencia de esa persona.
-- `attendance_records`: tabla común con todas las marcas de todos los restaurantes. Cada registro pertenece a un `attendance_object`; un objeto puede tener varios registros.
+Entrada y salida se configuran por separado. Cada tipo permite marcar **Por cuenta propia**, **Por compañeros** o por ambas vías. Si ninguna vía permite marcar entrada, el restaurante no lleva control explícito de entrada: el inicio de trabajo se imputa al inicio programado. Si ninguna vía permite marcar salida, el fin se imputa al límite de trabajo asignado. La autoría (empleado o compañero) es dato de auditoría y no cambia el cálculo.
 
-Cardinalidad: cada cuenta apunta a un objeto de asistencia creado al insertar la cuenta; el objeto agrupa cero o muchas marcas. Cada marca conserva su restaurante y sede efectivos. La creación automática y la lectura protegida por restaurante están implementadas.
+Para cada acción manual, quien la realiza debe volver a ingresar su propia contraseña. Si un compañero marca por otra cuenta, se valida la contraseña de la cuenta autenticada que realiza la acción. El servidor debe impedir una segunda entrada o salida para la misma ocurrencia; no hay correcciones de turno. Si alguien marcó por error, la persona deja la explicación en su nota mensual para que Admin la considere; la marca original se conserva y no se altera.
 
-El mapa de calor será una vista calculada a partir de marcas reales de entrada y salida; no se guardará un color como dato principal ni se asignará un mapa independiente al usuario. La fuente de verdad debe ser un registro de asistencia relacionado con la cuenta, restaurante, sede y turno. Debe conservar la fecha laboral, las horas efectivas de entrada/salida, quién hizo cada marca y por qué método. JSONB puede guardar metadatos variables o el detalle de auditoría, pero las relaciones y horas consultables deben quedar en columnas explícitas para filtrar y calcular el calendario con fiabilidad. Si el volumen lo requiere, se podrá añadir una vista materializada o resumen mensual regenerable.
+Las reglas de configuración determinan si se solicita una marca o si el cálculo usa el límite asignado. Si Entrada se controla, no se permite salida hasta que exista la entrada explícita de esa ocurrencia. Si Entrada no se controla, el inicio programado se considera entrada asumida; en ese caso puede marcarse una salida si la configuración lo permite. Si Salida no se controla, el servidor cierra la ocurrencia al límite asignado.
 
-Permisos configurables por restaurante:
+### Tiempo asignado por turno
 
-- **Marcar asistencia:** empleado para sí mismo; compañero de sede para un empleado.
-- **Marcar salida:** empleado para sí mismo; compañero de sede para un empleado.
+Cada periodo de sede que se asigna a una cuenta tiene una cantidad de trabajo propia. La interfaz de edición agrupa esta opción bajo **Tiempo de trabajo** e incluye el switch **Hacer coincidir con la salida**:
 
-Un empleado sin compañeros podrá marcar su propia entrada/salida si la opción está habilitada. La marca por compañero solo se permite entre personas de la misma sede efectiva del turno. La sede del evento es la sede asignada al turno, que puede ser una cobertura temporal distinta de la sede principal de la cuenta. El administrador puede registrar para cualquier empleado y usar la hora actual o una marca manual según el flujo anterior.
+- Encendido: el tiempo asignado comienza con la entrada del periodo y llega hasta la salida configurada de ese periodo, incluso si termina al día siguiente.
+- Apagado: se muestra **Selecciona la cantidad de tiempo que trabajará tu empleado** y el Admin define la duración desde el inicio del periodo.
 
-El Administrador puede marcar entrada/salida usando la hora actual o registrar una corrección manual. La corrección manual solo permitirá ayer o hoy, capturará la hora y guardará por separado la hora efectiva y quién/cuándo registró la corrección. Si el turno cruza medianoche, la interfaz permite elegir ayer u hoy para la marca correspondiente; en un turno de un solo día solo solicita hora.
+La suma semanal efectiva de los periodos asignados no puede superar **96 horas**. Al superar **48 horas por semana**, solo Admin ve el aviso **Este trabajador está trabajando más de 48 horas**, al consultar la cuenta o editarla. El aviso es informativo, no bloquea la configuración. El umbral es una regla del producto; no sustituye asesoría ni determinación legal.
 
-Los horarios asignados son bloques reutilizables en `account_schedules`; la cuenta guarda una lista `schedule_ids` y puede tener varios bloques. La restricción actual `starts_at < ends_at` no permite turnos nocturnos. La interfaz de Cuenta no ofrece turnos que cruzan medianoche todavía.
+Cada asignación admite una entrada y una salida como máximo. No se registran pausas múltiples dentro del mismo turno. Si el Admin quiere descontar un descanso, se recomienda incluirlo en el tiempo asignado y anotarlo para descontarlo al revisar el total, o dividir la jornada en dos periodos separados por el descanso.
 
-## Pendiente: historial de asignaciones
+### Turno activo, acceso al trabajo y salida
 
-`accounts.location_id` representa la sede principal vigente, pero no basta para reconstruir la sede de una fecha pasada. Se propone conservar asignaciones con vigencia o por turno, para soportar cobertura temporal de un día y poder responder en qué sede debía marcar asistencia una persona en una fecha anterior. Los horarios asignados también deben poder asociarse a una sede y tener vigencia. Debe registrarse cuándo la cuenta fue activada/desactivada para interpretar fechas históricas.
+El servidor identifica la ocurrencia asignada que está corriendo en ese momento y elige la más cercana según el horario de trabajo calculado para la cuenta. Si ninguna ocurrencia asignada está activa, la cuenta está **Sin turno** y no puede marcar entrada ni salida.
 
-### Horarios y relación con cuentas
+- Si el turno está activo, la entrada puede marcarse únicamente cuando la configuración la permite. Mientras esa entrada requerida siga pendiente, la persona no puede interactuar con el resto de la app: aparece un aviso bloqueante **Marca tu asistencia para poder empezar a trabajar**, con solo **Aceptar**. La persona podrá continuar después de que su entrada quede registrada.
+- Si el restaurante no controla entrada, el inicio del turno se considera automáticamente el inicio asignado y no se bloquea por falta de marca.
+- La salida manual solo está disponible después de una entrada manual registrada, y únicamente si la configuración permite marcar salida. Al marcarla, el estado queda **Turno completado** hasta el final planificado del turno.
+- Si no hay salida manual, el tiempo de trabajo asignado es el límite por defecto. Cuando ese límite llega, si salida no se controla el turno termina por imputación; se inmortaliza la nota de turno y la persona pasa a no poder interactuar, con el aviso **No puedes interactuar puesto que no estás en turno**.
+- Si salida se controla y el empleado sigue trabajando al llegar al límite asignado, el servidor inicia un aviso de 60 segundos: **El tiempo considerado para este turno para ti ha acabado; marcaremos salida en 60 s. Refresca tu tiempo o marca salida. El tiempo extra que trabajes se contará en la app, pero no asegura que se te pague más; conversa con tu empleador para declarar la decisión que has tomado.** Las dos acciones son **Refrescar estadía** y **Marcar salida**. Si no elige una acción antes de 60 segundos, el servidor registra el cierre automático de la ocurrencia. Si marca salida, debe ingresar su contraseña.
+- **Refrescar estadía** evita ese cierre inmediato. El servidor vuelve a mostrar el aviso si pasan 10 minutos sin interacción con la app. La medición de inactividad, el vencimiento de 60 segundos y el cierre se resuelven en servidor mediante `attendance_reconcile`, programado cada 10 segundos; el estado efectivo del cierre puede actualizarse con hasta ese intervalo de demora.
+- Si la siguiente ocurrencia asignada empieza en cinco minutos, el servidor cierra la ocurrencia actual obligatoriamente, aunque aún no hayan pasado diez minutos desde la última interacción. Se informa **Marcamos tu salida obligatoriamente puesto que el siguiente turno está a 5 minutos de empezar**, con solo **Aceptar**.
 
-La migración convierte `account_schedules` en bloques reutilizables asociados al restaurante; cada cuenta conserva varios IDs de bloque en `schedule_ids`. No confundir horarios asignados con los registros efectivos de asistencia. La edición del bloque reutilizable, su vigencia histórica y los turnos nocturnos quedan pendientes.
+La salida automática por vencimiento o proximidad del siguiente turno es un cierre calculado por el sistema, no una marca manual del empleado; no solicita contraseña. El tiempo extra se cuenta solo mientras la estadía se mantenga activa. El sistema registra las horas, pero no promete que el empleador deba pagarlas.
+
+### Cálculo comparativo
+
+Para cada asignación de cada fecha se calculan:
+
+- **Tiempo hipotético:** la duración asignada a ese periodo.
+- **Tiempo real calculado:** intervalo resultante de las horas efectivas disponibles, usando el inicio del periodo cuando falta entrada y el límite asignado cuando falta salida.
+- **Porcentaje cumplido:** tiempo real calculado dividido entre tiempo hipotético.
+
+Cuando hay al menos un extremo marcable, el día se colorea con un degradado de rojo a verde: 0 % es rojo y 100 % es verde intenso. Para un extremo no marcable se usa su límite hipotético. Los valores superiores al 100 % se limitan visualmente a verde intenso; las horas reales conservan el tiempo extra efectivo. Cuando el restaurante no habilita ni Entrada ni Salida, el tiempo computado coincide con el hipotético y no se presenta degradado de cumplimiento.
+
+### Estados de asistencia en Cuentas y mapa de calor
+
+En la lista de Cuentas, Admin puede ver los estados del restaurante y los empleados ven los estados de sus compañeros de sede y el suyo. La consulta de cuentas y el resumen de asistencia limitan los datos de empleados a la sede propia; Admin conserva el ámbito del restaurante. Los estados compartidos son **Sin turno**, **Pendiente**, **Trabajando** y **Turno completado**. **Pendiente** significa que hay una ocurrencia activa que exige entrada explícita aún no marcada; si el restaurante no controla entrada, el estado pasa a **Trabajando** al inicio asignado. Una salida marcada antes del final planificado conserva **Turno completado** hasta ese final; entonces pasa a **Sin turno** (o al estado de la siguiente ocurrencia si comienza). Para fechas pasadas, una asignación sin marcas se muestra como **Sin marcas**; una fecha sin turno asignado se muestra como **Sin turno**. Las acciones de marcar entrada/salida solo aparecen junto al estado si la configuración habilita al menos uno de esos tipos y hay una ocurrencia activa que cumpla su secuencia; cada acción respeta su permiso propio. No aparecen botones de marcación en estado **Sin turno**. No se exponen a compañeros las marcas completas, notas, mapas ni pagos de otra cuenta.
+
+El mapa de calor y el progreso de pago tienen permisos distintos de los estados resumidos: cada empleado puede consultar solo su mapa y su propio progreso; Admin puede consultar los de cualquier cuenta del restaurante. El acceso se valida también en el servidor. Durante el mes en curso, el empleado ve únicamente ese mes; Admin puede elegir periodos históricos. Cada fecha representa el turno seleccionado de ese día; no se guarda el color como dato principal, se deriva de las marcas, periodos, asignaciones y notas de turno.
+
+- Si el día tiene un solo turno, la celda representa ese turno y no tiene indicador de rotación.
+- Si tiene varios, al abrir se muestra el primer turno del día y un punto en la esquina superior derecha indica el color del siguiente. Al hacer clic en la celda se rota al siguiente turno; los turnos del mismo día se recorren circularmente.
+- Al hacer clic derecho en la celda/turno se ofrece **Ver nota de turno**. La acción abre la nota de la ocurrencia seleccionada; no abre la nota mensual.
+- Cuando ni Entrada ni Salida son marcables, no se usa el degradado de cumplimiento. Si ese turno tiene una nota no vacía (después de quitar espacios al inicio/final), la celda se muestra morada para señalar actividad de comunicación. La nota mensual no cambia el color del día.
+- Al pasar el cursor sobre una celda, aparece una etiqueta flotante que lo sigue dentro del mapa. Si se comparan horas reales e hipotéticas, mide como máximo 36 × 18 px: horas reales a la izquierda e hipotéticas a la derecha. Si no se marcan ni entrada ni salida, mide 18 × 18 px y muestra solo las horas asignadas.
+
+El resumen del mapa muestra horas reales acumuladas en el mes hasta hoy, promedio por día con al menos un turno asignado transcurrido y sumas semanales hasta la fecha actual, incluida la semana parcial en curso. Las ocurrencias futuras creadas para mantener el calendario no cuentan como días trabajados. Los porcentajes de cumplimiento se limitan visualmente al rango 0–100 %.
+
+### Notas mensuales y notas de turno
+
+La interfaz de notas permite alternar entre **Nota mensual** y **Nota del turno**. El botón **Cancelar** descarta los cambios pendientes en ambas vistas; **Guardar** guarda en una sola acción los cambios pendientes de la nota mensual y de la nota del turno actual.
+
+- La nota mensual permanece editable según sus reglas de fin de mes y reinicio; la política de reinicio y conservación sigue pendiente.
+- La nota de turno solo se puede editar mientras la persona trabaja en esa ocurrencia del turno. Al terminar el trabajo, la nota se cierra y pasa a ser un registro permanente: nadie, incluidos empleados y administradores, puede editarla ni borrarla.
+- Las notas permanentes de turno se consultan desde el mapa de calor con clic derecho → **Ver nota de turno**.
+- En la interfaz de notas, un panel vertical desplazable muestra únicamente los turnos que tienen una nota guardada, ordenados por fecha. Cada elemento es un cuadrado y se identifica como `dd/mm/yyyy/turno n`. Seleccionar un elemento muestra su nota en modo lectura. El panel de historial es independiente del selector para alternar entre nota mensual y nota del turno actual.
+- El historial y su lista muestran únicamente notas con contenido no vacío. El color morado requiere contenido no vacío.
+
+Guardar/cancelar no debe habilitar cambios en notas de turnos ya cerrados. Las notas cerradas son inmutables; no se editan ni borran.
+
+### Pago estimado por empleado
+
+En la configuración individual de cada cuenta, Admin puede activar el cálculo de pago y definir el monto por hora de esa persona. La tarifa pertenece al empleado y no al rol; no se deriva ni se comparte por asignar el mismo rol.
+
+El importe acumulado se calcula con las horas trabajadas del periodo mostrado multiplicadas por la tarifa horaria configurada por Admin. La configuración de la tarifa solo es visible para Admin; el empleado ve únicamente su propio progreso e importe calculado. Cualquier Admin puede consultar/editar la configuración y ver los cálculos del restaurante. Ningún empleado puede ver la tarifa, el progreso, el mapa ni el cálculo de otro empleado. La autorización debe aplicarse tanto en la interfaz como en las consultas/RPC de base de datos.
+
+Este cálculo es una estimación operativa de pago basada en horas y tarifa. El periodo de liquidación exacto, redondeo, tratamiento de descansos, ajustes, adelantos, descuentos y conceptos laborales no están definidos aquí y no deben inferirse como implementados.
+
+### Modelo de datos y límites conocidos
+
+`attendance_objects` agrupa las marcas de una cuenta; `accounts.assistance_id` identifica ese historial. `attendance_records` conserva `restaurant_id`, `location_id`, `event_type`, `occurred_at`, `recorded_at`, `recorded_by` y `method`; el esquema existente también tiene soporte heredado para correcciones. La política vigente prohíbe corregir o borrar una marca de turno: la app y `mark_attendance` deben rechazar correcciones nuevas y mantener las marcas originales. Si hubo un error, se explica en la nota mensual. El actor autenticado revalida su propia contraseña al solicitar una marca manual. Las filas se leen con RLS y los clientes no tienen escritura directa.
+
+`attendance_shift_occurrences` crea una fila por asignación y fecha laboral, guarda sede, periodo, turno, horas planificadas, duración, configuración de marcas y estado; las ocurrencias de medianoche conservan la fecha en que inició el turno. `attendance_records.shift_occurrence_id` enlaza cada nueva entrada/salida a su ocurrencia. Las ocurrencias conservan snapshots operativos aunque luego se cambie o elimine la asignación; las ocurrencias futuras pendientes se marcan canceladas al eliminar el periodo.
+
+`employee_notes` mantiene la nota mensual; `employee_shift_notes` guarda una nota por ocurrencia. El servidor permite editar la nota del turno solo mientras la ocurrencia sigue trabajando y la cierra al completar el turno. Las notas cerradas no se actualizan ni borran. El comportamiento de reinicio de la nota mensual sigue pendiente y no debe borrar notas de turno.
+
+`employee_hourly_rates` guarda la tarifa individual. RLS limita su lectura al Admin del restaurante y a la propia cuenta; la consulta mensual solo entrega el cálculo de la cuenta solicitada y valida que esa cuenta pertenezca al restaurante del Admin.
+
+El modelo anterior `account_schedules` y `accounts.schedule_ids` queda como legado. Las asignaciones nuevas usan `account_shift_assignments` y referencian periodos reales de `location_hours`. Al borrar un periodo, primero se desacoplan las cuentas y luego se elimina el horario. Los horarios recurrentes no son, por sí solos, turnos diarios ni un historial de asignaciones.
+
+### Verificación y dependencias pendientes
+
+- Aplicar `202612120001_account_location_shift_assignments.sql` y `202612130001_attendance_shift_workflow.sql`, y desplegar `attendance-action`; hasta entonces la nueva interfaz no puede operar contra la base remota.
+- Confirmar que la instancia Supabase ejecuta `pg_cron` con intervalos sub-minuto. La migración programa `attendance_reconcile` cada 10 segundos; el cierre se guarda con la hora efectiva de vencimiento aunque el estado puede actualizarse hasta el siguiente ciclo.
+- Verificar en entorno integrado entradas/salidas propias y por compañero, contraseña inválida, doble solicitud concurrente, turnos nocturnos, múltiples turnos por día, turnos sin marcas, ausencia requerida, salida anticipada, aviso/renovación de 60 segundos, inactividad de 10 minutos, cierre por siguiente turno y cierre automático.
+- Revisar el flujo cuando una cuenta se desactiva durante una ocurrencia activa; las ocurrencias futuras solo se generan para cuentas activas.
+- Verificar en la base real RLS y roles de Admin/Empleado, resumen de compañeros de sede, consultas mensuales propias/ajenas, notas y tarifas, incluido el aislamiento entre restaurantes.
+- La nota mensual aún no tiene reinicio automático. No se corrigen turnos: una equivocación se explica en la nota mensual. Las marcas históricas anteriores a esta migración aparecen como **Marca histórica sin turno vinculado** y no se asignan a un turno por inferencia.
 
 ### Acceso a Caja y pedidos
 
@@ -101,9 +174,11 @@ Las cuentas con permiso efectivo `orders` o `payments` pueden consultar/operar C
 
 `open_orders` conserva pedidos en curso y `orders` conserva pedidos pagados, líneas y snapshots históricos. Los nuevos pagos enlazan hasta diez filas de `cash_transactions` al pedido y el saldo de métodos manuales se crea en la misma transacción de base de datos que confirma el pago. Véase [Flujo de pedidos](../Flujo%20de%20pedidos/spec_001.md) y [Estadísticas](../Estad%C3%ADsticas/spec_001.md).
 
-## Pendiente de decisión y prueba
+## Decisiones cerradas y verificación pendiente
 
-La fuente de verdad es una bitácora de eventos: una fila por marca efectiva. Las marcas existentes no se editan ni eliminan desde la interfaz; las correcciones manuales agregan un nuevo evento de hoy o ayer con motivo. El mapa mensual se deriva de esas marcas. Falta probar transiciones, correcciones históricas y la presentación del calendario con datos reales.
+La dirección funcional está acordada: una fila por evento de entrada/salida, eventos originales inmutables y sin correcciones de turno, faltas de marcación imputadas a los límites planificados, cálculo comparativo por ocurrencia, estados resumidos visibles para Admin y compañeros de sede, mapa visible solo para la propia cuenta y Admin, y notas independientes por turno y mes. El mapa y los cálculos se derivan de los eventos, asignaciones y notas; no son una fuente de verdad separada.
+
+Las marcas nuevas ya se relacionan con su ocurrencia, sede, turno y fecha laboral; la consulta mensual es acotada y el selector permite consultar fechas sin marcas. `mark_attendance` queda bloqueada para nuevas marcas directas y estas pasan por la función Edge con reautenticación. Queda la verificación integrada descrita arriba; el historial anterior no se reclasifica porque no contiene una relación fiable con turnos.
 
 ## Reglas compartidas
 
@@ -114,7 +189,7 @@ La fuente de verdad es una bitácora de eventos: una fila por marca efectiva. La
 
 ## Pendientes
 
-En la primera implementación quedan por completar turnos que cruzan medianoche, historial de asignaciones de sede/horarios y el historial general de acciones administrativas/sesiones. Delivery requiere definir la configuración que habilita Repartidor en la interfaz. La nota personal sigue sin reinicio automático hasta acordar retención. El administrador puede corregir asistencias de hoy o ayer; falta validar estos casos en la UI.
+Queda probar en la app la creación y edición de cuentas con varios periodos, duración parcial, turnos nocturnos, cambio de sede y borrado de un periodo asignado; también aplicar la migración en la base de datos antes de usar esta versión. El modelo aún no conserva historial de asignaciones de sede/horarios ni crea turnos diarios. Delivery requiere definir la configuración que habilita Repartidor en la interfaz. La nota mensual sigue sin reinicio automático hasta acordar retención. La capacidad heredada de correcciones de asistencia debe quedar deshabilitada: la regla vigente no permite corregir marcas de turno.
 ## Setter: fotos de perfil y auditoría de contraseñas
 
 Setter puede cargar una foto PNG, JPG o WebP de hasta 5 MB para cada cuenta activa del restaurante. La imagen se guarda en el bucket privado `restaurant-assets`, bajo una ruta separada por restaurante y cuenta. La base conserva solo la ruta; Setter solicita URL firmada de corta duración para mostrarla. Reemplazar una foto elimina el objeto anterior tras guardar correctamente el nuevo.

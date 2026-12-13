@@ -12,6 +12,9 @@ verify_jwt = true
 [functions.staff-admin]
 verify_jwt = true
 
+[functions.attendance-action]
+verify_jwt = true
+
 [functions.setter-admin]
 verify_jwt = true
 
