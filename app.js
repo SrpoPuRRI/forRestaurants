@@ -2537,6 +2537,18 @@ function render() {
   const workspaceNavScrollTop = workspaceNav?.scrollTop ?? null;
   const mobileNav = root.querySelector(".mobile-nav");
   const mobileNavScrollLeft = mobileNav?.scrollLeft ?? 0;
+  const restoreMobileNavPosition = (element) => {
+    if (!element) return;
+    const restore = () => {
+      if (!element.isConnected) return;
+      element.scrollLeft = mobileNavScrollLeft;
+    };
+    restore();
+    requestAnimationFrame(() => {
+      restore();
+      requestAnimationFrame(restore);
+    });
+  };
   root.innerHTML = s.user ? shell() : login();
   if (mobileNav) {
     const nextMobileNav = root.querySelector(".mobile-nav");
@@ -2552,12 +2564,9 @@ function render() {
         button.classList.toggle("active", button.dataset.page === s.page);
       });
       nextMobileNav.replaceWith(mobileNav);
+      restoreMobileNavPosition(mobileNav);
     } else if (nextMobileNav) {
-      nextMobileNav.scrollLeft = mobileNavScrollLeft;
-      requestAnimationFrame(() => {
-        if (nextMobileNav.isConnected)
-          nextMobileNav.scrollLeft = mobileNavScrollLeft;
-      });
+      restoreMobileNavPosition(nextMobileNav);
     }
   }
   if (workspaceNavScrollTop !== null) {
