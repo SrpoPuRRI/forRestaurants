@@ -2535,7 +2535,31 @@ function render() {
   let root = $("#app");
   const workspaceNav = root.querySelector(".sidebar .nav");
   const workspaceNavScrollTop = workspaceNav?.scrollTop ?? null;
+  const mobileNav = root.querySelector(".mobile-nav");
+  const mobileNavScrollLeft = mobileNav?.scrollLeft ?? 0;
   root.innerHTML = s.user ? shell() : login();
+  if (mobileNav) {
+    const nextMobileNav = root.querySelector(".mobile-nav");
+    const oldPages = [...mobileNav.querySelectorAll("[data-page]")]
+      .map((button) => button.dataset.page)
+      .join("|");
+    const nextPages = [...(nextMobileNav?.querySelectorAll("[data-page]") || [])]
+      .map((button) => button.dataset.page)
+      .join("|");
+    if (nextMobileNav && oldPages === nextPages) {
+      mobileNav.className = nextMobileNav.className;
+      mobileNav.querySelectorAll("[data-page]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.page === s.page);
+      });
+      nextMobileNav.replaceWith(mobileNav);
+    } else if (nextMobileNav) {
+      nextMobileNav.scrollLeft = mobileNavScrollLeft;
+      requestAnimationFrame(() => {
+        if (nextMobileNav.isConnected)
+          nextMobileNav.scrollLeft = mobileNavScrollLeft;
+      });
+    }
+  }
   if (workspaceNavScrollTop !== null) {
     const nextWorkspaceNav = root.querySelector(".sidebar .nav");
     if (nextWorkspaceNav) {
