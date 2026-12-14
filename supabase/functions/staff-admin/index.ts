@@ -11,7 +11,7 @@ const reply = (status: number, body: unknown) =>
 const normalize = (value: string) =>
   value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const validUsername = (value: string) => /^[a-z0-9._-]{1,49}$/.test(value);
-type ShiftAssignment = { location_hour_id: string; work_minutes: number; match_shift_end: boolean };
+type ShiftAssignment = { location_hour_id: string; work_start_minute: number; work_minutes: number };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -85,11 +85,12 @@ Deno.serve(async (req) => {
     for (const value of input as any[]) {
       const id = String(value?.location_hour_id ?? "");
       const minutes = Number(value?.work_minutes);
-      const matchShiftEnd = Boolean(value?.match_shift_end);
+      const workStartMinute = Number(value?.work_start_minute);
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ||
-          seen.has(id) || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return null;
+          seen.has(id) || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 ||
+          !Number.isInteger(workStartMinute) || workStartMinute < 0 || workStartMinute > 2879) return null;
       seen.add(id);
-      assignments.push({ location_hour_id: id, work_minutes: minutes, match_shift_end: matchShiftEnd });
+      assignments.push({ location_hour_id: id, work_start_minute: workStartMinute, work_minutes: minutes });
     }
     return assignments;
   };
@@ -111,7 +112,11 @@ Deno.serve(async (req) => {
 
   const shiftErrorResponse = (error: any) => {
     const message = String(error?.message || "");
-    if (/account_shift_not_available|account_shift_location_mismatch|account_shift_duration_exceeds_period/.test(message))
+    if (/account_shift_start_outside_period/.test(message))
+      return reply(400, { error: "account_shift_start_outside_period" });
+    if (/account_shift_duration_exceeds_period/.test(message))
+      return reply(400, { error: "account_shift_duration_exceeds_period" });
+    if (/account_shift_not_available|account_shift_location_mismatch/.test(message))
       return reply(400, { error: "selected_shift_is_no_longer_available_or_duration_invalid" });
     if (/account_shift_weekly_limit_exceeded/.test(message))
       return reply(400, { error: "account_shift_weekly_limit_exceeded" });

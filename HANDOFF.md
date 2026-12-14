@@ -1,9 +1,9 @@
 # Handoff de Black&White POS
 
-**Actualizado:** 5 de diciembre de 2026
+**Actualizado:** 14 de diciembre de 2026
 **Repositorio:** `F:\PROYECTOS\forRestaurants`
-**Rama y último commit base:** `main`, commit `322701c` (`Finish shared Culqi payment ingestion`).
-**Estado de publicación:** migraciones `202612050002` y `202612050003` aplicadas; `culqi-integration` activa, versión 2; GitHub Actions terminó exitosamente en el commit `322701c`; `bnw.cash` sirve `app.js`/`styles.css` con el identificador de caché `20261205-culqi-shared-v1`. Falta que el administrador configure la primera llave y el webhook en CulqiPanel para probar el primer cobro.
+**Rama y último commit:** `main`, commit `145d41d` (`Add employee work windows and no-show sealing`).
+**Estado de publicación:** migración `202612140001` aplicada y `staff-admin` versión 17 desplegada. `bnw.cash` sirve `app.js` y `styles.css` con el identificador `20261214-attendance-window-v1`. La integración Culqi sigue pendiente de credenciales y prueba de cobro.
 
 ## Instrucciones importantes para el siguiente agente
 
@@ -125,7 +125,7 @@ Los roles son permisos globales, no roles mixtos predefinidos:
 
 Cuentas permite crear, editar y desactivar cuentas; la interfaz no reactiva cuentas desactivadas. Los nombres de usuario son únicos entre cuentas activas, los nombres completos pueden repetirse. Los horarios múltiples se asignan a la cuenta, requieren entradas/salidas válidas y no superpuestas. La baja no borra el historial.
 
-Asistencia usa `attendance_objects` y `attendance_records`; `202612130001_account_location_shift_assignments.sql` enlaza horarios a periodos de sede y `202612130002_attendance_shift_workflow.sql` añade ocurrencias diarias y `shift_occurrence_id`, notas por turno, tarifas por cuenta, permisos y consultas mensuales acotadas. `202612130003_fix_attendance_status_account_ambiguity.sql` corrige la referencia ambigua `auth_user_id` de la RPC de estados que generaba errores 400. `attendance-action` revalida la contraseña antes de registrar marcas; `attendance_reconcile` aplica cierres automáticos desde servidor mediante `pg_cron` cada 10 segundos. Las migraciones y funciones `attendance-action` y `staff-admin` están aplicadas/desplegadas en Supabase producción. Las marcas antiguas no se asignan retrospectivamente a turnos y se identifican como históricas sin vínculo. Véase `specs/Cuentas/spec_001.md`.
+Asistencia usa `attendance_objects` y `attendance_records`; `202612130001_account_location_shift_assignments.sql` enlaza horarios a periodos de sede y `202612130002_attendance_shift_workflow.sql` añade ocurrencias diarias y `shift_occurrence_id`, notas por turno, tarifas por cuenta, permisos y consultas mensuales acotadas. `202612130003_fix_attendance_status_account_ambiguity.sql` corrige la referencia ambigua `auth_user_id` de la RPC de estados que generaba errores 400. La migración `202612140001_employee_shift_work_window_and_no_show.sql` añade ventanas de trabajo explícitas por empleado, impide que cambios de horario de sede las invaliden y sella como `no_show` los turnos vencidos cuya entrada obligatoria no se marcó. `staff-admin` versión 17 ya recibe esos campos. `attendance-action` revalida la contraseña antes de registrar marcas; `attendance_reconcile` aplica cierres desde servidor cada 10 segundos. La migración y función se aplicaron/desplegaron en Supabase producción el 14 de diciembre. Las marcas antiguas no se asignan retrospectivamente a turnos y se identifican como históricas sin vínculo. La app publica su versión con cache key `20261214-attendance-window-v1`. Véase `specs/Cuentas/spec_001.md`.
 
 ### Nota pendiente sobre contraseña en `accounts`
 
