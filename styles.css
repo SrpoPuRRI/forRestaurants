@@ -2011,6 +2011,7 @@
 }
 .nav-icon-art svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav-icon-art svg rect,.nav-icon-art svg circle{vector-effect:non-scaling-stroke}
+.nav-plus-icon{display:inline-block;font:400 26px/1 Arial,sans-serif;transform:translateY(-1px)}
 
 /* This needs to be formatted */
 @media(max-width:780px){
@@ -2128,7 +2129,7 @@ body.device-mobile .orders-page-head>div:first-child{flex:1;min-width:0}
     body.device-mobile .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions" "page page";align-items:center;gap:7px 10px;min-height:0;padding:10px 13px 11px}
     body.device-mobile .mobile-brand{grid-area:brand;display:flex;align-items:center;gap:9px;width:100%;max-width:none;min-width:0}
     body.device-mobile .mobile-brand .restaurant-brand-mark{flex:0 0 42px;width:42px;height:42px;max-width:42px;border-radius:10px}
-    body.device-mobile .mobile-brand .restaurant-brand-name{min-width:0;font-size:14px;line-height:1.15;-webkit-line-clamp:2}
+    body.device-mobile .mobile-brand .restaurant-brand-name{display:block;flex:1;min-width:0;overflow:visible;font-size:14px;line-height:1.15;-webkit-line-clamp:unset;overflow-wrap:anywhere}
     body.device-mobile .topbar>div:not(.mobile-brand):not(.top-right){grid-area:page;display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0;padding-top:5px;border-top:1px solid var(--line)}
     body.device-mobile .top-title,body.device-mobile .top-sub{display:block;min-width:0;margin:0}
     body.device-mobile .top-title{font-size:13px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

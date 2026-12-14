@@ -866,14 +866,16 @@ function nav(m) {
     crm: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16a3.5 3.5 0 0 1 7 0m2-5h3.5m-3.5 3h3.5"/>',
     stats: '<path d="M3 20.5h18"/><rect x="5" y="12" width="2.8" height="7" rx=".8"/><rect x="10.5" y="8.5" width="2.8" height="10.5" rx=".8"/><rect x="16" y="4" width="2.8" height="15" rx=".8"/>',
     delivery: '<circle cx="6.5" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M8.7 18h5.1l2.2-5.5h3l1.3 2.7M4.3 18H3m6-8h5.1l2.3 2.5M10.5 7.5h5.1v3h-5.1zM3.5 13h4.2"/>',
-    orders: '<path d="M7 3.5h8l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5a1.5 1.5 0 0 1 2-1.5Z"/><path d="M14.5 3.8V8H19m-10 4h6m-6 4h6"/>',
+    orders: '<path d="M4 5.5h16v13H4zM8 9.5h8M8 14h5"/><path d="m15.5 15.5 1.5 1.5 3-3"/>',
     kitchen: '<path d="M5 10h14l-1 10H6L5 10Zm-1 0h16M8 6c0-1.4 1.1-1.6 1.1-3m3.1 3c0-1.4 1.1-1.6 1.1-3m3.1 3c0-1.4 1.1-1.6 1.1-3M8 14h8"/>',
     bar: '<path d="M5 4h14l-5.5 7v8.5h-3V11L5 4Zm4.4 3h5.2m-3.1 4h3.1M8 21h8"/>',
-    salon: '<path d="M4 7h16v3H4zM6 10v9m12-9v9M3 19h18M6 4v3m12-3v3M2.5 4h3M18.5 4h3"/>',
+    salon: '<path d="M4 8h16v2H4zM6 10v9m12-9v9M3 19h18"/><circle cx="12" cy="9" r="1.25"/>',
     catalog: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
-    settings: '<path d="M12 3.2v2m0 13.6v2m8.8-8.8h-2M5.2 12h-2m15-6.2-1.4 1.4M7.2 16.8l-1.4 1.4m12.4 0-1.4-1.4m-9.6-9.6L5.8 5.8"/><circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="1.7"/>',
+    settings: '<path d="M10 2h4l.5 2.5c.6.15 1.2.4 1.7.7l2.2-1.2 2.8 2.8-1.2 2.2c.3.5.55 1.1.7 1.7l2.5.5v4l-2.5.5c-.15.6-.4 1.2-.7 1.7l1.2 2.2-2.8 2.8-2.2-1.2c-.5.3-1.1.55-1.7.7L14 22h-4l-.5-2.5c-.6-.15-1.2-.4-1.7-.7l-2.2 1.2-2.8-2.8 1.2-2.2c-.3-.5-.55-1.1-.7-1.7L.8 12.8v-4l2.5-.5c.15-.6.4-1.2.7-1.7L2.8 4.4l2.8-2.8 2.2 1.2c.5-.3 1.1-.55 1.7-.7z"/><circle cx="12" cy="12" r="3.1"/>',
   };
-  const icon = (key) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[key] || icons.orders}</svg>`;
+  const icon = (key) => m && key === "orders"
+    ? '<span class="nav-plus-icon" aria-hidden="true">+</span>'
+    : `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[key] || icons.orders}</svg>`;
   return list
     .map(
       (x) =>
@@ -2568,6 +2570,7 @@ function primaryDeviceKind() {
       ua,
     );
   if (android && tabletModel) return "tablet";
+  if (android && /\bSM-(?:A|J|M|S)\d{3,}/i.test(ua)) return "mobile";
   if (navigator.userAgentData?.mobile === true || /Android.*Mobile/i.test(ua))
     return "mobile";
   if (android && !/Mobile/i.test(ua)) return "tablet";
