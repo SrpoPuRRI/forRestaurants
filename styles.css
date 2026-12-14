@@ -2153,6 +2153,16 @@ body.device-mobile .orders-page-head>div:first-child{flex:1;min-width:0}
     body.device-mobile .account-quick-actions{gap:6px;padding:6px}
     body.device-mobile .account-quick-action{min-height:68px;padding:8px 5px;font-size:9px}
 }
+
+/* Forzar la cabecera y los SVG en teléfonos, incluso si el dispositivo no se clasifica por JS. */
+@media(max-width:599px){
+    .work>.topbar{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;grid-template-areas:"brand actions" "page page"!important;align-items:center!important;gap:8px 10px!important;height:auto!important;min-height:0!important;padding:10px 12px!important}
+    .work>.topbar>.mobile-brand{grid-area:brand!important;display:flex!important;align-items:center!important;gap:9px!important;width:100%!important;max-width:none!important;min-width:0!important}
+    .work>.topbar>.mobile-brand .restaurant-brand-name{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:none!important;overflow:visible!important;-webkit-line-clamp:unset!important;white-space:normal!important;font-size:14px!important;line-height:1.15!important;overflow-wrap:anywhere!important}
+    .work>.topbar>div:not(.mobile-brand):not(.top-right){grid-area:page!important;display:flex!important;align-items:baseline!important;justify-content:space-between!important;gap:10px!important;min-width:0!important;padding-top:6px!important;border-top:1px solid var(--line)!important}
+    .work>.topbar>.top-right{grid-area:actions!important;justify-self:end!important;align-self:start!important;min-width:0!important}
+    .account-quick-actions .account-action-icon{display:block!important;visibility:visible!important;width:22px!important;height:22px!important;flex:0 0 22px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;stroke-linecap:round!important;stroke-linejoin:round!important;opacity:1!important}
+}
 body.device-mobile .orders-start-hint,body.device-tablet .orders-start-hint{display:none}
 body.device-mobile .orders-page-head .order-page-actions{flex:none;margin-left:auto}
 body.device-mobile .new-order-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;white-space:nowrap}
