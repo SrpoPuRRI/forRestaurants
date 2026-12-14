@@ -2009,6 +2009,8 @@
     width:23px;
     height:23px
 }
+.nav-icon-art svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-icon-art svg rect,.nav-icon-art svg circle{vector-effect:non-scaling-stroke}
 
 /* This needs to be formatted */
 @media(max-width:780px){
@@ -2118,6 +2120,38 @@ body.device-tablet .open-items{display:-webkit-box;-webkit-box-orient:vertical;-
 }
 /* Just to be able to commit */
 body.device-mobile .orders-page-head>div:first-child{flex:1;min-width:0}
+
+/* Cuentas: atajos táctiles compactos y encabezado legible en teléfonos. */
+.account-quick-action{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.account-action-icon{display:none;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+@media(max-width:780px){
+    body.device-mobile .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions" "page page";align-items:center;gap:7px 10px;min-height:0;padding:10px 13px 11px}
+    body.device-mobile .mobile-brand{grid-area:brand;display:flex;align-items:center;gap:9px;width:100%;max-width:none;min-width:0}
+    body.device-mobile .mobile-brand .restaurant-brand-mark{flex:0 0 42px;width:42px;height:42px;max-width:42px;border-radius:10px}
+    body.device-mobile .mobile-brand .restaurant-brand-name{min-width:0;font-size:14px;line-height:1.15;-webkit-line-clamp:2}
+    body.device-mobile .topbar>div:not(.mobile-brand):not(.top-right){grid-area:page;display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0;padding-top:5px;border-top:1px solid var(--line)}
+    body.device-mobile .top-title,body.device-mobile .top-sub{display:block;min-width:0;margin:0}
+    body.device-mobile .top-title{font-size:13px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    body.device-mobile .top-sub{font-size:10px;line-height:1.3;text-align:right;white-space:nowrap;text-transform:capitalize}
+    body.device-mobile .top-right{grid-area:actions;justify-self:end;align-self:start;gap:6px;min-width:0}
+    body.device-mobile .top-right #logout{padding:8px 9px!important}
+    body.device-mobile .content{padding:15px 12px}
+    body.device-mobile .account-page-head{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px;margin-bottom:14px}
+    body.device-mobile .account-page-head>div:first-child{min-width:0}
+    body.device-mobile .account-page-head .eyebrow{font-size:9px}
+    body.device-mobile .account-page-head h1{font-size:21px;line-height:1.15;overflow-wrap:anywhere}
+    body.device-mobile .account-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;padding:8px;border:1px solid var(--line);border-radius:15px;background:color-mix(in srgb,var(--white) 80%,var(--cream));box-shadow:0 6px 18px #2822190a}
+    body.device-mobile .account-quick-action{display:flex;flex-direction:column;gap:7px;width:100%;min-width:0;min-height:72px;padding:10px 7px;border-radius:10px;font-size:10px;line-height:1.2;text-align:center;white-space:normal}
+    body.device-mobile .account-action-icon{display:block;width:22px;height:22px}
+}
+@media(max-width:380px){
+    body.device-mobile .topbar{padding-inline:10px}
+    body.device-mobile .mobile-brand .restaurant-brand-mark{flex-basis:38px;width:38px;height:38px;max-width:38px}
+    body.device-mobile .mobile-brand .restaurant-brand-name{font-size:12px}
+    body.device-mobile .top-right #logout{font-size:9px!important}
+    body.device-mobile .account-quick-actions{gap:6px;padding:6px}
+    body.device-mobile .account-quick-action{min-height:68px;padding:8px 5px;font-size:9px}
+}
 body.device-mobile .orders-start-hint,body.device-tablet .orders-start-hint{display:none}
 body.device-mobile .orders-page-head .order-page-actions{flex:none;margin-left:auto}
 body.device-mobile .new-order-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;white-space:nowrap}

@@ -839,34 +839,41 @@ function nav(m) {
   const needs = s.restaurantNeeds || [];
   const list = [["account", "", "Cuenta"]];
   if (needs.includes("crm") && hasWorkspaceAccess("crm"))
-    list.push(["crm", "◎", "CRM"]);
+    list.push(["crm", "", "CRM"]);
   list.push(["stats", "", "Estadísticas"]);
   if (needs.includes("delivery") && hasWorkspaceAccess("delivery"))
-    list.push(["delivery", "↗", "Delivery"]);
+    list.push(["delivery", "", "Delivery"]);
   if (hasWorkspaceAccess("orders"))
-    list.push(["orders", "＋", m ? "Pedidos" : "Flujo de pedidos"]);
+    list.push(["orders", "", m ? "Pedidos" : "Flujo de pedidos"]);
   if (needs.includes("kitchen") && hasWorkspaceAccess("kitchen")) {
-    list.push(["kitchen", "▦", "Cocina"]);
+    list.push(["kitchen", "", "Cocina"]);
   }
   if (
     needs.includes("kitchen") &&
     s.restaurantSettings?.kitchen_has_separate_bar &&
     hasWorkspaceAccess("bar")
   ) {
-    list.push(["bar", "◉", "Barra"]);
+    list.push(["bar", "", "Barra"]);
   }
   if (needs.includes("salon") && hasWorkspaceAccess("salon"))
-    list.push(["salon", "⌂", "Salón"]);
+    list.push(["salon", "", "Salón"]);
   if (s.role === "Administrador") {
-    list.push(["catalog", "▤", "Catálogo"]);
-    list.push(["settings", "⚙", "Configuración"]);
+    list.push(["catalog", "", "Catálogo"]);
+    list.push(["settings", "", "Configuración"]);
   }
-  const icon = (key, fallback) =>
-    key === "account"
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="15.7" cy="6.7" r="3.1"/><path d="M11.5 13.2c1.1-1.3 2.5-2 4.2-2 3.5 0 5.8 2.5 5.8 6v3.4c-2.1 1.1-4.7 1.7-7.4 1.7h-1.8"/><circle cx="7.2" cy="9.1" r="4.2"/><path d="M1 21v-2.7c0-4.2 2.6-6.9 6.4-6.9h.8c3.8 0 6.4 2.7 6.4 6.9V21c-2.1 1.2-4.3 1.8-6.8 1.8S3.1 22.2 1 21Z"/></svg>'
-      : key === "stats"
-        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21h20"/><rect x="4" y="10" width="3" height="10" rx=".5"/><rect x="9" y="13" width="3" height="7" rx=".5"/><rect x="14" y="5" width="3" height="15" rx=".5"/><rect x="19" y="2" width="3" height="18" rx=".5"/></svg>'
-        : fallback;
+  const icons = {
+    account: '<circle cx="9" cy="8" r="3.2"/><path d="M2.7 20v-1.5a6.3 6.3 0 0 1 12.6 0V20M16 5.2a3.2 3.2 0 0 1 0 6.2m2.1 2.5a5.2 5.2 0 0 1 3.2 4.8V20"/>',
+    crm: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16a3.5 3.5 0 0 1 7 0m2-5h3.5m-3.5 3h3.5"/>',
+    stats: '<path d="M3 20.5h18"/><rect x="5" y="12" width="2.8" height="7" rx=".8"/><rect x="10.5" y="8.5" width="2.8" height="10.5" rx=".8"/><rect x="16" y="4" width="2.8" height="15" rx=".8"/>',
+    delivery: '<circle cx="6.5" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M8.7 18h5.1l2.2-5.5h3l1.3 2.7M4.3 18H3m6-8h5.1l2.3 2.5M10.5 7.5h5.1v3h-5.1zM3.5 13h4.2"/>',
+    orders: '<path d="M7 3.5h8l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5a1.5 1.5 0 0 1 2-1.5Z"/><path d="M14.5 3.8V8H19m-10 4h6m-6 4h6"/>',
+    kitchen: '<path d="M5 10h14l-1 10H6L5 10Zm-1 0h16M8 6c0-1.4 1.1-1.6 1.1-3m3.1 3c0-1.4 1.1-1.6 1.1-3m3.1 3c0-1.4 1.1-1.6 1.1-3M8 14h8"/>',
+    bar: '<path d="M5 4h14l-5.5 7v8.5h-3V11L5 4Zm4.4 3h5.2m-3.1 4h3.1M8 21h8"/>',
+    salon: '<path d="M4 7h16v3H4zM6 10v9m12-9v9M3 19h18M6 4v3m12-3v3M2.5 4h3M18.5 4h3"/>',
+    catalog: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
+    settings: '<path d="M12 3.2v2m0 13.6v2m8.8-8.8h-2M5.2 12h-2m15-6.2-1.4 1.4M7.2 16.8l-1.4 1.4m12.4 0-1.4-1.4m-9.6-9.6L5.8 5.8"/><circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="1.7"/>',
+  };
+  const icon = (key) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[key] || icons.orders}</svg>`;
   return list
     .map(
       (x) =>
@@ -875,7 +882,7 @@ function nav(m) {
         '" class="' +
         (s.page === x[0] ? "active" : "") +
         '"><span class="nav-icon ' +
-        (x[0] === "account" || x[0] === "stats" ? "nav-icon-art" : "") +
+        "nav-icon-art" +
         '">' +
         icon(x[0], x[1]) +
         "</span>" +
@@ -1372,23 +1379,17 @@ function account() {
           rows +
           "</tbody></table></div>"
         : '<div class="empty">No había cuentas registradas para esta fecha.</div>';
-  const dateControl =
-    s.role === "Administrador"
-      ? '<div class="account-date-control"><span class="meta">' +
-        (isHistorical
-          ? "Consulta histórica: " + formatDateLong(accountDate)
-          : "Consulta de hoy") +
-        '</span><button class="btn secondary" id="edit-account-date">Elegir fecha</button></div>'
-      : "";
+  const actionIcon = (paths) => `<svg class="account-action-icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+  const dateAction = s.role === "Administrador"
+    ? `<button class="btn secondary account-quick-action" id="edit-account-date" type="button" aria-label="Elegir fecha" title="Elegir fecha">${actionIcon('<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/>')}<span>Elegir fecha</span></button>`
+    : "";
+  const accountActions = s.role === "Administrador"
+    ? `<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button>${dateAction}<button class="btn primary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`
+    : `<button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`;
   return (
-    '<section class="page-head"><div><div class="eyebrow">Perfil y equipo</div><h1>' +
+    '<section class="page-head account-page-head"><div><div class="eyebrow">Perfil y equipo</div><h1>' +
     (emp ? "Tu cuenta y equipo" : "Cuentas y equipo") +
-    '</h1></div><div class="account-actions">' +
-    dateControl +
-    (emp
-      ? ""
-      : '<button class="btn secondary" id="manage-sites">Gestionar sedes</button><button class="btn primary" id="create-account">＋ Crear cuenta</button>') +
-    '<button class="btn secondary" id="change-password">Cambiar contraseña</button></div></section><div class="metrics account-metrics"><article class="metric"><div class="metric-label">Mi perfil</div><div class="metric-value" style="font-size:17px">' +
+    `</h1></div><div class="account-actions account-quick-actions">${accountActions}</div></section><div class="metrics account-metrics"><article class="metric"><div class="metric-label">Mi perfil</div><div class="metric-value" style="font-size:17px">` +
     esc(s.user) +
     '</div><div class="metric-foot neutral">' +
     esc(s.roleLabel || s.role) +

@@ -115,7 +115,7 @@ El frontend consulta `staff_profiles`, `locations`, catálogo, `open_orders`, `o
 - La relación objetivo de configuraciones con necesidades/secciones y los valores por restaurante está en [Configuración](../Configuraci%C3%B3n/spec_001.md).
 - La migración `202611070001_setter_architecture_catalog.sql` agregó temporalmente catálogos versionados de arquitecturas y configuraciones; el siguiente cambio de esquema los retira porque ya no forman parte del modelo elegido.
 - La migración `202611080001_fixed_optional_needs.sql` migra los datos a la lista fija de cinco necesidades opcionales, reemplaza la configuración genérica de asistencia por columnas booleanas tipadas y retira del esquema los catálogos de arquitectura/configuración.
-- La migración `202612120001_account_location_shift_assignments.sql` añade las asignaciones ligadas a sede; `account_schedules` se conserva como legado. La cobertura histórica de cambios de sede/horarios aún no existe.
+- La migración `202612130001_account_location_shift_assignments.sql` añade las asignaciones ligadas a sede; `account_schedules` se conserva como legado. La cobertura histórica de cambios de sede/horarios aún no existe.
 
 ## Activación de producción
 
