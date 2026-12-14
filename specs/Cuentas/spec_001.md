@@ -1,6 +1,6 @@
 # Black&White POS — Cuentas 001
 
-**Estado:** El flujo está implementado mediante las migraciones `202612130001_account_location_shift_assignments.sql` y `202612130002_attendance_shift_workflow.sql`, las funciones Edge `attendance-action` y `staff-admin` y la interfaz de Cuentas. Migraciones y funciones están aplicadas/desplegadas en Supabase producción. Falta completar la verificación funcional integrada.
+**Estado:** El flujo está implementado mediante las migraciones `202612130001_account_location_shift_assignments.sql`, `202612130002_attendance_shift_workflow.sql` y `202612130003_fix_attendance_status_account_ambiguity.sql`, las funciones Edge `attendance-action` y `staff-admin` y la interfaz de Cuentas. Migraciones y funciones están aplicadas/desplegadas en Supabase producción. La tercera migración corrige el 400 de `attendance_account_statuses` causado por una referencia ambigua a `auth_user_id`. Falta completar la verificación funcional integrada.
 **Tipo:** Sección fija para todos los restaurantes. La autenticación es infraestructura base.
 
 ## Propósito
@@ -161,7 +161,7 @@ El modelo anterior `account_schedules` y `accounts.schedule_ids` queda como lega
 
 ### Verificación y dependencias pendientes
 
-- Verificar de extremo a extremo en producción `202612130001_account_location_shift_assignments.sql`, `202612130002_attendance_shift_workflow.sql`, y las funciones `attendance-action` y `staff-admin`: las migraciones y funciones ya están aplicadas/desplegadas.
+- Verificar de extremo a extremo en producción `202612130001_account_location_shift_assignments.sql`, `202612130002_attendance_shift_workflow.sql`, `202612130003_fix_attendance_status_account_ambiguity.sql` y las funciones `attendance-action` y `staff-admin`: las migraciones y funciones ya están aplicadas/desplegadas.
 - Confirmar que la instancia Supabase ejecuta `pg_cron` con intervalos sub-minuto. La migración programa `attendance_reconcile` cada 10 segundos; el cierre se guarda con la hora efectiva de vencimiento aunque el estado puede actualizarse hasta el siguiente ciclo.
 - Verificar en entorno integrado entradas/salidas propias y por compañero, contraseña inválida, doble solicitud concurrente, turnos nocturnos, múltiples turnos por día, turnos sin marcas, ausencia requerida, salida anticipada, aviso/renovación de 60 segundos, inactividad de 10 minutos, cierre por siguiente turno y cierre automático.
 - Revisar el flujo cuando una cuenta se desactiva durante una ocurrencia activa; las ocurrencias futuras solo se generan para cuentas activas.
