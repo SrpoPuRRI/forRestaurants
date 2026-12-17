@@ -2298,6 +2298,65 @@ function locationHoursMarkup(location) {
     return `<article class="location-day-card" data-location-day="${weekday}" data-weekday="${weekday}" data-day-label="${label}"><div class="location-day-head"><strong>${label}</strong><select name="hour_mode" aria-label="Estado del ${label}" data-weekday="${weekday}"><option value="unset" ${mode === "unset" ? "selected" : ""}>Sin definir</option><option value="open" ${mode === "open" ? "selected" : ""}>Abierto</option><option value="closed" ${mode === "closed" ? "selected" : ""}>Cerrado</option><option value="inherited" ${mode === "inherited" ? "selected" : ""} disabled>Abierto por horario anterior</option></select></div><div class="location-period-list" data-period-list ${mode === "open" ? "" : "hidden"}>${periods.map((item) => locationPeriodMarkup(label, item)).join("")}</div><button type="button" class="location-add-period" data-add-location-period ${mode === "open" ? "" : "hidden"}>＋ Agregar horario</button><p class="location-overnight-note" data-overnight-note ${inherited ? "" : "hidden"}>Este día cuenta como abierto hasta la salida del horario anterior.</p></article>`;
   }).join("");
 }
+function locationWeekPreviewMarkup(form, locationId) {
+  const days = locationWeekdays.map(([weekday, label]) => ({ weekday, label, periods: [] }));
+  const byWeekday = new Map(days.map((day) => [day.weekday, day]));
+  const minuteOf = (value) => /^\d{2}:\d{2}$/.test(value || "")
+    ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))
+    : null;
+  for (const card of form.querySelectorAll("[data-location-day]")) {
+    if (card.querySelector('[name="hour_mode"]')?.value !== "open") continue;
+    const day = byWeekday.get(Number(card.dataset.weekday));
+    if (!day) continue;
+    for (const row of card.querySelectorAll("[data-location-period]")) {
+      const start = minuteOf(row.querySelector('[name="opens_at"]')?.value);
+      const close = minuteOf(row.querySelector('[name="closes_at"]')?.value);
+      const overnight = row.querySelector("[data-toggle-next-day]")?.getAttribute("aria-pressed") === "true";
+      if (start == null || close == null || start === close || (!overnight && start >= close)) continue;
+      const end = close + (overnight ? 1440 : 0);
+      const id = row.dataset.periodId;
+      const assigned = (s.accounts || [])
+        .filter((account) => account.is_active && account.location_id === locationId)
+        .flatMap((account) => id
+          ? (account.schedules || [])
+            .filter((shift) => shift.location_hour_id === id)
+            .map((shift) => ({ name: account.display_name, start: Number(shift.work_start_minute), end: Number(shift.work_start_minute) + Number(shift.work_minutes) }))
+          : []);
+      day.periods.push({ start, end, overnight, assigned });
+    }
+  }
+  const periods = days.flatMap((day) => day.periods.map((period) => ({ ...period, weekday: day.weekday })));
+  if (!periods.length) return '<div class="location-week-empty"><strong>Vista semanal</strong><span>Agrega horarios para ver la distribución de la sede y las personas asignadas.</span></div>';
+  const first = Math.floor(Math.min(...periods.map((period) => period.start)) / 60) * 60;
+  const last = Math.ceil(Math.max(...periods.map((period) => period.end)) / 60) * 60;
+  const pixelsPerHour = 54;
+  const height = Math.max(108, (last - first) / 60 * pixelsPerHour);
+  const axis = [];
+  for (let minute = first; minute <= last; minute += 60) {
+    const hour = String(Math.floor(minute / 60) % 24).padStart(2, "0");
+    axis.push('<span style="top:' + ((minute - first) / 60 * pixelsPerHour) + 'px">' + hour + ':00' + (minute >= 1440 ? ' +1' : '') + '</span>');
+  }
+  const columns = days.map((day) => {
+    const bars = day.periods.map((period) => {
+      const top = (period.start - first) / 60 * pixelsPerHour;
+      const barHeight = Math.max(34, (period.end - period.start) / 60 * pixelsPerHour);
+      const names = period.assigned.length
+        ? period.assigned.map((person) => {
+          const hasWindow = Number.isFinite(person.start) && Number.isFinite(person.end) && person.end > person.start;
+          const displayTime = (minute) => String(Math.floor(minute / 60) % 24).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0") + (minute >= 1440 ? " +1" : "");
+          const caption = person.name + (hasWindow ? " · " + displayTime(person.start) + "–" + displayTime(person.end) : "");
+          return '<span title="' + esc(caption) + '">' + esc(caption) + "</span>";
+        }).join("")
+        : '<span class="location-week-unassigned">Sin personas asignadas</span>';
+      const start = String(Math.floor(period.start / 60) % 24).padStart(2, "0") + ":" + String(period.start % 60).padStart(2, "0");
+      const end = String(Math.floor(period.end / 60) % 24).padStart(2, "0") + ":" + String(period.end % 60).padStart(2, "0") + (period.overnight ? " +1" : "");
+      return '<article class="location-week-event ' + (period.assigned.length ? "has-assignees" : "") + '" style="top:' + top + "px;height:" + barHeight + 'px" title="' + esc(period.assigned.map((person) => person.name).join(", ") || "Sin personas asignadas") + '"><strong>' + start + "–" + end + "</strong><div>" + names + "</div></article>";
+    }).join("");
+    const count = day.periods.length;
+    return '<section class="location-week-day"><header><strong>' + esc(day.label.slice(0, 3)) + '</strong><small>' + (count ? count + (count === 1 ? " horario" : " horarios") : "—") + '</small></header><div class="location-week-timeline" style="height:' + height + 'px">' + bars + "</div></section>";
+  }).join("");
+  return '<div class="location-week-scroll"><div class="location-week-grid" style="--location-timeline-height:' + height + 'px;--location-hour-height:' + pixelsPerHour + 'px"><div class="location-week-time"><strong>Hora</strong><div>' + axis.join("") + "</div></div>" + columns + "</div></div>";
+}
 function collectLocationHours(form) {
   const result = [], days = new Map(), errors = [];
   for (const day of form.querySelectorAll("[data-location-day]")) {
@@ -2347,10 +2406,22 @@ function collectLocationHours(form) {
 // Crea o edita los datos y el horario semanal de una sede.
 function editLocationDialog(location = null) {
   const d = document.createElement("dialog");
-  d.className = "password-dialog account-dialog";
+  d.className = "password-dialog account-dialog location-editor-dialog";
   d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${location ? "Editar sede" : "Crear sede"}</div><label class="dialog-label">Nombre de la sede<input name="name" maxlength="80" required placeholder="Ej. Centro" value="${esc(location?.name || "")}"></label><label class="dialog-label">Dirección (opcional)<input name="address" maxlength="250" value="${esc(location?.address || "")}" placeholder="Calle, distrito"></label><fieldset class="dialog-label location-hours-field"><legend>Horario semanal</legend><p class="meta">Agrega los periodos en los que atiende cada día. Un horario puede terminar al día siguiente.</p><div class="location-hours-list">${locationHoursMarkup(location)}</div></fieldset><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-location" value="save">${location ? "Guardar cambios" : "Crear sede"}</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form");
+  const hoursList = d.querySelector(".location-hours-list");
+  const hoursLayout = document.createElement("div");
+  hoursLayout.className = "location-hours-layout";
+  const weekPanel = document.createElement("aside");
+  weekPanel.className = "location-week-panel";
+  weekPanel.innerHTML = '<div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista de la semana</span></div><div data-location-week-preview></div>';
+  hoursList.before(hoursLayout);
+  hoursLayout.append(hoursList, weekPanel);
+  const updateWeekPreview = () => {
+    const preview = f.querySelector("[data-location-week-preview]");
+    if (preview) preview.innerHTML = locationWeekPreviewMarkup(f, location?.id || null);
+  };
   const syncDay = (day) => {
     const select = day.querySelector('[name="hour_mode"]');
     let mode = select.value;
@@ -2416,6 +2487,13 @@ function editLocationDialog(location = null) {
     day.querySelectorAll("[data-location-period]").forEach((period) => bindPeriod(day, period));
     syncDay(day);
   });
+  f.addEventListener("input", updateWeekPreview);
+  f.addEventListener("change", updateWeekPreview);
+  f.addEventListener("click", (event) => {
+    if (event.target.closest("[data-toggle-next-day],[data-remove-location-period],[data-add-location-period]"))
+      requestAnimationFrame(updateWeekPreview);
+  });
+  updateWeekPreview();
   d.showModal();
   f.addEventListener("submit", async (e) => {
     if (e.submitter?.id !== "save-location") return;
