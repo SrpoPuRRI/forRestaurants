@@ -2355,7 +2355,7 @@ function locationWeekPreviewMarkup(form, locationId) {
     const count = day.periods.length;
     return '<section class="location-week-day"><header><strong>' + esc(day.label.slice(0, 3)) + '</strong><small>' + (count ? count + (count === 1 ? " horario" : " horarios") : "—") + '</small></header><div class="location-week-timeline" style="height:' + height + 'px">' + bars + "</div></section>";
   }).join("");
-  return '<div class="location-week-scroll"><div class="location-week-grid" style="--location-timeline-height:' + height + 'px;--location-hour-height:' + pixelsPerHour + 'px"><div class="location-week-time"><strong>Hora</strong><div>' + axis.join("") + "</div></div>" + columns + "</div></div>";
+  return '<div class="location-week-scroll bnwCssSCroll"><div class="location-week-grid" style="--location-timeline-height:' + height + 'px;--location-hour-height:' + pixelsPerHour + 'px"><div class="location-week-time"><strong>Hora</strong><div>' + axis.join("") + "</div></div>" + columns + "</div></div>";
 }
 function collectLocationHours(form) {
   const result = [], days = new Map(), errors = [];
@@ -2410,7 +2410,16 @@ function editLocationDialog(location = null) {
   d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${location ? "Editar sede" : "Crear sede"}</div><label class="dialog-label">Nombre de la sede<input name="name" maxlength="80" required placeholder="Ej. Centro" value="${esc(location?.name || "")}"></label><label class="dialog-label">Dirección (opcional)<input name="address" maxlength="250" value="${esc(location?.address || "")}" placeholder="Calle, distrito"></label><fieldset class="dialog-label location-hours-field"><legend>Horario semanal</legend><p class="meta">Agrega los periodos en los que atiende cada día. Un horario puede terminar al día siguiente.</p><div class="location-hours-list">${locationHoursMarkup(location)}</div></fieldset><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-location" value="save">${location ? "Guardar cambios" : "Crear sede"}</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form");
+  d.classList.add("bnwCssSCroll");
+  d.querySelector(".location-hours-field > .meta")?.remove();
+  const nameField = f.querySelector('[name="name"]').closest("label");
+  const addressField = f.querySelector('[name="address"]').closest("label");
+  const identityRow = document.createElement("div");
+  identityRow.className = "location-identity-row";
+  nameField.before(identityRow);
+  identityRow.append(nameField, addressField);
   const hoursList = d.querySelector(".location-hours-list");
+  hoursList.classList.add("bnwCssSCroll");
   const hoursLayout = document.createElement("div");
   hoursLayout.className = "location-hours-layout";
   const weekPanel = document.createElement("aside");

@@ -2421,14 +2421,20 @@ body{background:var(--app-background,#f4f1ea);color:var(--ink);font-family:var(-
 .location-editor-dialog::-webkit-scrollbar,.location-hours-list::-webkit-scrollbar,.location-week-scroll::-webkit-scrollbar{width:9px;height:9px}
 .location-editor-dialog::-webkit-scrollbar-track,.location-hours-list::-webkit-scrollbar-track,.location-week-scroll::-webkit-scrollbar-track{border-radius:10px;background:color-mix(in srgb,var(--ink) 4%,transparent)}
 .location-editor-dialog::-webkit-scrollbar-thumb,.location-hours-list::-webkit-scrollbar-thumb,.location-week-scroll::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:10px;background:color-mix(in srgb,var(--coffee) 62%,var(--line));background-clip:padding-box}
+.bnwCssSCroll{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 58%,var(--line)) transparent;overscroll-behavior:contain;scroll-behavior:smooth}
+.bnwCssSCroll::-webkit-scrollbar{width:9px;height:9px}
+.bnwCssSCroll::-webkit-scrollbar-track{border-radius:10px;background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.bnwCssSCroll::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:10px;background:color-mix(in srgb,var(--coffee) 62%,var(--line));background-clip:padding-box}
 .location-hours-layout{display:block;min-width:0}
+.location-identity-row{display:grid;gap:12px;min-width:0}
 .location-week-panel{display:none}
 .location-hours-list{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 58%,var(--line)) transparent;overscroll-behavior:contain;scroll-behavior:smooth}
 @media(min-width:1024px) and (min-height:620px){
   .location-editor-dialog{width:min(1180px,calc(100% - 36px));max-height:92dvh;padding:22px 24px}
   .location-hours-field{min-width:0}
   .location-hours-layout{display:grid;grid-template-columns:minmax(330px,.88fr) minmax(0,1.32fr);align-items:start;gap:16px}
-  .location-hours-list{max-height:min(38dvh,360px);padding:4px 7px 8px 2px}
+  .location-identity-row{grid-template-columns:1fr 1fr;align-items:start}
+  .location-hours-list{max-height:min(45dvh,420px);padding:4px 7px 8px 2px}
   .location-week-panel{display:block;min-width:0;padding:11px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--ink) 2%,var(--white))}
   .location-week-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 9px}
   .location-week-heading strong{font-size:12px}.location-week-heading>span{color:var(--muted);font-size:10px}

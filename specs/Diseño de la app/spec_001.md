@@ -54,6 +54,13 @@ Las únicas necesidades opcionales son CRM, Cocina, Salón, Delivery y Sistemas 
 - El flujo de impresión existente en Kffe’to POS es una referencia, no el flujo que B&W implementará por defecto.
 - La imagen de Kffe’to POS sirve como referencia de jerarquía y controles de navegación, no como identidad visual final.
 
+## Desplazamiento oficial
+
+- El patrón oficial de barra de desplazamiento se llama **bnwCssSCroll**. Se aplica a paneles desplazables mediante esa clase CSS.
+- La barra es delgada, usa un carril discreto y un indicador redondeado en el tono café del tema. El contenido mantiene desplazamiento suave y evita que el gesto se propague al panel exterior cuando se llega al inicio o al final.
+- En navegadores compatibles, el indicador se estiliza con los selectores WebKit de scrollbar; en Firefox se usan scrollbar-width: thin y scrollbar-color. El panel debe seguir siendo desplazable con rueda, trackpad, teclado y tacto; el estilo nunca reemplaza la funcionalidad nativa.
+- El editor de horarios de sede es la referencia visual inicial de bnwCssSCroll y lo usa en el diálogo, la lista de horarios y la vista semanal.
+
 ## Pendientes
 
 - Definir variantes responsive y la composición exacta de la navegación móvil.
