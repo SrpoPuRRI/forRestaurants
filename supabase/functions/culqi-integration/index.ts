@@ -353,41 +353,39 @@ function eventData(event: Record<string, unknown>) {
 }
 
 function collectIdentifierCandidates(charge: Record<string, unknown>) {
-  const objectAt = (value: unknown) => value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : {};
-  const terminalFields: Array<[string, unknown]> = [
-    ["charge.terminal_id", charge.terminal_id],
-    ["charge.id_terminal", charge.id_terminal],
-    ["charge.device_id", charge.device_id],
-    ["charge.id_device", charge.id_device],
-    ["charge.pos_id", charge.pos_id],
-    ["charge.reader_id", charge.reader_id],
-    ["charge.terminal", charge.terminal],
-    ["charge.terminal.id", objectAt(charge.terminal).id],
-    ["charge.device.id", objectAt(charge.device).id],
-    ["charge.pos.id", objectAt(charge.pos).id],
-    ["charge.reader.id", objectAt(charge.reader).id],
-    ["charge.metadata.terminal_id", objectAt(charge.metadata).terminal_id],
-    ["charge.metadata.id_terminal", objectAt(charge.metadata).id_terminal],
-    ["charge.metadata.device_id", objectAt(charge.metadata).device_id],
-    ["charge.terminal_serial", charge.terminal_serial],
-    ["charge.serial_terminal", charge.serial_terminal],
-    ["charge.serial_number", charge.serial_number],
-  ];
-  const productFields: Array<[string, unknown]> = [
-    ["charge.product_id", charge.product_id],
-    ["charge.product", charge.product],
-    ["charge.product.id", objectAt(charge.product).id],
-  ];
-  const normalize = (fields: Array<[string, unknown]>, kind: string) => fields.flatMap(([field, raw]) => {
-    if (typeof raw !== "string" && typeof raw !== "number") return [];
+  const terminalCandidates: Array<{ field: string; value: string; kind: string }> = [];
+  const productCandidates: Array<{ field: string; value: string; kind: string }> = [];
+  const seen = new Set<string>();
+  const terminalKey = /terminal|device|pos|reader|serial|machine|equipment|dispositivo|equipo/i;
+  const productKey = /product|producto/i;
+  const add = (path: string, raw: unknown, kind: string) => {
+    if (typeof raw !== "string" && typeof raw !== "number") return;
     const value = String(raw).trim();
-    if (!value || value.length > 160 || !/^[A-Za-z0-9._:-]+$/.test(value)) return [];
-    return [{ field, value, kind }];
-  });
+    if (!value || value.length > 160 || !/^[A-Za-z0-9._:-]+$/.test(value)) return;
+    const key = `${kind}:${path}:${value}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    (kind === "posible_id_producto" ? productCandidates : terminalCandidates).push({ field: path, value, kind });
+  };
+  const visit = (value: unknown, path: string, depth: number, inheritedKind = "") => {
+    if (depth > 7 || !value || typeof value !== "object") return;
+    const entries = Array.isArray(value) ? value.map((item, index) => [String(index), item] as const) : Object.entries(value as Record<string, unknown>);
+    for (const [key, child] of entries) {
+      const fieldPath = `${path}.${key}`;
+      const nextKind = productKey.test(key) || inheritedKind === "posible_id_producto"
+        ? "posible_id_producto"
+        : terminalKey.test(key) || inheritedKind === "posible_id_terminal" ? "posible_id_terminal" : "";
+      if (nextKind) add(fieldPath, child, nextKind);
+      // An `id` nested within a terminal/product object is a candidate even if
+      // Culqi uses a less familiar key for that object.
+      if (key.toLowerCase() === "id" && inheritedKind) add(fieldPath, child, inheritedKind);
+      visit(child, fieldPath, depth + 1, nextKind || inheritedKind);
+    }
+  };
+  visit(charge, "charge", 0);
   return {
-    terminal_candidates: normalize(terminalFields, "posible_id_terminal"),
-    product_candidates: normalize(productFields, "posible_id_producto"),
+    terminal_candidates: terminalCandidates,
+    product_candidates: productCandidates,
   };
 }
 
