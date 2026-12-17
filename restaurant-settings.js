@@ -92,7 +92,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog payment-method-dialog bank-payment-dialog";
     const locationOptions = paymentLocations.map((location) => `<label><input type="checkbox" name="location" value="${esc(location.id)}" ${selectedLocationIds.has(location.id) ? "checked" : ""}><span>${esc(location.name)}</span></label>`).join("") || '<span class="meta">Este restaurante no tiene sedes activas.</span>';
-    dialog.innerHTML = `<form method="dialog"><div class="panel-title">${currentName ? `Cuenta bancaria · ${esc(currentName)}` : "Agregar cuenta bancaria"}</div><label class="bank-enable-row"><span>Activar cuenta bancaria</span><span class="payment-modern-switch"><input name="enabled" type="checkbox" ${paymentEnabled(key) && currentName ? "checked" : ""}><span aria-hidden="true"></span></span></label><div class="bank-account-fields" ${paymentEnabled(key) && currentName ? "" : "hidden"}><label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" value="${esc(currentName)}" placeholder="Ej. BBVA"></label><fieldset class="payment-location-fieldset"><legend>Disponible en sedes</legend><div class="payment-location-options">${locationOptions}</div></fieldset><section class="bank-ecosystem-section"><div class="bank-ecosystem-head"><div><strong>Ecosistema de pago</strong><span class="meta">Un ecosistema para todas las sedes seleccionadas.</span></div><button type="button" class="btn secondary" data-choose-ecosystem ${providerStatus.configured ? "hidden" : ""}>Configurar ecosistema</button></div><div class="bank-ecosystem-current" data-ecosystem-current ${providerStatus.configured ? "" : "hidden"}><strong>Culqi</strong><span class="meta">${providerStatus.can_manage ? `Integrado · ${providerStatus.environment === "live" ? "Producción" : "Pruebas"}` : "Integración configurada por otra cuenta administradora"}</span>${providerStatus.can_manage ? '<div class="payment-provider-actions"><button type="button" class="btn secondary" data-culqi-reveal>Ver API key</button><button type="button" class="btn secondary" data-culqi-change>Cambiar API key</button><button type="button" class="btn secondary" data-culqi-rotate-webhook>Renovar webhook</button><button type="button" class="btn danger" data-culqi-delete>Desconectar</button></div>' : ""}<div data-culqi-revealed hidden></div><div data-culqi-webhook hidden></div><div data-culqi-edit hidden><label class="dialog-label">Nueva API key privada<input name="culqi_new_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><button type="button" class="btn secondary" data-culqi-save-replacement>Guardar API key</button></div></div><div class="bank-ecosystem-menu" data-ecosystem-menu hidden><button type="button" data-ecosystem="culqi">Culqi</button><button type="button" data-ecosystem="izipay">Izipay <span>Próximamente</span></button><button type="button" data-ecosystem="niubiz">Niubiz <span>Próximamente</span></button></div><div class="bank-ecosystem-culqi" data-ecosystem-culqi hidden><label class="dialog-label">API key privada<input name="culqi_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><button type="button" class="btn secondary" data-culqi-add>Agregar</button><p class="meta">Después configura en CulqiPanel el webhook de <strong>charge.creation.succeeded</strong>. La contraseña del webhook se mostrará una sola vez.</p></div><p class="password-error" data-culqi-error role="alert"></p></section><div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece esta cuenta.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div></div><p class="password-error" data-bank-error role="alert"></p><div class="dialog-actions">${currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply ${currentName ? "" : "disabled"}>Guardar</button></div></form>`;
+    dialog.innerHTML = `<form method="dialog"><div class="panel-title">${currentName ? `Cuenta bancaria · ${esc(currentName)}` : "Agregar cuenta bancaria"}</div><label class="bank-enable-row"><span>Activar cuenta bancaria</span><span class="payment-modern-switch"><input name="enabled" type="checkbox" ${paymentEnabled(key) && currentName ? "checked" : ""}><span aria-hidden="true"></span></span></label><div class="bank-account-fields" ${paymentEnabled(key) && currentName ? "" : "hidden"}><label class="dialog-label">Nombre de la cuenta bancaria<input name="name" maxlength="50" value="${esc(currentName)}" placeholder="Ej. BBVA"></label><fieldset class="payment-location-fieldset"><legend>Disponible en sedes</legend><div class="payment-location-options">${locationOptions}</div></fieldset><section class="bank-ecosystem-section"><div class="bank-ecosystem-head"><div><strong>Ecosistema de pago</strong><span class="meta">Un ecosistema para todas las sedes seleccionadas.</span></div><button type="button" class="btn secondary" data-choose-ecosystem ${providerStatus.configured ? "hidden" : ""}>Configurar ecosistema</button></div><div class="bank-ecosystem-current" data-ecosystem-current ${providerStatus.configured ? "" : "hidden"}><strong>Culqi</strong><span class="meta">${providerStatus.can_manage ? `Integrado · ${providerStatus.environment === "live" ? "Producción" : "Pruebas"}` : "Integración configurada por otra cuenta administradora"}</span>${providerStatus.can_manage ? '<div class="payment-provider-actions"><button type="button" class="btn secondary" data-culqi-reveal>Ver API key</button><button type="button" class="btn secondary" data-culqi-change>Cambiar API key</button><button type="button" class="btn secondary" data-culqi-rotate-webhook>Renovar webhook</button><button type="button" class="btn danger" data-culqi-delete>Desconectar</button></div><section class="culqi-observation-panel"><div class="culqi-observation-heading"><strong>Cobros recibidos · prueba de terminal</strong><button type="button" class="btn secondary" data-culqi-observation-refresh>Actualizar</button></div><p class="meta">Estos movimientos aún no se asignan a ninguna sede y no aparecen en Caja. Los identificadores candidatos solo se muestran aquí durante esta sesión; no se guardan.</p><div data-culqi-observations><p class="meta">Buscando cobros recibidos…</p></div></section>' : ""}<div data-culqi-revealed hidden></div><div data-culqi-webhook hidden></div><div data-culqi-edit hidden><label class="dialog-label">Nueva API key privada<input name="culqi_new_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><button type="button" class="btn secondary" data-culqi-save-replacement>Guardar API key</button></div></div><div class="bank-ecosystem-menu" data-ecosystem-menu hidden><button type="button" data-ecosystem="culqi">Culqi</button><button type="button" data-ecosystem="izipay">Izipay <span>Próximamente</span></button><button type="button" data-ecosystem="niubiz">Niubiz <span>Próximamente</span></button></div><div class="bank-ecosystem-culqi" data-ecosystem-culqi hidden><label class="dialog-label">API key privada<input name="culqi_secret_key" type="password" autocomplete="new-password" placeholder="sk_test_… o sk_live_…"></label><button type="button" class="btn secondary" data-culqi-add>Agregar</button><p class="meta">Después configura en CulqiPanel el webhook de <strong>charge.creation.succeeded</strong>. La contraseña del webhook se mostrará una sola vez.</p></div><p class="password-error" data-culqi-error role="alert"></p></section><div class="payment-color-control"><div class="payment-color-control-head"><div><strong>Color</strong><span class="meta">Personaliza cómo aparece esta cuenta.</span></div><label class="payment-modern-switch"><input name="color_enabled" type="checkbox" ${currentColor ? "checked" : ""}><span aria-hidden="true"></span><span class="sr-only">Usar color</span></label></div><div class="payment-color-picker" ${currentColor ? "" : "hidden"}>${renderBWColorSelector(currentColor)}</div></div></div><p class="password-error" data-bank-error role="alert"></p><div class="dialog-actions">${currentName ? '<button type="button" class="btn danger" data-payment-remove>Quitar cuenta</button>' : ""}<button type="button" class="btn secondary" data-payment-cancel>Cancelar</button><button type="button" class="btn primary" data-payment-apply ${currentName ? "" : "disabled"}>Guardar</button></div></form>`;
     document.body.appendChild(dialog);
     dialog.showModal();
     const form = dialog.querySelector("form");
@@ -166,6 +166,78 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (result.error) { try { return { data: await result.error.context.json(), error: result.error }; } catch { return result; } }
       return result;
     };
+    const observationBox = form.querySelector("[data-culqi-observations]");
+    const observationDetails = new Map();
+    const observationInFlight = new Set();
+    const observationNotified = new Set();
+    let observationSnapshotReady = false;
+    let observationRefreshBusy = false;
+    let observationTimer = null;
+    const formatObservationDate = (value) => value ? new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "Fecha no disponible";
+    const renderObservationEvents = (events) => {
+      if (!observationBox) return;
+      if (!events.length) {
+        observationBox.innerHTML = '<p class="meta culqi-observation-empty">Aún no se han recibido cobros Culqi sin sede asignada.</p>';
+        return;
+      }
+      observationBox.innerHTML = events.map((event) => {
+        const inspection = observationDetails.get(event.id);
+        const charge = inspection?.charge;
+        const amount = Number(charge?.amount ?? event.amount);
+        const currency = charge?.currency_code || event.currency_code || "PEN";
+        const date = formatObservationDate(charge?.occurred_at || event.occurred_at);
+        const terminalCandidates = inspection?.terminal_candidates || [];
+        const productCandidates = inspection?.product_candidates || [];
+        const candidateList = (items) => items.length
+          ? `<ul>${items.map((candidate) => `<li><code>${esc(candidate.field)}</code><strong>${esc(candidate.value)}</strong></li>`).join("")}</ul>`
+          : '<p class="meta">Ningún campo candidato de este tipo vino en la respuesta consultada.</p>';
+        let diagnostic;
+        if (inspection?.error) diagnostic = `<p class="culqi-observation-error">No se pudo consultar el cargo en la API de Culqi (${esc(inspection.error)}). El movimiento permanece pendiente de inspección.</p>`;
+        else if (!inspection) diagnostic = '<p class="meta">Consultando los datos que Culqi expone para este cobro…</p>';
+        else diagnostic = `<div class="culqi-observation-candidates"><section><strong>Posibles identificadores de terminal</strong>${candidateList(terminalCandidates)}</section><section><strong>Posibles identificadores de producto</strong>${candidateList(productCandidates)}</section></div><p class="culqi-observation-doc-check">${esc(inspection.documentation_check?.message || "No se pudo verificar la documentación del identificador.")}</p>${terminalCandidates.length || productCandidates.length ? '<p class="meta">Los valores son candidatos, no están confirmados como identificadores estables. Compáralos con esta misma venta en CulqiPanel.</p>' : '<p class="culqi-observation-no-id">La respuesta de la API no incluyó ningún campo candidato de terminal ni de producto.</p>'}`;
+        return `<article class="culqi-observation-event"><header><div><strong>Cobro Culqi · ${esc(date)}</strong><small>${esc(event.charge_id || "ID de cobro no disponible")}</small></div><b>${esc(currency)} ${Number.isFinite(amount) ? amount.toFixed(2) : "—"}</b></header><div class="culqi-observation-facts"><span>Estado <strong>${inspection ? (charge?.captured ? "Capturado" : "No confirmado como capturado") : (event.captured ? "Capturado" : "Recibido")}</strong></span><span>Moneda <strong>${esc(currency)}</strong></span><span>Importe <strong>${Number.isFinite(amount) ? amount.toFixed(2) : "—"}</strong></span></div><div class="culqi-observation-diagnostic"><strong>Campos de la respuesta del cargo que podrían identificar el terminal</strong>${diagnostic}</div></article>`;
+      }).join("");
+    };
+    const refreshObservationEvents = async (retryFailed = false) => {
+      if (!observationBox || observationRefreshBusy || !providerStatus.configured || !providerStatus.can_manage || dialog.closed) return;
+      observationRefreshBusy = true;
+      try {
+        if (retryFailed) for (const [eventId, detail] of observationDetails) if (detail?.error) observationDetails.delete(eventId);
+        const { data, error } = await invokeCulqi({ action: "list_observation_events", payment_method_key: key });
+        if (error || data?.error) throw new Error(data?.error || "culqi_observation_events_unavailable");
+        const events = Array.isArray(data?.events) ? data.events : [];
+        if (observationSnapshotReady) {
+          for (const event of events) if (!observationNotified.has(event.id)) {
+            observationNotified.add(event.id);
+            toast("Llegó un cobro Culqi. Sus datos de identificación están en esta configuración.");
+          }
+        } else {
+          events.forEach((event) => observationNotified.add(event.id));
+          observationSnapshotReady = true;
+        }
+        renderObservationEvents(events);
+        const pending = events.filter((event) => event.charge_id && !observationDetails.has(event.id) && !observationInFlight.has(event.id));
+        for (let offset = 0; offset < pending.length; offset += 3) {
+          const batch = pending.slice(offset, offset + 3);
+          await Promise.all(batch.map(async (event) => {
+            observationInFlight.add(event.id);
+            const result = await invokeCulqi({ action: "inspect_charge", payment_method_key: key, charge_id: event.charge_id });
+            observationDetails.set(event.id, result.error || result.data?.error ? { error: result.data?.error || "respuesta_no_disponible" } : result.data);
+            observationInFlight.delete(event.id);
+          }));
+          renderObservationEvents(events);
+        }
+      } catch (error) {
+        observationBox.innerHTML = `<p class="culqi-observation-error">No se pudieron consultar los cobros recibidos: ${esc(error?.message || "error de conexión")}.</p>`;
+      } finally {
+        observationRefreshBusy = false;
+      }
+    };
+    form.querySelector("[data-culqi-observation-refresh]")?.addEventListener("click", () => void refreshObservationEvents(true));
+    if (observationBox && providerStatus.configured && providerStatus.can_manage) {
+      void refreshObservationEvents();
+      observationTimer = window.setInterval(() => void refreshObservationEvents(), 5_000);
+    }
     const culqiErrorMessage = (data, error) => {
       const code = data?.error;
       const messages = {
@@ -336,6 +408,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const cards = document.getElementById("payment-method-cards"); if (cards) cards.innerHTML = renderPaymentCards(); bindPaymentCards(); syncSaveButton();
     });
     dialog.addEventListener("close", () => {
+      if (observationTimer) window.clearInterval(observationTimer);
       openBankEditors.delete(key);
       culqiEditPassword = "";
       deactivationPassword = "";

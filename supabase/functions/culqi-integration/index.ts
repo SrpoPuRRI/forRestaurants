@@ -133,8 +133,10 @@ async function handleAdmin(req: Request) {
   try { body = await req.json(); } catch { return json(400, { error: "invalid_json" }); }
   const action = String(body.action || "");
   const methodKey = String(body.payment_method_key || "");
-  if (!bankKeys.has(methodKey)) return json(400, { error: "payment_method_invalid" });
   const restaurantId = String(account.restaurant_id);
+  if (action === "list_observation_events") return handleObservationEvents(service, restaurantId, methodKey);
+  if (action === "inspect_charge") return handleInspectCharge(service, restaurantId, methodKey, String(body.charge_id || ""));
+  if (!bankKeys.has(methodKey)) return json(400, { error: "payment_method_invalid" });
   const baseQuery = service.from("restaurant_payment_provider_credentials").select("*")
     .eq("restaurant_id", restaurantId).eq("payment_method_key", methodKey).eq("provider_key", "culqi");
 
@@ -148,6 +150,7 @@ async function handleAdmin(req: Request) {
       location_ids: data?.location_ids || (data?.location_id ? [data.location_id] : []),
       webhook_ready: Boolean(data?.webhook_username && data?.webhook_password_sha256),
       can_manage: data?.credential_owner_id === user.id,
+      last_webhook_at: data?.last_webhook_at || null,
       webhook_url: data ? `${Deno.env.get("SUPABASE_URL")}/functions/v1/culqi-integration/webhook` : null,
       provider: "culqi",
     });
@@ -349,6 +352,129 @@ function eventData(event: Record<string, unknown>) {
   return data && typeof data === "object" ? data as Record<string, unknown> : null;
 }
 
+function collectIdentifierCandidates(charge: Record<string, unknown>) {
+  const objectAt = (value: unknown) => value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+  const terminalFields: Array<[string, unknown]> = [
+    ["charge.terminal_id", charge.terminal_id],
+    ["charge.id_terminal", charge.id_terminal],
+    ["charge.device_id", charge.device_id],
+    ["charge.id_device", charge.id_device],
+    ["charge.pos_id", charge.pos_id],
+    ["charge.reader_id", charge.reader_id],
+    ["charge.terminal", charge.terminal],
+    ["charge.terminal.id", objectAt(charge.terminal).id],
+    ["charge.device.id", objectAt(charge.device).id],
+    ["charge.pos.id", objectAt(charge.pos).id],
+    ["charge.reader.id", objectAt(charge.reader).id],
+    ["charge.metadata.terminal_id", objectAt(charge.metadata).terminal_id],
+    ["charge.metadata.id_terminal", objectAt(charge.metadata).id_terminal],
+    ["charge.metadata.device_id", objectAt(charge.metadata).device_id],
+    ["charge.terminal_serial", charge.terminal_serial],
+    ["charge.serial_terminal", charge.serial_terminal],
+    ["charge.serial_number", charge.serial_number],
+  ];
+  const productFields: Array<[string, unknown]> = [
+    ["charge.product_id", charge.product_id],
+    ["charge.product", charge.product],
+    ["charge.product.id", objectAt(charge.product).id],
+  ];
+  const normalize = (fields: Array<[string, unknown]>, kind: string) => fields.flatMap(([field, raw]) => {
+    if (typeof raw !== "string" && typeof raw !== "number") return [];
+    const value = String(raw).trim();
+    if (!value || value.length > 160 || !/^[A-Za-z0-9._:-]+$/.test(value)) return [];
+    return [{ field, value, kind }];
+  });
+  return {
+    terminal_candidates: normalize(terminalFields, "posible_id_terminal"),
+    product_candidates: normalize(productFields, "posible_id_producto"),
+  };
+}
+
+async function inspectCharge(service: ReturnType<typeof clients>["service"], restaurantId: string, methodKey: string, chargeId: string, tx: Record<string, unknown>) {
+  if (!/^chr_(test|live)_[A-Za-z0-9]+$/.test(chargeId)) return { status: 400, body: { error: "culqi_charge_reference_invalid" } };
+  const { data: integration, error: integrationError } = await service.from("restaurant_payment_provider_credentials")
+    .select("id,environment,encrypted_secret_key,encryption_nonce,encryption_key_version")
+    .eq("restaurant_id", restaurantId).eq("payment_method_key", methodKey).eq("provider_key", "culqi").maybeSingle();
+  if (integrationError) return { status: 500, body: { error: "culqi_credential_lookup_failed" } };
+  if (!integration) return { status: 409, body: { error: "culqi_integration_not_configured" } };
+  if ((integration.environment === "test") !== chargeId.includes("_test_")) return { status: 409, body: { error: "culqi_charge_environment_mismatch" } };
+
+  let secretKey: string;
+  try { secretKey = await decryptSecret(integration, service); }
+  catch { return { status: 500, body: { error: "credential_decryption_failed" } }; }
+  let response: Response;
+  try {
+    response = await fetch(`https://api.culqi.com/v2/charges/${encodeURIComponent(chargeId)}`, {
+      headers: { Authorization: `Bearer ${secretKey}`, "Cache-Control": "no-cache" },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+    return { status: 503, body: { error: timedOut ? "culqi_charge_inspection_timeout" : "culqi_charge_inspection_unreachable" } };
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    return { status: response.status === 404 ? 404 : 502, body: { error: response.status === 404 ? "culqi_charge_not_available_in_api" : "culqi_charge_inspection_failed", status: response.status } };
+  }
+  let charge: Record<string, unknown>;
+  try { charge = await response.json(); } catch { return { status: 502, body: { error: "culqi_charge_response_invalid" } }; }
+  if (charge.id !== chargeId) return { status: 502, body: { error: "culqi_charge_identity_mismatch" } };
+  const candidates = collectIdentifierCandidates(charge);
+  const amountInCents = Number(charge.amount);
+  return {
+    status: 200,
+    body: {
+      charge: {
+        id: chargeId,
+        occurred_at: unixDate(charge.creation_date, tx.occurred_at),
+        amount: Number.isFinite(amountInCents) ? amountInCents / 100 : Number(tx.amount),
+        currency_code: typeof charge.currency_code === "string" ? charge.currency_code : null,
+        captured: charge.capture === true,
+        status: typeof charge.outcome === "object" && charge.outcome !== null
+          ? String((charge.outcome as Record<string, unknown>).type || "") || null : null,
+      },
+      ...candidates,
+      documentation_check: {
+        public_charge_schema_documents_terminal_id: false,
+        culqi_panel_pos_sales_displays_terminal_id: true,
+        message: "CulqiPanel muestra un ID de terminal para ventas POS, pero el esquema público del cargo no documenta ese campo. Todo valor encontrado es provisional hasta compararlo con esta venta en CulqiPanel.",
+      },
+    },
+  };
+}
+
+async function handleObservationEvents(service: ReturnType<typeof clients>["service"], restaurantId: string, methodKey: string) {
+  if (!bankKeys.has(methodKey)) return json(400, { error: "payment_method_invalid" });
+  const { data, error } = await service.from("cash_transactions")
+    .select("id,amount,payment_method_key,provider_transaction_id,occurred_at,metadata")
+    .eq("restaurant_id", restaurantId).eq("payment_method_key", methodKey)
+    .eq("provider_key", "culqi").eq("source", "provider").is("location_id", null)
+    .order("occurred_at", { ascending: false }).limit(20);
+  if (error) return json(500, { error: "culqi_observation_events_lookup_failed" });
+  return json(200, { events: (data || []).map((row) => ({
+    id: row.id,
+    charge_id: row.provider_transaction_id,
+    amount: Number(row.amount),
+    occurred_at: row.occurred_at,
+    currency_code: (row.metadata as Record<string, unknown> | null)?.currency_code || "PEN",
+    captured: (row.metadata as Record<string, unknown> | null)?.captured === true,
+  })) });
+}
+
+async function handleInspectCharge(service: ReturnType<typeof clients>["service"], restaurantId: string, methodKey: string, chargeId: string) {
+  if (!bankKeys.has(methodKey)) return json(400, { error: "payment_method_invalid" });
+  if (!/^chr_(test|live)_[A-Za-z0-9]+$/.test(chargeId)) return json(400, { error: "culqi_charge_reference_invalid" });
+  const { data: tx, error: txError } = await service.from("cash_transactions")
+    .select("id,restaurant_id,payment_method_key,provider_key,provider_transaction_id,amount,occurred_at,location_id")
+    .eq("restaurant_id", restaurantId).eq("payment_method_key", methodKey)
+    .eq("provider_key", "culqi").eq("provider_transaction_id", chargeId).maybeSingle();
+  if (txError) return json(500, { error: "culqi_transaction_lookup_failed" });
+  if (!tx || tx.location_id !== null) return json(404, { error: "culqi_observation_event_not_found" });
+  const result = await inspectCharge(service, restaurantId, methodKey, chargeId, tx);
+  return json(result.status, result.body);
+}
+
 function unixDate(value: unknown, fallback: unknown) {
   const timestamp = Number(value ?? fallback);
   if (!Number.isFinite(timestamp) || timestamp <= 0) return new Date().toISOString();
@@ -381,9 +507,17 @@ async function handleWebhook(req: Request) {
   let secretKey: string;
   try { secretKey = await decryptSecret(integration, service); }
   catch { return json(500, { error: "credential_decryption_failed" }); }
-  const response = await fetch(`https://api.culqi.com/v2/charges/${encodeURIComponent(chargeId)}`, {
-    headers: { Authorization: `Bearer ${secretKey}`, "Cache-Control": "no-cache" },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`https://api.culqi.com/v2/charges/${encodeURIComponent(chargeId)}`, {
+      headers: { Authorization: `Bearer ${secretKey}`, "Cache-Control": "no-cache" },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+    console.error("culqi_charge_verification_unreachable", { charge_id: chargeId, timed_out: timedOut });
+    return json(503, { error: timedOut ? "culqi_charge_verification_timeout" : "culqi_charge_verification_unreachable" });
+  }
   if (!response.ok) {
     await response.body?.cancel();
     return json(response.status === 404 ? 503 : 502, { error: response.status === 404 ? "charge_not_yet_available" : "culqi_charge_verification_failed" });
@@ -392,7 +526,6 @@ async function handleWebhook(req: Request) {
   try { charge = await response.json(); } catch { return json(502, { error: "culqi_charge_response_invalid" }); }
   if (charge.id !== chargeId || charge.currency_code !== "PEN" || charge.capture !== true || !Number.isInteger(Number(charge.amount)) || Number(charge.amount) <= 0)
     return json(200, { received: true, ignored: true, reason: "charge_not_captured_or_invalid" });
-
   const locationIds = Array.isArray(integration.location_ids) && integration.location_ids.length
     ? [...new Set(integration.location_ids.map(String))] : [String(integration.location_id)];
   if (!locationIds.length || locationIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id)))

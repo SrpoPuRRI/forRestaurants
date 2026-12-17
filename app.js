@@ -8,8 +8,8 @@ import {
 } from "./supabase-config.js";
 import createOrderFlow from "./order-flow.js?v=20261208-order-header-actions-v2";
 import createStatistics from "./statistics.js?v=20261207-cash-shift-stats-v1";
-import createCashier from "./cashier.js?v=20261205-culqi-shared-v1";
-import createRestaurantSettings from "./restaurant-settings.js?v=20261208-sunat-setup-prototype-v1";
+import createCashier from "./cashier.js?v=20261216-culqi-observation-v1";
+import createRestaurantSettings from "./restaurant-settings.js?v=20261216-culqi-observation-v1";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";

@@ -1,5 +1,6 @@
 export default function createCashier({ state, supabase, render: rerender, esc, money, verifyPassword, toast, getLocations = () => [], getSelectedLocationId = () => "", onCashClosed = () => {} }) {
   let cashStatusTimer = null;
+  let cashTransactionsTimer = null;
   const data = {
     session: { is_open: false },
     busy: false,
@@ -92,7 +93,8 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     if (message.includes("cash_location_schedule_invalid") || message.includes("location_schedule_invalid")) return "El horario de esta sede tiene días abiertos incompletos o periodos que se cruzan. Corrígelo antes de abrir la Caja.";
     if (message.includes("cash_outside_location_hours")) return "Solo puedes abrir la Caja dentro del horario vigente de esta sede.";
     if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
-    if (message.includes("cash_permission_denied")) return "Tu rol no tiene permiso para operar la caja.";
+    if (message.includes("cash_permission_denied") || message.includes("cash_transactions_permission_denied")) return "Tu rol no tiene permiso para consultar u operar la Caja.";
+    if (message.includes("location_forbidden")) return "No tienes permiso para consultar los movimientos de esa sede.";
     if (message.includes("active_account_required")) return "Tu cuenta no está activa en este restaurante.";
     return message || "No se pudo completar la operación de caja.";
   }
@@ -132,9 +134,11 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         p_limit: 100,
       });
       if (error) throw error;
-      if (selectedLocationId() === requestedLocationId) data.transactions = Array.isArray(rows) ? rows : [];
+      if (selectedLocationId() === requestedLocationId) {
+        data.transactions = Array.isArray(rows) ? rows : [];
+      }
     } catch (error) {
-      if (selectedLocationId() === requestedLocationId) data.transactionError = error?.message || "No se pudieron cargar las transacciones.";
+      if (selectedLocationId() === requestedLocationId) data.transactionError = explainCashError(error) || "No se pudieron cargar las transacciones.";
     } finally {
       data.transactionsLoaded = selectedLocationId() === requestedLocationId;
       data.loadingTransactions = false;
@@ -277,6 +281,14 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       };
       cashStatusTimer = window.setInterval(refreshVisibleCash, 60_000);
       document.addEventListener("visibilitychange", refreshVisibleCash);
+    }
+    if (!cashTransactionsTimer) {
+      cashTransactionsTimer = window.setInterval(() => {
+        if (state.page === "cash" && !document.hidden) void loadTransactions(true);
+      }, 5_000);
+      document.addEventListener("visibilitychange", () => {
+        if (state.page === "cash" && !document.hidden) void loadTransactions(true);
+      });
     }
     document.querySelector("#cash-location-select")?.addEventListener("change", async (event) => {
       data.locationId = event.target.value;
