@@ -2410,6 +2410,12 @@ function editLocationDialog(location = null) {
   d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${location ? "Editar sede" : "Crear sede"}</div><label class="dialog-label">Nombre de la sede<input name="name" maxlength="80" required placeholder="Ej. Centro" value="${esc(location?.name || "")}"></label><label class="dialog-label">Dirección (opcional)<input name="address" maxlength="250" value="${esc(location?.address || "")}" placeholder="Calle, distrito"></label><fieldset class="dialog-label location-hours-field"><legend>Horario semanal</legend><p class="meta">Agrega los periodos en los que atiende cada día. Un horario puede terminar al día siguiente.</p><div class="location-hours-list">${locationHoursMarkup(location)}</div></fieldset><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-location" value="save">${location ? "Guardar cambios" : "Crear sede"}</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form");
+  const title = f.querySelector(".panel-title");
+  const header = document.createElement("header");
+  header.className = "location-editor-header";
+  header.innerHTML = '<strong>' + esc(title.textContent) + '</strong><div class="location-editor-actions"><button type="submit" id="save-location" class="location-editor-icon-save" aria-label="Guardar cambios" title="Guardar cambios" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3h1Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg></button><button type="button" class="location-editor-icon-close" data-close-location aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>';
+  title.replaceWith(header);
+  f.querySelector(".dialog-actions")?.remove();
   d.classList.add("bnwCssSCroll");
   d.querySelector(".location-hours-field > .meta")?.remove();
   const nameField = f.querySelector('[name="name"]').closest("label");
@@ -2431,6 +2437,40 @@ function editLocationDialog(location = null) {
     const preview = f.querySelector("[data-location-week-preview]");
     if (preview) preview.innerHTML = locationWeekPreviewMarkup(f, location?.id || null);
   };
+  const snapshot = () => JSON.stringify({
+    name: f.querySelector('[name="name"]').value.trim(),
+    address: f.querySelector('[name="address"]').value.trim(),
+    days: [...f.querySelectorAll("[data-location-day]")].map((day) => ({
+      weekday: day.dataset.weekday,
+      mode: day.querySelector('[name="hour_mode"]').value,
+      periods: [...day.querySelectorAll("[data-location-period]")].map((row) => ({
+        id: row.dataset.periodId || "",
+        opens: row.querySelector('[name="opens_at"]').value,
+        closes: row.querySelector('[name="closes_at"]').value,
+        overnight: row.querySelector("[data-toggle-next-day]").getAttribute("aria-pressed") === "true",
+      })),
+    })),
+  });
+  let savedSnapshot = snapshot();
+  const saveButton = f.querySelector("#save-location");
+  const refreshDirtyState = () => {
+    const dirty = snapshot() !== savedSnapshot;
+    saveButton.disabled = !dirty || saveButton.dataset.saving === "true";
+    saveButton.classList.toggle("is-dirty", dirty);
+  };
+  const requestClose = async () => {
+    if (snapshot() !== savedSnapshot && !(await confirmInApp(
+      "Cambios sin guardar",
+      "Hay cambios por guardar en esta sede. Si cierras ahora, se perderán.",
+      "Descartar cambios",
+    ))) return;
+    d.close();
+  };
+  f.querySelector("[data-close-location]").addEventListener("click", requestClose);
+  d.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    requestClose();
+  });
   const syncDay = (day) => {
     const select = day.querySelector('[name="hour_mode"]');
     let mode = select.value;
@@ -2498,9 +2538,13 @@ function editLocationDialog(location = null) {
   });
   f.addEventListener("input", updateWeekPreview);
   f.addEventListener("change", updateWeekPreview);
+  f.addEventListener("input", refreshDirtyState);
+  f.addEventListener("change", refreshDirtyState);
   f.addEventListener("click", (event) => {
     if (event.target.closest("[data-toggle-next-day],[data-remove-location-period],[data-add-location-period]"))
       requestAnimationFrame(updateWeekPreview);
+    if (event.target.closest("[data-toggle-next-day],[data-remove-location-period],[data-add-location-period]"))
+      requestAnimationFrame(refreshDirtyState);
   });
   updateWeekPreview();
   d.showModal();
@@ -2517,7 +2561,9 @@ function editLocationDialog(location = null) {
       err.textContent = "Escribe el nombre de la sede.";
       return;
     }
+    if (snapshot() === savedSnapshot) return;
     if (schedule.error) { err.textContent = schedule.error; return; }
+    btn.dataset.saving = "true";
     btn.disabled = true;
     let locationId = location?.id,
       locationError;
@@ -2544,8 +2590,9 @@ function editLocationDialog(location = null) {
       const result = await supabase.rpc("save_location_hours", { p_location_id: locationId, p_hours: schedule.hours });
       locationError = result.error;
     }
-    btn.disabled = false;
+    btn.dataset.saving = "false";
     if (locationError || !locationId) {
+      refreshDirtyState();
       err.textContent = locationError?.message?.includes("location_shift_duration_conflicts_with_accounts")
         ? "No se puede acortar ese horario: hay cuentas asignadas con una duración mayor. Ajusta sus turnos primero."
         : locationError?.message?.includes("location_shift_work_window_conflicts_with_accounts")
@@ -2557,6 +2604,8 @@ function editLocationDialog(location = null) {
           : "No se pudieron guardar todos los datos de la sede. Revisa la conexión y vuelve a intentar.";
       return;
     }
+    savedSnapshot = snapshot();
+    refreshDirtyState();
     d.close();
     const manager = document.querySelector("dialog.account-dialog");
     if (manager?.open) manager.close();

@@ -61,6 +61,16 @@ Las únicas necesidades opcionales son CRM, Cocina, Salón, Delivery y Sistemas 
 - En navegadores compatibles, el indicador se estiliza con los selectores WebKit de scrollbar; en Firefox se usan scrollbar-width: thin y scrollbar-color. El panel debe seguir siendo desplazable con rueda, trackpad, teclado y tacto; el estilo nunca reemplaza la funcionalidad nativa.
 - El editor de horarios de sede es la referencia visual inicial de bnwCssSCroll y lo usa en el diálogo, la lista de horarios y la vista semanal.
 
+## Editor de horarios de sede
+
+- El diseño de dos paneles se muestra únicamente en PC y tablets grandes: ancho mínimo de 1024 px y alto mínimo de 620 px. En dispositivos menores el editor conserva una sola columna y no muestra la vista gráfica semanal.
+- Cuando aparece la vista gráfica, el nombre de la sede y su dirección opcional comparten una fila encima del horario.
+- El editor conserva los controles semanales actuales. La vista de la derecha representa los periodos por día y hora, incluye los nombres y jornadas asignadas, y limita su eje vertical al primer inicio y último cierre configurados, incluidos los periodos que pasan a la madrugada.
+- La vista semanal y la lista de días se desplazan de forma independiente y usan bnwCssSCroll. En PC y tablets grandes ambas zonas llenan la altura disponible del editor; la lista de días no deja espacio vacío debajo. El diálogo también puede desplazarse cuando su contenido excede la pantalla.
+- El título «Horario semanal» permanece, sin subtítulo explicativo. La lista de días se estira para ocupar toda la altura disponible a la izquierda, alineada con el panel gráfico; no debe quedar espacio vacío debajo mientras haya contenido desplazable.
+- El diálogo no muestra botón Cancelar ni acciones al pie. En su encabezado muestra Guardar (SVG de disquete) a la izquierda de Cerrar (X). Guardar permanece desactivado y atenuado mientras el formulario coincide con su último estado guardado; cualquier cambio habilita el botón. Si se intenta cerrar con cambios pendientes, se muestra una confirmación para descartarlos. Escape usa la misma confirmación.
+- El encabezado del diálogo tiene más altura que antes para separar título y acciones. Guardar persiste los datos de la sede y sus horarios con el flujo existente; ante un error se conservan los cambios y Guardar vuelve a estar disponible.
+
 ## Pendientes
 
 - Definir variantes responsive y la composición exacta de la navegación móvil.
