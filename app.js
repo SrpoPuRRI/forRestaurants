@@ -1146,7 +1146,6 @@ async function loadAccounts({ refreshData = true } = {}) {
     }
     s.locations = accountsStaticSnapshot.locations;
     s.availableRoles = accountsStaticSnapshot.availableRoles;
-    s.employeeNotes = accountsStaticSnapshot.employeeNotes;
     s.accountDataDates = accountsStaticSnapshot.accountDataDates;
     s.attendanceStatuses = data || [];
     s.ownAttendance = s.attendanceStatuses.find((item) => item.auth_user_id === s.authUserId) || null;
@@ -1180,7 +1179,6 @@ async function loadAccounts({ refreshData = true } = {}) {
     locationsResult,
     shiftAssignmentsResult,
     rolesResult,
-    notesResult,
     attendanceResult,
     ratesResult,
   ] = await Promise.all([
@@ -1206,10 +1204,6 @@ async function loadAccounts({ refreshData = true } = {}) {
       .from("roles")
       .select("id,key,name,permissions,sort_order")
       .order("sort_order"),
-    supabase
-      .from("employee_notes")
-      .select("auth_user_id,note,updated_at")
-      .eq("restaurant_id", s.restaurantId),
     supabase.rpc("attendance_account_statuses", {
       p_work_date: statusDate,
     }),
@@ -1221,7 +1215,6 @@ async function loadAccounts({ refreshData = true } = {}) {
     locationsResult,
     shiftAssignmentsResult,
     rolesResult,
-    notesResult,
     attendanceResult,
     ratesResult,
   ].find((result) => result.error)?.error;
@@ -1308,7 +1301,6 @@ async function loadAccounts({ refreshData = true } = {}) {
       hourly_rate: ratesByAccount.has(a.auth_user_id) ? ratesByAccount.get(a.auth_user_id) : null,
     };
   });
-  s.employeeNotes = notesResult.data || [];
   s.attendanceRecords = [];
   s.attendanceStatuses = attendanceResult.data || [];
   s.ownAttendance = s.attendanceStatuses.find((item) => item.auth_user_id === s.authUserId) || null;
@@ -1323,7 +1315,6 @@ async function loadAccounts({ refreshData = true } = {}) {
     accounts: s.accounts,
     locations: s.locations,
     availableRoles: s.availableRoles,
-    employeeNotes: s.employeeNotes,
     accountDataDates: s.accountDataDates,
   };
   render();
@@ -1446,7 +1437,7 @@ function account() {
     : s.accountsError
       ? '<div class="empty">' + esc(s.accountsError) + "</div>"
       : rows
-        ? '<div class="tablewrap"><table class="table account-table"><thead><tr><th>PERSONA</th><th>ROL</th><th>SEDE</th><th>HORARIOS</th><th>' +
+        ? '<div class="tablewrap account-table-scroll bnwCssSCroll"><table class="table account-table"><thead><tr><th>PERSONA</th><th>ROL</th><th>SEDE</th><th>HORARIOS</th><th>' +
           presentLabel.toUpperCase() +
           "</th><th>ACCIONES</th></tr></thead><tbody>" +
           rows +
@@ -1488,19 +1479,7 @@ function account() {
     `</section>${
       emp
         ? `<section class="panel personal-note-panel"><div class="panel-head"><div><div class="panel-title">Asistencia y notas</div><div class="meta">Consulta tu mapa de calor y administra tus notas del mes y del turno actual.</div></div><div class="account-row-actions"><button class="btn secondary" data-attendance-heatmap="${esc(s.authUserId)}">Ver mapa de calor</button><button class="btn primary" id="edit-attendance-notes">Notas</button></div></div></section>`
-        : s.role === "Administrador"
-          ? `<section class="panel personal-note-panel"><div class="panel-head"><div><div class="panel-title">Notas del equipo</div><div class="meta">Notas personales que cada empleado mantiene para el cierre de mes.</div></div></div><div class="notes-team-list">${
-              list
-                .filter((a) => a.role !== "admin")
-                .map((a) => {
-                  const note = (s.employeeNotes || []).find(
-                    (x) => x.auth_user_id === a.auth_user_id,
-                  )?.note;
-                  return `<div class="notes-team-row"><strong>${esc(a.display_name)}</strong><span class="roletag employeetag">${esc(a.role_name)}</span><p>${note ? esc(note) : '<span class="meta">Sin nota registrada</span>'}</p></div>`;
-                })
-                .join("") || '<div class="empty">No hay empleados.</div>'
-            }</div></section>`
-          : ""
+        : ""
     }`
   );
 }
@@ -2025,6 +2004,7 @@ const attendanceErrorMessages = {
   attendance_password_invalid: "La contraseña no es correcta.",
   attendance_no_active_shift: "No hay un turno asignado en curso para esta persona.",
   attendance_account_not_found: "No se encontró una cuenta activa del restaurante para esta marca.",
+  attendance_admin_target_forbidden: "No se puede marcar asistencia a una cuenta Administrador.",
   active_account_required: "La cuenta ya no está activa. Vuelve a iniciar sesión o consulta con el administrador.",
   active_restaurant_required: "El restaurante no está activo y no se puede registrar asistencia.",
   attendance_permission_denied: "La configuración del restaurante no permite esta marca.",
@@ -2371,26 +2351,35 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
   const renderStaff = () => {
     const out = d.querySelector("[data-staff-out]");
     const inside = d.querySelector("[data-staff-in]");
-    const card = (account, selected) => '<button type="button" class="location-staff-person ' + (selected ? "is-assigned" : "") + '" data-staff-id="' + esc(account.auth_user_id) + '">' +
-      (account.avatar_url ? '<img src="' + esc(account.avatar_url) + '" alt="">' : '<span class="location-staff-initial">' + esc((account.display_name || "?").slice(0,1).toUpperCase()) + '</span>') +
-      '<span>' + esc(account.display_name) + "</span></button>";
-    out.innerHTML = staff.filter((account) => !assigned.has(account.auth_user_id)).map((account) => card(account, false)).join("") || '<p class="location-staff-empty">No hay más personal asignado a esta sede.</p>';
-    inside.innerHTML = staff.filter((account) => assigned.has(account.auth_user_id)).map((account) => card(account, true)).join("") || '<p class="location-staff-empty">Aún no hay personal en este turno.</p>';
+    const identity = (account) => (account.avatar_url
+      ? '<img src="' + esc(account.avatar_url) + '" alt="">'
+      : '<span class="location-staff-initial">' + esc((account.display_name || "?").slice(0,1).toUpperCase()) + "</span>") +
+      '<span class="location-staff-copy"><strong>' + esc(account.display_name) + '</strong><small>' + esc(account.role_name || "Empleado") + "</small></span>";
+    out.innerHTML = staff.filter((account) => !assigned.has(account.auth_user_id)).map((account) =>
+      '<article class="location-staff-person">' + identity(account) + '<button type="button" data-staff-add="' + esc(account.auth_user_id) + '" aria-label="Agregar al turno" title="Agregar al turno"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></article>'
+    ).join("") || '<p class="location-staff-empty">No hay personal fuera de este turno.</p>';
+    inside.innerHTML = staff.filter((account) => assigned.has(account.auth_user_id)).map((account) =>
+      '<article class="location-staff-person">' + identity(account) + '<button type="button" data-staff-edit="' + esc(account.auth_user_id) + '" aria-label="Editar horario de trabajo" title="Editar horario de trabajo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l4.3-.9L19 8.4a2.1 2.1 0 0 0-3-3L5.3 16.1 4 20Z"/></svg></button></article>'
+    ).join("") || '<p class="location-staff-empty">No hay personal asignado a este turno.</p>';
     d.querySelector("[data-save-shift-staff]").disabled =
       assigned.size === original.size && [...assigned].every((id) => original.has(id));
   };
   d.querySelector(".location-staff-columns").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-staff-id]");
+    const add = event.target.closest("[data-staff-add]");
+    const edit = event.target.closest("[data-staff-edit]");
+    if (edit) {
+      const account = staff.find((item) => item.auth_user_id === edit.dataset.staffEdit);
+      const shift = account?.schedules?.find((item) => item.location_hour_id === locationHourId);
+      if (account && shift) editAccountShiftWindowDialog(account, shift, period, async (updated) => {
+        d.close();
+        await loadAccounts();
+        editLocationShiftStaffDialog(locationId, locationHourId);
+      });
+      return;
+    }
+    const button = add;
     if (!button) return;
-    const id = button.dataset.staffId;
-    if (assigned.has(id)) {
-      const account = staff.find((item) => item.auth_user_id === id);
-      if ((account?.schedules || []).length <= 1) {
-        d.querySelector(".password-error").textContent = "Cada persona debe conservar al menos un horario asignado. Cambia su turno desde la edición de cuenta.";
-        return;
-      }
-      assigned.delete(id);
-    } else assigned.add(id);
+    assigned.add(button.dataset.staffAdd);
     d.querySelector(".password-error").textContent = "";
     renderStaff();
   });
@@ -2442,6 +2431,79 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
     toast("Personal del turno actualizado.");
   });
   renderStaff();
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
+}
+function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}) {
+  const startValue = accountClockValue(Number(shift.work_start_minute));
+  const endValue = accountClockValue(Number(shift.work_start_minute) + Number(shift.work_minutes));
+  const d = document.createElement("dialog");
+  d.className = "password-dialog location-staff-window-dialog";
+  d.innerHTML = '<form method="dialog"><header class="location-staff-head"><div><strong>' + esc(account.display_name) + '</strong><span>' + esc(account.role_name || "Empleado") + '</span></div><button type="button" data-close-window aria-label="Cerrar">×</button></header><label class="dialog-label">Entrada asignada<div class="location-staff-time-row"><input type="time" name="work_start" required value="' + esc(startValue) + '"><button type="button" class="btn secondary" data-copy-period-start>Igualar inicio del turno</button></div></label><label class="dialog-label">Salida asignada<div class="location-staff-time-row"><input type="time" name="work_end" required value="' + esc(endValue) + '"><button type="button" class="btn secondary" data-copy-period-end>Igualar final del turno</button></div></label><p class="password-error" role="alert"></p><footer class="location-staff-actions"><button type="button" class="btn secondary" data-remove-shift>Quitar de este turno</button><span></span><button type="button" class="btn secondary" data-close-window>Cancelar</button><button type="button" class="btn primary" data-save-window>Guardar</button></footer></form>';
+  document.body.appendChild(d);
+  const f = d.querySelector("form");
+  const close = () => d.close();
+  d.querySelectorAll("[data-close-window]").forEach((button) => button.addEventListener("click", close));
+  d.querySelector("[data-copy-period-start]").addEventListener("click", () => {
+    f.querySelector('[name="work_start"]').value = String(period.opens_at).slice(0,5);
+  });
+  d.querySelector("[data-copy-period-end]").addEventListener("click", () => {
+    f.querySelector('[name="work_end"]').value = String(period.closes_at).slice(0,5);
+  });
+  const saveAssignment = async (remove) => {
+    const errorNode = f.querySelector(".password-error");
+    const assignments = (account.schedules || []).map((item) => ({
+      location_hour_id: item.location_hour_id,
+      work_start_minute: Number(item.work_start_minute),
+      work_minutes: Number(item.work_minutes),
+    }));
+    const index = assignments.findIndex((item) => item.location_hour_id === shift.location_hour_id);
+    if (index < 0) return;
+    if (remove) {
+      if (assignments.length <= 1) {
+        errorNode.textContent = "Cada persona debe conservar al menos un horario asignado.";
+        return;
+      }
+      assignments.splice(index, 1);
+    } else {
+      const start = accountShiftAbsoluteMinute(period, f.querySelector('[name="work_start"]').value);
+      const end = accountShiftAbsoluteMinute(period, f.querySelector('[name="work_end"]').value);
+      const open = Number(String(period.opens_at).slice(0,2)) * 60 + Number(String(period.opens_at).slice(3,5));
+      const close = open + locationShiftMinutes(period);
+      if (start === null || start < open || start >= close || end === null || end <= start || end > close) {
+        errorNode.textContent = "La jornada debe quedar dentro del horario de la sede y tener una salida posterior a la entrada.";
+        return;
+      }
+      assignments[index] = { location_hour_id: shift.location_hour_id, work_start_minute: start, work_minutes: end - start };
+      if (assignments.reduce((sum, item) => sum + item.work_minutes, 0) > 96 * 60) {
+        errorNode.textContent = "La suma semanal no puede superar 96 horas.";
+        return;
+      }
+    }
+    const buttons = f.querySelectorAll("button");
+    buttons.forEach((button) => button.disabled = true);
+    try {
+      const { data, error } = await supabase.functions.invoke("staff-admin", {
+        body: {
+          action: "update",
+          auth_user_id: account.auth_user_id,
+          display_name: account.display_name,
+          role_ids: account.role_ids,
+          location_id: account.location_id,
+          shift_assignments: assignments,
+          hourly_rate: account.hourly_rate,
+        },
+      });
+      if (error || data?.error) throw new Error(accountShiftErrorMessage(data?.error || "account_shift_assignments_save_failed"));
+      d.close();
+      await onSaved({ removed: remove });
+    } catch (error) {
+      errorNode.textContent = error.message || "No se pudo guardar el horario.";
+      buttons.forEach((button) => button.disabled = false);
+    }
+  };
+  d.querySelector("[data-save-window]").addEventListener("click", () => saveAssignment(false));
+  d.querySelector("[data-remove-shift]").addEventListener("click", () => saveAssignment(true));
   d.addEventListener("close", () => d.remove());
   d.showModal();
 }
