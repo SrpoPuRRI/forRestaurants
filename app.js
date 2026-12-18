@@ -1339,6 +1339,8 @@ function account() {
         role =
           a.role_name || (a.role === "admin" ? "Administrador" : "Empleado"),
         sameLocation = Boolean(s.locationId && a.location_id === s.locationId),
+        canViewSchedule = !s.roleKeys?.includes("admin") && a.role !== "admin" &&
+          (self || ((s.roleKeys?.includes("cashier") || s.roleKeys?.includes("employee")) && sameLocation)),
         attendanceEvent = a.attendance_status === "Trabajando" ? "check_out" : "check_in",
         attendanceEnabled = attendanceEvent === "check_in"
           ? (self ? s.restaurantSettings?.attendance_check_in_self : s.restaurantSettings?.attendance_check_in_peer_at_location)
@@ -1385,13 +1387,9 @@ function account() {
           : "",
         heatmapAction = a.role !== "admin" && (s.role === "Administrador" || self)
           ? '<button class="rowaction" data-attendance-heatmap="' + a.auth_user_id + '">Seguimiento</button>' : "",
-        scheduleSummary = a.role === "admin"
-          ? '<span class="meta">No aplica</span>'
-          : a.schedules?.length
-            ? '<div class="account-shift-summary">' + a.schedules.map((shift) =>
-                '<span>' + esc(accountWeekdayNames.get(Number(shift.weekday)) || "Día") + ' · H' + Number(shift.period_order) + ' · ' + accountClockValue(shift.work_start_minute) + '–' + accountClockValue(Number(shift.work_start_minute) + Number(shift.work_minutes)) + (Number(shift.work_start_minute) + Number(shift.work_minutes) >= 1440 ? ' (+1 día)' : '') + '</span>'
-              ).join("") + "</div>"
-            : '<span class="account-shift-unassigned">Sin horario asignado</span>',
+        scheduleAction = canViewSchedule
+          ? '<button class="rowaction" data-account-schedule="' + a.auth_user_id + '">Horarios</button>'
+          : "",
         initials = a.display_name
           .split(" ")
           .filter(Boolean)
@@ -1417,9 +1415,9 @@ function account() {
         (a.role !== "admin" ? "employeetag" : "") +
         '">' +
         role +
-        "</span></td><td>" +
-        esc(a.site) +
-        "</td><td>" + scheduleSummary + '</td><td><span class="badge ' +
+        "</span></td>" +
+        (s.role === "Administrador" ? '<td>' + esc(a.site) + "</td>" : "") +
+        '<td><span class="badge ' +
         ((isHistorical ? a.attendance_ever : a.attendance)
           ? "present-badge"
           : "") +
@@ -1427,6 +1425,7 @@ function account() {
         esc(attendanceText) + weeklyWarning +
         '</span></td><td><div class="account-row-actions">' +
         attendanceAction +
+        scheduleAction +
         heatmapAction +
         editAction +
         deleteAction +
@@ -1439,7 +1438,9 @@ function account() {
     : s.accountsError
       ? '<div class="empty">' + esc(s.accountsError) + "</div>"
       : rows
-        ? '<div class="tablewrap account-table-scroll bnwCssSCroll"><table class="table account-table"><thead><tr><th>PERSONA</th><th>ROL</th><th>SEDE</th><th>HORARIOS</th><th>' +
+        ? '<div class="tablewrap account-table-scroll account-table-scroll-' + (s.role === "Administrador" ? "admin" : "employee") + ' bnwCssSCroll"><table class="table account-table"><thead><tr><th>PERSONA</th><th>ROL</th>' +
+          (s.role === "Administrador" ? "<th>SEDE</th>" : "") +
+          '<th>' +
           presentLabel.toUpperCase() +
           "</th><th>ACCIONES</th></tr></thead><tbody>" +
           rows +
@@ -1471,7 +1472,7 @@ function account() {
     "/" +
     list.length +
     '</div></article></div><section class="panel"><div class="panel-head"><div><div class="panel-title">' +
-    (emp ? "Compañeros de " + esc(s.site) : "Personal y permisos") +
+    (emp ? "Mis compañeros de sede" : "Personal y permisos") +
     "</div>" +
     (emp
       ? '<div class="meta">La asistencia la marca un compañero o administrador.</div>'
@@ -1484,6 +1485,40 @@ function account() {
         : ""
     }`
   );
+}
+async function openAccountScheduleDialog(authUserId) {
+  const target = s.accounts.find((account) => account.auth_user_id === authUserId),
+    self = authUserId === s.authUserId,
+    sameLocation = Boolean(target && s.locationId && target.location_id === s.locationId);
+  const canViewCoworkerSchedule = !s.roleKeys?.includes("admin") &&
+    (s.roleKeys?.includes("cashier") || s.roleKeys?.includes("employee")) && sameLocation;
+  if (!target || target.role === "admin" || !(self || canViewCoworkerSchedule)) return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "password-dialog account-schedule-dialog";
+  dialog.innerHTML = `<div class="account-schedule-head"><div><div class="panel-title">Horarios · ${esc(target.display_name)}</div><p class="meta">Turnos asignados</p></div><button type="button" class="location-editor-icon-close" data-close-schedules aria-label="Cerrar horarios" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="account-schedule-content"><div class="empty">Cargando horarios…</div></div>`;
+  document.body.appendChild(dialog);
+  dialog.querySelector("[data-close-schedules]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+  const { data, error } = await supabase.rpc("read_account_work_schedule", {
+    p_target_auth_user_id: authUserId,
+  });
+  if (!dialog.isConnected) return;
+  const content = dialog.querySelector(".account-schedule-content");
+  if (error) {
+    content.innerHTML = '<div class="empty">No se pudieron cargar los horarios. Cierra e inténtalo de nuevo.</div>';
+    return;
+  }
+  const shifts = (data || []).slice().sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
+  content.innerHTML = shifts.length
+    ? `<ul class="account-schedule-list">${shifts.map((shift) => {
+        const dayName = (accountWeekdayNames.get(Number(shift.weekday)) || "Día").toLowerCase(),
+          weekday = ["sábado", "domingo"].includes(dayName) ? `${dayName}s` : dayName,
+          start = Number(shift.work_start_minute),
+          end = start + Number(shift.work_minutes);
+        return `<li><strong>Los ${esc(weekday)}, turno ${Number(shift.period_order)}</strong><span>${esc(accountClockValue(start))} hasta ${esc(accountClockValue(end))}${end >= 1440 ? " del día siguiente" : ""}</span></li>`;
+      }).join("")}</ul>`
+    : '<div class="account-schedule-empty">No tiene horarios asignados.</div>';
 }
 // Abre el diálogo para seleccionar la fecha de asistencia.
 function accountDateDialog() {
@@ -1785,45 +1820,48 @@ function accountRoleSelectorMarkup(selectedIds = []) {
     selectedRoles = (s.availableRoles || []).filter((role) =>
       selected.has(role.id),
     ),
-    mode = selectedRoles.some((role) => role.key === "admin")
-      ? "admin"
-      : selectedRoles.some((role) => role.key === "employee")
-        ? "employee"
-        : "custom",
-    role = (key) => (s.availableRoles || []).find((item) => item.key === key);
-  return `<label class="dialog-label account-role-mode">Tipo de cuenta<select name="role_mode"><option value="admin" ${mode === "admin" ? "selected" : ""}>Administrador</option><option value="employee" ${mode === "employee" ? "selected" : ""}>Empleado</option><option value="custom" ${mode === "custom" ? "selected" : ""}>Ninguna de las anteriores</option></select></label><div class="account-custom-roles" ${mode === "custom" ? "" : "hidden"}><p class="meta">Selecciona uno o más permisos para combinar sus funciones.</p><div class="account-role-options">${(
-    s.availableRoles || []
-  )
-    .filter((item) => !["admin", "employee"].includes(item.key))
-    .map(
-      (item) =>
-        `<label class="account-role-option"><input type="checkbox" name="custom_role_ids" value="${esc(item.id)}" ${selected.has(item.id) ? "checked" : ""}><span>${esc(item.name)}</span></label>`,
-    )
-    .join("")}</div></div>`;
+    adminSelected = selectedRoles.some((role) => role.key === "admin"),
+    employeeSelected = selectedRoles.some((role) => role.key === "employee"),
+    specificRoles = (s.availableRoles || []).filter((item) => !["admin", "employee"].includes(item.key)),
+    customRoles = specificRoles
+      .map(
+        (item) =>
+          `<label class="account-role-option"><input type="checkbox" name="custom_role_ids" value="${esc(item.id)}" ${employeeSelected || selected.has(item.id) ? "checked" : ""}><span>${esc(item.name)}</span></label>`,
+      )
+      .join("");
+  return `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin" ${adminSelected ? "checked" : ""}><i aria-hidden="true"></i></label><div class="account-custom-roles" ${adminSelected ? "hidden" : ""}><p class="meta">Elige los roles que necesita esta persona. Puedes combinar varios. Si marcas todos, se asignará el rol Empleado.</p>${customRoles ? `<div class="account-role-options">${customRoles}</div>` : '<p class="account-roles-empty">No hay roles específicos disponibles. Esta cuenta recibirá el rol Empleado, que conserva los permisos base del restaurante.</p>'}<p class="account-role-all-hint" data-role-all-hint hidden>Todos los roles están seleccionados: al guardar se asignará Empleado.</p></div>`;
 }
 
 function selectedAccountRoleIds(form) {
-  const mode = form.querySelector('[name="role_mode"]')?.value;
-  if (mode === "admin" || mode === "employee") {
-    const id = (s.availableRoles || []).find((role) => role.key === mode)?.id;
-    return id ? [id] : [];
+  const findRoleId = (key) => (s.availableRoles || []).find((role) => role.key === key)?.id;
+  if (form.querySelector('[name="role_admin"]')?.checked) {
+    const adminId = findRoleId("admin");
+    return adminId ? [adminId] : [];
   }
-  return [...form.querySelectorAll('[name="custom_role_ids"]:checked')].map(
-    (input) => input.value,
-  );
+  const checkboxes = [...form.querySelectorAll('[name="custom_role_ids"]')],
+    selected = checkboxes.filter((input) => input.checked);
+  if (!checkboxes.length || selected.length === checkboxes.length) {
+    const employeeId = findRoleId("employee");
+    return employeeId ? [employeeId] : [];
+  }
+  return selected.map((input) => input.value);
 }
 
 function bindAccountRoleSelector(form, onChange = () => {}) {
-  const select = form.querySelector('[name="role_mode"]'),
+  const adminSwitch = form.querySelector('[name="role_admin"]'),
     options = form.querySelector(".account-custom-roles");
   const update = () => {
-    options.hidden = select.value !== "custom";
+    options.hidden = adminSwitch.checked;
+    const checkboxes = [...form.querySelectorAll('[name="custom_role_ids"]')],
+      allSelected = checkboxes.length > 0 && checkboxes.every((input) => input.checked),
+      allHint = form.querySelector("[data-role-all-hint]");
+    if (allHint) allHint.hidden = !allSelected;
     onChange();
   };
-  select.addEventListener("change", update);
+  adminSwitch.addEventListener("change", update);
   form
     .querySelectorAll('[name="custom_role_ids"]')
-    .forEach((input) => input.addEventListener("change", onChange));
+    .forEach((input) => input.addEventListener("change", update));
   update();
 }
 
@@ -1959,7 +1997,7 @@ function accountShiftErrorMessage(code) {
 }
 
 function isAdminRoleSelection(form) {
-  return form.querySelector('[name="role_mode"]')?.value === "admin";
+  return form.querySelector('[name="role_admin"]')?.checked === true;
 }
 
 // Abre el formulario para editar una cuenta existente.
@@ -2170,10 +2208,38 @@ async function markAttendance(staffId, eventType = "check_in") {
   markAttendanceDialog(account, eventType);
 }
 // Abre el formulario para crear una nueva cuenta de personal.
-function createAccountDialog() {
+async function createAccountDialog() {
+  // Do not trust a cached location list when creating a new account. A location
+  // may have been created in another tab/session after the account snapshot.
+  const [locationsResult, restaurantResult, rolesResult] = await Promise.all([
+    supabase
+      .from("locations")
+      .select("id,name,address,location_hours(id,weekday,period_order,opens_at,closes_at,closed,ends_next_day)")
+      .eq("restaurant_id", s.restaurantId)
+      .eq("is_active", true)
+      .order("name"),
+    supabase
+      .from("restaurants")
+      .select("available_role_ids")
+      .eq("id", s.restaurantId)
+      .maybeSingle(),
+    supabase.from("roles").select("id,key,name,permissions,sort_order").order("sort_order"),
+  ]);
+  if (locationsResult.error || restaurantResult.error || rolesResult.error || !restaurantResult.data) {
+    toast("No se pudieron actualizar las sedes y los roles. Cierra y vuelve a intentar.");
+    return;
+  }
+  s.locations = locationsResult.data || [];
+  s.availableRoleIds = Array.isArray(restaurantResult.data.available_role_ids)
+    ? restaurantResult.data.available_role_ids
+    : [];
+  const allowedRoleIds = new Set(s.availableRoleIds);
+  s.availableRoles = (rolesResult.data || []).filter((role) => allowedRoleIds.has(role.id));
+  if (accountsStaticSnapshot) accountsStaticSnapshot = null;
+
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup()}</fieldset><label class="dialog-label" id="new-account-location-wrap">Sede<select name="location_id" id="new-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}">${esc(location.name)}</option>`).join("")}</select><span class="meta" id="no-locations-message" ${s.locations.length ? "" : "hidden"}>Primero crea una sede con “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" id="new-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? '<label class="dialog-label" id="new-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este honorario.</span></label>' : ""}<label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save">Crear cuenta</button></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup()}</fieldset><label class="dialog-label" id="new-account-location-wrap">Sede<select name="location_id" id="new-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}">${esc(location.name)}</option>`).join("")}</select><span class="meta" id="no-locations-message" ${s.locations.length ? "hidden" : ""}>No hay sedes activas disponibles. Crea o activa una sede en “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" id="new-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? '<label class="dialog-label" id="new-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este honorario.</span></label>' : ""}<label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save">Crear cuenta</button></div></form>`;
   document.body.appendChild(d);
   const form = d.querySelector("form"),
     locationWrap = form.querySelector("#new-account-location-wrap"),
@@ -2249,7 +2315,7 @@ function createAccountDialog() {
       return;
     }
     if (!roleIds.length) {
-      error.textContent = "Selecciona un rol o combina permisos de la lista.";
+      error.textContent = "Activa Administrador o selecciona los roles específicos necesarios.";
       return;
     }
     if (!adminSelected && !data.get("location_id")) {
@@ -2694,8 +2760,64 @@ function editLocationDialog(location = null) {
   const weekPanel = document.createElement("aside");
   weekPanel.className = "location-week-panel";
   weekPanel.innerHTML = '<div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista semanal · Doble clic en un horario para editar</span></div><div data-location-week-preview></div>';
+  const hoursScrollShell = document.createElement("div");
+  hoursScrollShell.className = "location-hours-scroll-shell";
+  const hoursScrollIndicator = document.createElement("div");
+  hoursScrollIndicator.className = "location-hours-scroll-indicator";
+  hoursScrollIndicator.setAttribute("aria-hidden", "true");
+  hoursScrollIndicator.innerHTML = "<i></i>";
   hoursList.before(hoursLayout);
-  hoursLayout.append(hoursList, weekPanel);
+  hoursLayout.append(hoursScrollShell, weekPanel);
+  hoursScrollShell.append(hoursList, hoursScrollIndicator);
+  const scrollThumb = hoursScrollIndicator.querySelector("i");
+  let scrollDrag = null;
+  const updateHoursScrollIndicator = () => {
+    const maxScroll = hoursList.scrollHeight - hoursList.clientHeight;
+    hoursScrollIndicator.hidden = maxScroll <= 1;
+    if (maxScroll <= 1) return;
+    const trackHeight = hoursScrollIndicator.clientHeight,
+      thumbHeight = Math.min(trackHeight, Math.max(30, trackHeight * hoursList.clientHeight / hoursList.scrollHeight)),
+      maxThumbTravel = Math.max(0, trackHeight - thumbHeight),
+      thumbTop = maxScroll ? (hoursList.scrollTop / maxScroll) * maxThumbTravel : 0;
+    scrollThumb.style.height = `${thumbHeight}px`;
+    scrollThumb.style.transform = `translateY(${thumbTop}px)`;
+  };
+  hoursList.addEventListener("scroll", updateHoursScrollIndicator, { passive: true });
+  const hoursResizeObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(updateHoursScrollIndicator)
+    : null;
+  hoursResizeObserver?.observe(hoursList);
+  window.addEventListener("resize", updateHoursScrollIndicator, { passive: true });
+  const hoursMutationObserver = new MutationObserver(() => requestAnimationFrame(updateHoursScrollIndicator));
+  hoursMutationObserver.observe(hoursList, { childList: true, subtree: true, attributes: true });
+  const setHoursScrollFromPointer = (event) => {
+    if (!scrollDrag) return;
+    const rect = hoursScrollIndicator.getBoundingClientRect(),
+      thumbHeight = scrollThumb.offsetHeight,
+      travel = Math.max(1, rect.height - thumbHeight),
+      nextTop = Math.max(0, Math.min(travel, event.clientY - rect.top - scrollDrag.offset));
+    hoursList.scrollTop = (nextTop / travel) * (hoursList.scrollHeight - hoursList.clientHeight);
+    event.preventDefault();
+  };
+  scrollThumb.addEventListener("pointerdown", (event) => {
+    scrollDrag = { offset: event.clientY - scrollThumb.getBoundingClientRect().top };
+    scrollThumb.setPointerCapture?.(event.pointerId);
+    hoursScrollIndicator.classList.add("is-dragging");
+  });
+  scrollThumb.addEventListener("pointermove", setHoursScrollFromPointer);
+  const stopHoursScrollDrag = () => {
+    scrollDrag = null;
+    hoursScrollIndicator.classList.remove("is-dragging");
+  };
+  scrollThumb.addEventListener("pointerup", stopHoursScrollDrag);
+  scrollThumb.addEventListener("pointercancel", stopHoursScrollDrag);
+  hoursScrollIndicator.addEventListener("pointerdown", (event) => {
+    if (event.target === scrollThumb) return;
+    const rect = hoursScrollIndicator.getBoundingClientRect(),
+      ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    hoursList.scrollTop = ratio * (hoursList.scrollHeight - hoursList.clientHeight);
+  });
+  requestAnimationFrame(updateHoursScrollIndicator);
   const updateWeekPreview = () => {
     const preview = f.querySelector("[data-location-week-preview]");
     if (preview) preview.innerHTML = locationWeekPreviewMarkup(f, location?.id || null);
@@ -2896,7 +3018,12 @@ function editLocationDialog(location = null) {
     toast(location ? "Sede actualizada." : "Sede creada.");
     manageLocationsDialog();
   });
-  d.addEventListener("close", () => d.remove());
+  d.addEventListener("close", () => {
+    hoursResizeObserver?.disconnect();
+    hoursMutationObserver.disconnect();
+    window.removeEventListener("resize", updateHoursScrollIndicator);
+    d.remove();
+  });
 }
 // Elimina una sede después de validar que la operación sea posible.
 async function deleteLocation(location) {
@@ -3355,6 +3482,7 @@ function bind() {
   }
   if (s.page === "account") {
     document.querySelectorAll("[data-attendance-heatmap]").forEach((button)=>button.addEventListener("click",()=>openAttendanceHeatmap(button.dataset.attendanceHeatmap)));
+    document.querySelectorAll("[data-account-schedule]").forEach((button) => button.addEventListener("click", () => openAccountScheduleDialog(button.dataset.accountSchedule)));
   }
   $("#site")?.addEventListener("change", (e) => {
     s.site = e.target.value;

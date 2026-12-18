@@ -75,6 +75,14 @@ Deno.serve(async (req) => {
     if (ids.length !== input.length || ids.some((id) => !availableRoleIds.has(id) || !rolesById.has(id))) return null;
     const keys = ids.map((id) => rolesById.get(id)!.key);
     if (keys.includes("admin") || keys.includes("employee")) return ids.length === 1 ? ids : null;
+    const allSpecificRoleIds = [...availableRoleIds].filter((id) =>
+      !["admin", "employee"].includes(rolesById.get(id)?.key || ""),
+    );
+    if (allSpecificRoleIds.length && allSpecificRoleIds.every((id) => ids.includes(id))) {
+      const employeeId = (roleRows || []).find((role) => role.key === "employee")?.id;
+      if (!employeeId || !availableRoleIds.has(employeeId)) return null;
+      return [employeeId];
+    }
     return ids;
   };
 
@@ -173,6 +181,7 @@ Deno.serve(async (req) => {
       username,
       display_name: displayName,
       location_id: locationId || null,
+      must_change_password: true,
     });
     if (insertError) {
       await admin.auth.admin.deleteUser(created.user.id);
