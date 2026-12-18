@@ -9,7 +9,7 @@ import {
 import createOrderFlow from "./order-flow.js?v=20261208-order-header-actions-v2";
 import createStatistics from "./statistics.js?v=20261207-cash-shift-stats-v1";
 import createCashier from "./cashier.js?v=20261216-culqi-observation-v1";
-import createRestaurantSettings from "./restaurant-settings.js?v=20261216-culqi-observation-v1";
+import createRestaurantSettings from "./restaurant-settings.js?v=20261217-attendance-followup-v1";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
@@ -1133,7 +1133,7 @@ async function loadAccounts({ refreshData = true } = {}) {
   const today = limaToday();
   if (s.role === "Administrador" && !s.accountDate) s.accountDate = today;
   const statusDate = s.role === "Administrador" ? (s.accountDate || today) : today;
-  const cacheKey = `${s.restaurantId}:${s.authUserId}:${s.role}:${s.locationId || "all"}`;
+  const cacheKey = `${s.restaurantId}:${s.authUserId}:${s.role}:${s.locationId || "all"}:fees-${s.restaurantSettings?.employee_fee_calculation_enabled ? "on" : "off"}`;
   const cached = accountsStaticSnapshot?.key === cacheKey &&
     Date.now() - accountsStaticSnapshot.savedAt < 300000;
   if (!refreshData && cached) {
@@ -1207,7 +1207,9 @@ async function loadAccounts({ refreshData = true } = {}) {
     supabase.rpc("attendance_account_statuses", {
       p_work_date: statusDate,
     }),
-    supabase.from("employee_hourly_rates").select("auth_user_id,rate").eq("restaurant_id", s.restaurantId),
+    s.restaurantSettings?.employee_fee_calculation_enabled
+      ? supabase.from("employee_hourly_rates").select("auth_user_id,rate").eq("restaurant_id", s.restaurantId)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   s.accountsLoading = false;
   const loadError = [
@@ -1341,7 +1343,7 @@ function account() {
         attendanceEnabled = attendanceEvent === "check_in"
           ? (self ? s.restaurantSettings?.attendance_check_in_self : s.restaurantSettings?.attendance_check_in_peer_at_location)
           : (self ? s.restaurantSettings?.attendance_check_out_self : s.restaurantSettings?.attendance_check_out_peer_at_location),
-        canMarkAttendance = a.is_active && !isHistorical &&
+        canMarkAttendance = a.role !== "admin" && a.is_active && !isHistorical &&
           (attendanceEvent === "check_in" ? a.attendance_status === "Pendiente" && a.attendance_can_check_in
             : a.attendance_status === "Trabajando" && a.attendance_can_check_out) &&
           Boolean(s.role === "Administrador"
@@ -1381,8 +1383,8 @@ function account() {
               : "") +
             ">Eliminar</button>"
           : "",
-        heatmapAction = (s.role === "Administrador" || self)
-          ? '<button class="rowaction" data-attendance-heatmap="' + a.auth_user_id + '">Mapa</button>' : "",
+        heatmapAction = a.role !== "admin" && (s.role === "Administrador" || self)
+          ? '<button class="rowaction" data-attendance-heatmap="' + a.auth_user_id + '">Seguimiento</button>' : "",
         scheduleSummary = a.role === "admin"
           ? '<span class="meta">No aplica</span>'
           : a.schedules?.length
@@ -1478,7 +1480,7 @@ function account() {
     body +
     `</section>${
       emp
-        ? `<section class="panel personal-note-panel"><div class="panel-head"><div><div class="panel-title">Asistencia y notas</div><div class="meta">Consulta tu mapa de calor y administra tus notas del mes y del turno actual.</div></div><div class="account-row-actions"><button class="btn secondary" data-attendance-heatmap="${esc(s.authUserId)}">Ver mapa de calor</button><button class="btn primary" id="edit-attendance-notes">Notas</button></div></div></section>`
+        ? `<section class="panel personal-note-panel"><div class="panel-head"><div><div class="panel-title">Seguimiento y comunicación</div><div class="meta">Revisa tus asistencias y administra tus notas del mes y del turno actual.</div></div><div class="account-row-actions"><button class="btn secondary" data-attendance-heatmap="${esc(s.authUserId)}">Seguimiento</button></div></div></section>`
         : ""
     }`
   );
@@ -1597,24 +1599,121 @@ function attendanceMonthColor(item, now = Date.now()) {
 }
 async function openAttendanceHeatmap(authUserId) {
   const target = s.accounts.find((item) => item.auth_user_id === authUserId);
-  if (!target || (s.role !== "Administrador" && authUserId !== s.authUserId)) return;
+  if (!target || target.role === "admin" || (s.role !== "Administrador" && authUserId !== s.authUserId)) return;
   const dialog = document.createElement("dialog");
-  dialog.className = "password-dialog attendance-heatmap-dialog";
+  dialog.className = "password-dialog attendance-heatmap-dialog attendance-followup-dialog";
+  dialog.dataset.mobileSection = "attendance";
   const currentMonth = limaToday().slice(0, 7);
-  dialog.innerHTML = `<div class="attendance-map-head"><div><div class="panel-title">Mapa de calor · ${esc(target.display_name)}</div><p class="meta">Horas reales comparadas con las horas planificadas.</p></div><input type="month" data-heatmap-month value="${currentMonth}" min="${s.accountDataDates?.[0]?.slice(0,7) || currentMonth}" ${s.role === "Empleado" ? `max="${currentMonth}" disabled` : `max="${currentMonth}"`}></div><div data-heatmap-content><div class="empty">Cargando historial…</div></div><div class="dialog-actions"><button class="btn secondary" data-close-map>Cerrar</button></div>`;
+  const employeeView = s.role === "Empleado" && authUserId === s.authUserId;
+  const adminView = s.role === "Administrador";
+  dialog.innerHTML = `<header class="attendance-followup-header"><div class="attendance-followup-title"><div class="panel-title">Seguimiento · ${esc(target.display_name)}</div><p class="meta">Horas reales comparadas con las horas planificadas.</p></div><div class="attendance-followup-header-actions">${employeeView ? '<button type="button" class="location-editor-icon-save attendance-followup-save" data-notes-save aria-label="Guardar notas" title="Guardar notas" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3h1Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg></button>' : ""}<button type="button" class="location-editor-icon-close" data-close-map aria-label="Cerrar seguimiento" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><nav class="attendance-followup-mobile-tabs" aria-label="Secciones del seguimiento"><button type="button" class="is-active" data-followup-tab="attendance">Asistencias</button><button type="button" data-followup-tab="communication">Comunicación</button></nav><div class="attendance-followup-layout"><section class="attendance-followup-pane attendance-followup-attendance" data-followup-panel="attendance"><div class="attendance-map-head"><div><strong>Asistencias</strong><p class="meta">Mapa de calor y resumen del periodo.</p></div><input type="month" data-heatmap-month value="${currentMonth}" min="${s.accountDataDates?.[0]?.slice(0,7) || currentMonth}" ${employeeView ? `max="${currentMonth}" disabled` : `max="${currentMonth}"`}></div><div data-attendance-content><div class="empty">Cargando historial…</div></div></section><section class="attendance-followup-pane attendance-followup-communication" data-followup-panel="communication"><div class="attendance-communication-heading"><strong>Comunicación</strong><p class="meta">Notas mensuales y notas permanentes de cada turno.</p></div><div data-communication-content><div class="empty">Cargando notas…</div></div></section></div><p class="password-error attendance-followup-error" role="alert"></p>`;
   document.body.appendChild(dialog);
-  dialog.querySelector("[data-close-map]").onclick = () => dialog.close();
   const tooltip = document.createElement("div");
   tooltip.className = "attendance-heatmap-tooltip";
   tooltip.hidden = true;
   dialog.appendChild(tooltip);
+  let noteSnapshot = null, noteCurrentOccurrence = null, noteData = null;
+  const noteFields = () => ({
+    monthly: dialog.querySelector("[data-month-note]")?.value ?? "",
+    shift: dialog.querySelector("[data-shift-note]")?.value ?? "",
+  });
+  const notesDirty = () => employeeView && noteSnapshot !== null && JSON.stringify(noteFields()) !== JSON.stringify(noteSnapshot);
+  const updateSaveState = () => {
+    const button = dialog.querySelector("[data-notes-save]");
+    if (button) {
+      const dirty = notesDirty();
+      button.disabled = !dirty;
+      button.classList.toggle("is-dirty", dirty);
+    }
+  };
+  const restoreNotes = () => {
+    if (!noteSnapshot) return;
+    const monthly = dialog.querySelector("[data-month-note]"), shift = dialog.querySelector("[data-shift-note]");
+    if (monthly) monthly.value = noteSnapshot.monthly;
+    if (shift) shift.value = noteSnapshot.shift;
+    const notice = dialog.querySelector("[data-month-note-reset-notice]");
+    if (notice) notice.hidden = !noteData?.monthly_note_reset_at;
+    updateSaveState();
+  };
+  const requestClose = async () => {
+    if (notesDirty() && !(await confirmInApp("Cambios sin guardar", "Hay notas modificadas. Si cierras ahora, se perderán.", "Descartar cambios"))) return;
+    dialog.close();
+  };
+  dialog.querySelector("[data-close-map]").onclick = requestClose;
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); requestClose(); });
+  const mobileTabs = [...dialog.querySelectorAll("[data-followup-tab]")];
+  mobileTabs.forEach((button) => button.addEventListener("click", async () => {
+    if (button.classList.contains("is-active")) return;
+    if (notesDirty()) {
+      if (!(await confirmInApp("Cambios sin guardar", "Hay notas modificadas. Si cambias de sección, se perderán.", "Descartar cambios"))) return;
+      restoreNotes();
+    }
+    mobileTabs.forEach((item) => item.classList.toggle("is-active", item === button));
+    dialog.dataset.mobileSection = button.dataset.followupTab;
+  }));
+  const renderCommunication = (data, occurrences) => {
+    const panel = dialog.querySelector("[data-communication-content]");
+    noteData = data;
+    const current = employeeView && s.ownAttendance?.status === "Trabajando"
+      ? occurrences.find((item) => item.id === s.ownAttendance.occurrence_id && item.status === "working") || null
+      : null;
+    noteCurrentOccurrence = current;
+    const historyItems = occurrences.filter((item) => item.status !== "working" && String(item.note || "").trim())
+      .sort((a,b) => b.work_date.localeCompare(a.work_date) || b.turn_number-a.turn_number);
+    const history = historyItems.map((item)=>`<button type="button" class="attendance-note-history-square" data-view-shift-note="${item.id}" aria-label="Ver nota del ${formatDateShort(item.work_date)}, turno ${item.turn_number}"><strong>${formatDateShort(item.work_date)}</strong><span>Turno ${item.turn_number}</span></button>`).join("") || '<div class="meta">No hay notas de turnos anteriores.</div>';
+    const resetNotice = employeeView && data.monthly_note_reset_at
+      ? '<div class="attendance-note-reset-notice" data-month-note-reset-notice>El administrador auditó tu nota mensual y la reinició.</div>'
+      : "";
+    if (employeeView) {
+      panel.innerHTML = `${resetNotice}<div class="attendance-note-tabs"><button type="button" class="is-active" data-note-tab="month">Nota mensual</button><button type="button" data-note-tab="shift" ${current ? "" : "disabled"}>Nota del turno actual</button></div><div class="attendance-note-edit-panel" data-note-panel="month"><label class="dialog-label">Nota del mes<textarea data-month-note maxlength="5000" rows="7">${esc(data.monthly_note || "")}</textarea></label></div><div class="attendance-note-edit-panel" data-note-panel="shift" hidden><p class="meta">${current ? `Turno ${current.turn_number} · ${formatDateShort(current.work_date)}` : "Solo se edita mientras estás trabajando en el turno."}</p><label class="dialog-label">Nota del turno<textarea data-shift-note maxlength="5000" rows="7" ${current ? "" : "disabled"}>${esc(current?.note || "")}</textarea></label></div><section class="attendance-note-history"><h3>Notas de turnos anteriores</h3><div class="attendance-note-history-list">${history}</div></section>`;
+      noteSnapshot = { monthly: data.monthly_note || "", shift: current?.note || "" };
+      panel.querySelectorAll("[data-note-tab]").forEach((button)=>button.addEventListener("click",async()=>{
+        if (button.classList.contains("is-active")) return;
+        if (notesDirty()) {
+          if (!(await confirmInApp("Cambios sin guardar", "Hay notas modificadas. Si cambias de sección, se perderán.", "Descartar cambios"))) return;
+          restoreNotes();
+        }
+        panel.querySelectorAll("[data-note-tab]").forEach((item)=>item.classList.toggle("is-active",item===button));
+        panel.querySelectorAll("[data-note-panel]").forEach((item)=>item.hidden=item.dataset.notePanel!==button.dataset.noteTab);
+      }));
+      panel.querySelectorAll("[data-month-note], [data-shift-note]").forEach((input)=>input.addEventListener("input",()=>{
+        const notice = panel.querySelector("[data-month-note-reset-notice]");
+        if (notice && input.matches("[data-month-note]") && input.value !== noteSnapshot.monthly) notice.hidden = true;
+        updateSaveState();
+      }));
+    } else {
+      const autoReset = s.restaurantSettings?.employee_note_reset_mode === "automatic";
+      const cadence = Number(s.restaurantSettings?.employee_note_reset_days) === 7 ? "cada fin de semana" : Number(s.restaurantSettings?.employee_note_reset_days) === 15 ? "cada fin de quincena" : "cada fin de mes";
+      const resetButton = adminView && !autoReset
+        ? `<button type="button" class="btn secondary attendance-note-reset-button" data-reset-monthly-note ${String(data.monthly_note || "").trim() ? "" : "disabled"}>Reiniciar nota mensual</button>`
+        : "";
+      panel.innerHTML = `<div class="attendance-admin-note"><div class="attendance-admin-note-head"><h3>Nota mensual</h3>${resetButton}</div>${autoReset ? `<p class="meta">Reinicio automático configurado: ${cadence}.</p>` : ""}<div class="attendance-note-read">${String(data.monthly_note || "").trim() ? esc(data.monthly_note) : "La nota mensual está vacía."}</div></div><section class="attendance-note-history"><h3>Notas de turnos anteriores</h3><div class="attendance-note-history-list">${history}</div></section>`;
+      panel.querySelector("[data-reset-monthly-note]")?.addEventListener("click", async (event) => {
+        if (!String(data.monthly_note || "").trim()) return;
+        if (!(await confirmInApp("Reiniciar nota mensual", `Se borrará la nota mensual de ${target.display_name}. El empleado verá que fue reiniciada por el administrador.`, "Reiniciar nota"))) return;
+        const button = event.currentTarget;
+        button.disabled = true;
+        const { error } = await supabase.rpc("attendance_reset_monthly_note", { p_auth_user_id: authUserId });
+        if (error) {
+          dialog.querySelector(".attendance-followup-error").textContent = attendanceMessage(error.message);
+          button.disabled = false;
+          return;
+        }
+        toast("Nota mensual reiniciada.");
+        await loadMonth();
+      });
+    }
+    panel.querySelectorAll("[data-view-shift-note]").forEach((button)=>button.addEventListener("click",()=>{const item=historyItems.find((row)=>row.id===button.dataset.viewShiftNote);if(item)showShiftNote(target,item);}));
+    updateSaveState();
+  };
   const loadMonth = async () => {
     const input = dialog.querySelector("[data-heatmap-month]"), month = input.value + "-01";
     if (!input.value || input.value > currentMonth) { input.value = currentMonth; return; }
     const { data, error } = await supabase.rpc("attendance_month", { p_auth_user_id: authUserId, p_month: month });
-    const content = dialog.querySelector("[data-heatmap-content]");
-    if (error || !data) { content.innerHTML = '<div class="empty">No se pudo cargar este periodo. Revisa tus permisos e inténtalo de nuevo.</div>'; return; }
+    const content = dialog.querySelector("[data-attendance-content]");
+    if (error || !data) { content.innerHTML = '<div class="empty">No se pudo cargar este periodo. Revisa tus permisos e inténtalo de nuevo.</div>'; dialog.querySelector("[data-communication-content]").innerHTML = '<div class="empty">No se pudieron cargar las notas.</div>'; return; }
     const occurrences = data.occurrences || [], byDate = new Map();
+    renderCommunication(data, occurrences);
     const legacyByDate = new Map();
     for (const mark of data.legacy_marks || []) { const date=limaDateOf(mark.occurred_at),items=legacyByDate.get(date)||[];items.push(mark);legacyByDate.set(date,items); }
     for (const item of occurrences) { const items = byDate.get(item.work_date) || []; items.push(item); byDate.set(item.work_date, items); }
@@ -1639,8 +1738,10 @@ async function openAttendanceHeatmap(authUserId) {
     const totalMinutes = [...dailyTotals.values()].reduce((sum,minutes)=>sum+minutes,0);
     const rate = Number(data.hourly_rate || 0), rateConfigured = data.hourly_rate !== null && typeof data.hourly_rate !== "undefined", weekTotals = new Map();
     for(const item of occurrences){if(item.work_date>limaToday()||new Date(item.scheduled_start).getTime()>Date.now())continue;const start=new Date(item.work_date+"T12:00:00"),week=Math.ceil((start.getDate()+((new Date(start.getFullYear(),start.getMonth(),1).getDay()+6)%7))/7),key=`Semana ${week}`;const real=attendanceRealMinutes(item);weekTotals.set(key,(weekTotals.get(key)||0)+real);}
-    const history = occurrences.filter((item)=>String(item.note||"").trim()).map((item)=>`<button type="button" class="attendance-note-history-item" data-view-shift-note="${item.id}"><strong>${formatDateShort(item.work_date)} · turno ${item.turn_number}</strong><span>${esc(item.note)}</span></button>`).join("") || '<div class="meta">Aún no hay notas de turno.</div>';
-    content.innerHTML = `<div class="attendance-map-weekdays"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div><div class="attendance-heatmap-grid">${cells.join("")}</div><div class="attendance-map-summary"><span><strong>${(totalMinutes/60).toFixed(1)} h</strong><small>Horas reales del mes</small></span><span><strong>${dailyTotals.size ? (totalMinutes/dailyTotals.size/60).toFixed(1) : "0.0"} h</strong><small>Promedio diario</small></span><span><strong>${rateConfigured ? money(totalMinutes/60*rate) : "Sin tarifa"}</strong><small>Progreso estimado</small></span></div><div class="attendance-week-totals">${[...weekTotals].map(([week,mins])=>`<span>${week}<strong>${(mins/60).toFixed(1)} h</strong></span>`).join("")}</div><section class="attendance-note-history"><h3>Notas de turno</h3>${history}</section>`;
+    const feeSummary = s.restaurantSettings?.employee_fee_calculation_enabled
+      ? `<span><strong>${rateConfigured ? money(totalMinutes/60*rate) : "Sin tarifa"}</strong><small>Progreso estimado</small></span>`
+      : "";
+    content.innerHTML = `<div class="attendance-map-weekdays"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div><div class="attendance-heatmap-grid">${cells.join("")}</div><div class="attendance-map-summary"><span><strong>${(totalMinutes/60).toFixed(1)} h</strong><small>Horas reales del mes</small></span><span><strong>${dailyTotals.size ? (totalMinutes/dailyTotals.size/60).toFixed(1) : "0.0"} h</strong><small>Promedio diario</small></span>${feeSummary}</div><div class="attendance-week-totals">${[...weekTotals].map(([week,mins])=>`<span>${week}<strong>${(mins/60).toFixed(1)} h</strong></span>`).join("")}</div>`;
     content.querySelectorAll("[data-map-date]").forEach((button)=>{
       const date=button.dataset.mapDate, items=byDate.get(date);
       const showTip=(event)=>{const index=indices.get(date)||0,item=items[index],real=attendanceRealMinutes(item)/60,single=!item.entry_required&&!item.exit_required;tooltip.classList.toggle("is-single",single);tooltip.textContent=single?`${(Number(item.planned_minutes)/60).toFixed(1)}`:`${real.toFixed(1)}/${(Number(item.planned_minutes)/60).toFixed(1)}`;tooltip.hidden=false;tooltip.style.left=`${Math.max(0,Math.min(event.clientX+12,innerWidth-(single?18:36)))}px`;tooltip.style.top=`${Math.max(0,Math.min(event.clientY-22,innerHeight-18))}px`;};
@@ -1648,10 +1749,28 @@ async function openAttendanceHeatmap(authUserId) {
       button.addEventListener("click",()=>{if(items.length<2)return;const index=((indices.get(date)||0)+1)%items.length;indices.set(date,index);const item=items[index],next=items.length>1?attendanceMonthColor(items[(index+1)%items.length]):"";button.style.setProperty("--shift-color",attendanceMonthColor(item));button.innerHTML=`${Number(date.slice(-2))}${next?`<i style="--next-shift-color:${next}"></i>`:""}`;button.title=`${date} · turno ${item.turn_number}`;});
       button.addEventListener("contextmenu",(event)=>{event.preventDefault();const item=items[indices.get(date)||0];showShiftNote(target,item,loadMonth);});
     });
-    content.querySelectorAll("[data-view-shift-note]").forEach((button)=>button.addEventListener("click",()=>{const item=occurrences.find((row)=>row.id===button.dataset.viewShiftNote);if(item)showShiftNote(target,item,loadMonth);}));
     content.querySelectorAll("[data-legacy-date]").forEach((button)=>button.addEventListener("click",()=>{const date=button.dataset.legacyDate,marks=legacyByDate.get(date)||[],list=marks.map((mark)=>`${mark.event_type==="check_in"?"Entrada":"Salida"} · ${new Intl.DateTimeFormat("es-PE",{hour:"2-digit",minute:"2-digit",timeZone:"America/Lima"}).format(new Date(mark.occurred_at))}`).join("\n");const info=document.createElement("dialog");info.className="password-dialog attendance-note-dialog";info.innerHTML=`<div class="panel-title">Marcas históricas sin turno asociado</div><p class="meta">${formatDateLong(date)} · No se puede comparar con un horario que no quedó vinculado.</p><div class="attendance-note-read">${esc(list)}</div><div class="dialog-actions"><button class="btn secondary" data-close-legacy>Cerrar</button></div>`;document.body.appendChild(info);info.querySelector("[data-close-legacy]").onclick=()=>info.close();info.addEventListener("close",()=>info.remove());info.showModal();}));
   };
   dialog.querySelector("[data-heatmap-month]").addEventListener("change",loadMonth);
+  dialog.querySelector("[data-notes-save]")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget, errorNode = dialog.querySelector(".attendance-followup-error");
+    if (!notesDirty()) return;
+    button.disabled = true;
+    errorNode.textContent = "";
+    const { error } = await supabase.rpc("attendance_save_notes", {
+      p_monthly_note: noteFields().monthly,
+      p_occurrence_id: noteCurrentOccurrence?.id || null,
+      p_shift_note: noteCurrentOccurrence ? noteFields().shift : null,
+    });
+    if (error) {
+      errorNode.textContent = attendanceMessage(error.message);
+      updateSaveState();
+      return;
+    }
+    toast("Notas guardadas.");
+    await loadAccounts();
+    await loadMonth();
+  });
   dialog.addEventListener("close",()=>{tooltip.remove();dialog.remove();});
   dialog.showModal();
   await loadMonth();
@@ -1660,24 +1779,6 @@ function showShiftNote(target, occurrence, afterClose=()=>{}) {
   const d=document.createElement("dialog");d.className="password-dialog attendance-note-dialog";
   d.innerHTML=`<div class="panel-title">Nota del turno · ${formatDateShort(occurrence.work_date)} · turno ${occurrence.turn_number}</div><p class="meta">${esc(target.display_name)}</p><div class="attendance-note-read">${String(occurrence.note||"").trim()?esc(occurrence.note):"Este turno no tiene una nota guardada."}</div><div class="dialog-actions"><button class="btn secondary" data-close-note>Cerrar</button></div>`;
   document.body.appendChild(d);d.querySelector("[data-close-note]").onclick=()=>d.close();d.addEventListener("close",()=>{d.remove();afterClose();});d.showModal();
-}
-async function openAttendanceNotesDialog() {
-  if (s.role !== "Empleado") return;
-  const { data, error } = await supabase.rpc("attendance_month", { p_auth_user_id: s.authUserId, p_month: `${limaToday().slice(0,7)}-01` });
-  if (error || !data) return toast("No se pudieron cargar tus notas.");
-  const current = s.ownAttendance?.status === "Trabajando"
-    ? (data.occurrences || []).find((item) => item.id === s.ownAttendance.occurrence_id && item.status === "working")
-    : null;
-  const d = document.createElement("dialog"); d.className = "password-dialog attendance-notes-dialog";
-  const historyItems = (data.occurrences || []).filter((item) => item.status !== "working" && String(item.note || "").trim()).sort((a,b)=>b.work_date.localeCompare(a.work_date)||b.turn_number-a.turn_number);
-  const history = historyItems.map((item)=>`<button type="button" class="attendance-note-history-square" data-note-history="${item.id}" aria-label="Ver nota del ${formatDateShort(item.work_date)}, turno ${item.turn_number}"><strong>${formatDateShort(item.work_date)}</strong><span>Turno ${item.turn_number}</span></button>`).join("") || '<div class="meta">No hay notas de turno guardadas.</div>';
-  d.innerHTML = `<div class="panel-title">Notas de asistencia</div><div class="attendance-note-tabs"><button type="button" class="is-active" data-note-tab="month">Nota mensual</button><button type="button" data-note-tab="shift" ${current ? "" : "disabled"}>Nota del turno actual</button></div><div class="attendance-note-edit-panel" data-note-panel="month"><label class="dialog-label">Nota del mes<textarea data-month-note maxlength="5000" rows="7">${esc(data.monthly_note || "")}</textarea></label></div><div class="attendance-note-edit-panel" data-note-panel="shift" hidden><p class="meta">${current ? `Turno ${current.turn_number} · ${formatDateShort(current.work_date)}` : "Solo se edita mientras estás trabajando en el turno."}</p><label class="dialog-label">Nota del turno<textarea data-shift-note maxlength="5000" rows="7" ${current ? "" : "disabled"}>${esc(current?.note || "")}</textarea></label></div><section class="attendance-note-history"><h3>Notas de turnos anteriores</h3><div class="attendance-note-history-list">${history}</div></section><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" data-notes-cancel>Cancelar</button><button class="btn primary" data-notes-save>Guardar</button></div>`;
-  document.body.appendChild(d);
-  d.querySelectorAll("[data-note-tab]").forEach((button)=>button.onclick=()=>{d.querySelectorAll("[data-note-tab]").forEach((item)=>item.classList.toggle("is-active",item===button));d.querySelectorAll("[data-note-panel]").forEach((panel)=>panel.hidden=panel.dataset.notePanel!==button.dataset.noteTab);});
-  d.querySelectorAll("[data-note-history]").forEach((button)=>button.onclick=()=>{const item=historyItems.find((row)=>row.id===button.dataset.noteHistory);if(item)showShiftNote({display_name:s.user},item);});
-  d.querySelector("[data-notes-cancel]").onclick=()=>d.close();
-  d.querySelector("[data-notes-save]").onclick=async(event)=>{const save=event.currentTarget,err=d.querySelector(".password-error");save.disabled=true;const result=await supabase.rpc("attendance_save_notes",{p_monthly_note:d.querySelector("[data-month-note]").value,p_occurrence_id:current?.id||null,p_shift_note:current?d.querySelector("[data-shift-note]").value:null});save.disabled=false;if(result.error){err.textContent=attendanceMessage(result.error.message);return;}d.close();toast("Notas guardadas.");await loadAccounts();};
-  d.addEventListener("close",()=>d.remove());d.showModal();
 }
 function accountRoleSelectorMarkup(selectedIds = []) {
   const selected = new Set(selectedIds),
@@ -1865,18 +1966,20 @@ function isAdminRoleSelection(form) {
 function editAccountDialog(account) {
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup(account.role_ids || [])}</fieldset><label class="dialog-label" id="edit-account-location-wrap">Sede<select name="location_id" id="edit-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}" ${location.id === account.location_id ? "selected" : ""}>${esc(location.name)}</option>`).join("")}</select></label><fieldset class="dialog-label account-shifts-field" id="edit-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset><label class="dialog-label">Pago por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" value="${account.hourly_rate ?? ""}" placeholder="Sin configurar"><span class="meta">Visible solo para el Administrador y la persona a quien corresponde.</span></label><button type="button" class="btn secondary" id="reset-account-password">Restablecer contraseña</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup(account.role_ids || [])}</fieldset><label class="dialog-label" id="edit-account-location-wrap">Sede<select name="location_id" id="edit-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}" ${location.id === account.location_id ? "selected" : ""}>${esc(location.name)}</option>`).join("")}</select></label><fieldset class="dialog-label account-shifts-field" id="edit-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? `<label class="dialog-label" id="edit-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" value="${account.hourly_rate ?? ""}" placeholder="Sin configurar"><span class="meta">Visible solo para el Administrador y la persona a quien corresponde.</span></label>` : ""}<button type="button" class="btn secondary" id="reset-account-password">Restablecer contraseña</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form"),
     wrap = f.querySelector("#edit-account-location-wrap"),
     site = f.querySelector("#edit-account-location"),
     scheduleWrap = f.querySelector("#edit-account-schedules-wrap"),
+    hourlyRateWrap = f.querySelector("#edit-account-hourly-rate-wrap"),
     save = f.querySelector("#save-account");
   const updateFields = () => {
     const selectedAdmin = isAdminRoleSelection(f);
     wrap.hidden = selectedAdmin;
     site.required = !selectedAdmin;
     scheduleWrap.hidden = selectedAdmin;
+    if (hourlyRateWrap) hourlyRateWrap.hidden = selectedAdmin;
     const weekly = [...f.querySelectorAll("[data-account-shift-select]:checked")].reduce((sum, checkbox) => {
       const card=checkbox.closest("[data-account-shift-card]"), minutes=Number(card.querySelector("[data-account-shift-derived] b")?.textContent || 0);
       return sum + minutes;
@@ -1929,7 +2032,9 @@ function editAccountDialog(account) {
           role_ids: roleIds,
           location_id: adminSelected ? null : site.value,
           shift_assignments: adminSelected ? [] : shiftResult.assignments,
-          hourly_rate: adminSelected ? null : (new FormData(f).get("hourly_rate") || null),
+          hourly_rate: adminSelected ? null : s.restaurantSettings?.employee_fee_calculation_enabled
+            ? (new FormData(f).get("hourly_rate") || null)
+            : undefined,
         },
       });
       if (error || data?.error)
@@ -2016,6 +2121,9 @@ const attendanceErrorMessages = {
   attendance_event_invalid: "La acción de asistencia no es válida.",
   attendance_actor_mismatch: "La sesión cambió. Recarga la aplicación e inténtalo de nuevo.",
   attendance_shift_note_locked: "La nota de este turno ya quedó cerrada y no se puede modificar.",
+  attendance_monthly_note_reset_manual_only: "El reinicio manual no está disponible mientras el reinicio automático esté activado.",
+  attendance_monthly_note_target_invalid: "Solo se puede reiniciar la nota mensual de un colaborador del restaurante.",
+  attendance_admin_notes_unavailable: "Las cuentas Administrador no tienen notas de asistencia.",
   attendance_actions_require_password_reauthentication: "Vuelve a confirmar tu contraseña para registrar asistencia.",
 };
 function attendanceMessage(code) {
@@ -2065,12 +2173,13 @@ async function markAttendance(staffId, eventType = "check_in") {
 function createAccountDialog() {
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup()}</fieldset><label class="dialog-label" id="new-account-location-wrap">Sede<select name="location_id" id="new-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}">${esc(location.name)}</option>`).join("")}</select><span class="meta" id="no-locations-message" ${s.locations.length ? "hidden" : ""}>Primero crea una sede con “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" id="new-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset><label class="dialog-label">Pago por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este pago.</span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save">Crear cuenta</button></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup()}</fieldset><label class="dialog-label" id="new-account-location-wrap">Sede<select name="location_id" id="new-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}">${esc(location.name)}</option>`).join("")}</select><span class="meta" id="no-locations-message" ${s.locations.length ? "" : "hidden"}>Primero crea una sede con “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" id="new-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? '<label class="dialog-label" id="new-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este honorario.</span></label>' : ""}<label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save">Crear cuenta</button></div></form>`;
   document.body.appendChild(d);
   const form = d.querySelector("form"),
     locationWrap = form.querySelector("#new-account-location-wrap"),
     locationSelect = form.querySelector("#new-account-location"),
     scheduleWrap = form.querySelector("#new-account-schedules-wrap"),
+    hourlyRateWrap = form.querySelector("#new-account-hourly-rate-wrap"),
     submit = form.querySelector("#submit-new-account");
   const usernameInput = form.querySelector("#new-account-username"),
     usernameHelp = form.querySelector("#username-availability");
@@ -2114,6 +2223,7 @@ function createAccountDialog() {
       roleIds = selectedAccountRoleIds(form);
     locationWrap.hidden = adminSelected;
     scheduleWrap.hidden = adminSelected;
+    if (hourlyRateWrap) hourlyRateWrap.hidden = adminSelected;
     locationSelect.required = !adminSelected;
     submit.disabled =
       !roleIds.length || (!adminSelected && (!s.locations.length || !locationSelect.value || collectAccountShiftAssignments(form).error));
@@ -2170,6 +2280,9 @@ function createAccountDialog() {
             location_id: !adminSelected ? data.get("location_id") : null,
             password: data.get("password"),
             shift_assignments: adminSelected ? [] : shiftResult.assignments,
+            hourly_rate: !adminSelected && s.restaurantSettings?.employee_fee_calculation_enabled
+              ? (data.get("hourly_rate") || null)
+              : null,
           },
         });
       if (invokeError) {
@@ -2408,7 +2521,7 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
             role_ids: account.role_ids,
             location_id: locationId,
             shift_assignments: shifts,
-            hourly_rate: account.hourly_rate,
+            hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
           },
         });
         if (error || data?.error) throw new Error(accountShiftErrorMessage(data?.error || "account_shift_assignments_save_failed"));
@@ -2491,7 +2604,7 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
           role_ids: account.role_ids,
           location_id: account.location_id,
           shift_assignments: assignments,
-          hourly_rate: account.hourly_rate,
+          hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
         },
       });
       if (error || data?.error) throw new Error(accountShiftErrorMessage(data?.error || "account_shift_assignments_save_failed"));
@@ -3241,7 +3354,6 @@ function bind() {
     return;
   }
   if (s.page === "account") {
-    $("#edit-attendance-notes")?.addEventListener("click", openAttendanceNotesDialog);
     document.querySelectorAll("[data-attendance-heatmap]").forEach((button)=>button.addEventListener("click",()=>openAttendanceHeatmap(button.dataset.attendanceHeatmap)));
   }
   $("#site")?.addEventListener("change", (e) => {

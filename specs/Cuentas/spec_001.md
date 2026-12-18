@@ -57,18 +57,13 @@ El alta todavía usa una contraseña inicial definida por el administrador, no i
 
 ## Nota personal de fin de mes
 
-Cada empleado tiene una nota de texto asociada a su cuenta para apuntar información útil de fin de mes. El empleado consulta y edita su propia nota; el administrador puede consultar la nota de cada cuenta del restaurante. La nota se guarda en la base de datos y tiene una preferencia de reinicio configurable desde Configuración:
+Cada colaborador tiene una nota mensual de comunicación, separada de las notas permanentes de turno. El colaborador consulta y edita su propia nota; Admin puede leerla y, cuando el reinicio automático está apagado, reiniciarla. El reinicio manual vacía el texto, guarda la hora y el ID del Admin que hizo la acción y deja un aviso verde persistente para el colaborador. El aviso desaparece cuando el colaborador guarda un contenido mensual distinto. La nota mensual no se incluye en el historial de turnos y ningún reinicio modifica las notas de turno.
 
-- Reinicio manual.
-- Reinicio automático cada 7, 15 o 30 días.
-
-El criterio temporal exacto para contar el intervalo, la hora de ejecución y qué ocurre con el contenido al reiniciar (borrado, archivo o historial) aún no están decididos. La interfaz no debe borrar contenido hasta definir y documentar ese comportamiento.
-
-La nota mensual es independiente de las notas de turno. No se usa como nota diaria, no se incluye en el historial de turnos y su reinicio no debe eliminar ni modificar notas de turno.
+Configuración admite modo manual o automático. El modo automático ofrece **Cada fin de semana**, **Cada fin de quincena** y **Cada fin de mes**; sus límites se interpretan con fecha local de Lima y el servidor ejecuta cada periodo como máximo una vez por restaurante.
 
 ## Asistencia, turnos y mapa de calor
 
-**Estado:** El flujo usa ocurrencias diarias, marcas vinculadas, bloqueo de acceso por turno, notas, mapa de calor y consulta mensual acotada. Las migraciones hasta `202612140001` y `staff-admin` están desplegadas; aún requiere validación integrada de horarios y marcaciones con cuentas reales antes de considerarlo verificado de punta a punta.
+**Estado:** El flujo usa ocurrencias diarias, marcas vinculadas, bloqueo de acceso por turno, notas, seguimiento de asistencia y consulta mensual acotada. La migración `202612170003_attendance_followup_notes.sql` añade el seguimiento dividido, el reinicio auditable y la tarea de reinicio automático; falta aplicar las migraciones pendientes y validar el flujo integrado antes de considerarlo verificado de punta a punta.
 
 ### Configuración modular de marcas
 
@@ -116,7 +111,7 @@ Cuando hay al menos un extremo marcable, el día se colorea con un degradado de 
 
 En la lista de Cuentas, Admin puede ver los estados del restaurante y los empleados ven los estados de sus compañeros de sede y el suyo. La consulta de cuentas y el resumen de asistencia limitan los datos de empleados a la sede propia; Admin conserva el ámbito del restaurante. Los estados compartidos son **Sin turno**, **Pendiente**, **Trabajando** y **Turno completado**. **Pendiente** significa que hay una ocurrencia activa que exige entrada explícita aún no marcada; si el restaurante no controla entrada, el estado pasa a **Trabajando** a la entrada asignada de la persona. Una salida marcada antes de la salida asignada conserva **Turno completado** hasta ese límite; entonces pasa a **Sin turno** (o al estado de la siguiente ocurrencia si comienza). Si una entrada era obligatoria y nunca se marcó, la ocurrencia permanece pendiente hasta la salida asignada; después el servidor la sella como **No asistió** en la base, sin inventar marcas de entrada/salida, mientras la lista vuelve a mostrar **Sin turno**. Para fechas pasadas, una asignación que sí tuvo entrada asumida o marcada y quedó cerrada se muestra como completada; una fecha sin marcas conserva **Sin marcas** y una fecha sin turno asignado se muestra como **Sin turno**. Las acciones de marcar entrada/salida solo aparecen junto al estado si la configuración habilita al menos uno de esos tipos y hay una ocurrencia activa que cumpla su secuencia; cada acción respeta su permiso propio. No aparecen botones de marcación en estado **Sin turno**. Un Admin no necesita tener una ocurrencia propia para actuar: puede marcar la entrada o salida de un empleado según los permisos configurados y atender operaciones en cualquier sede mientras allí exista un turno en curso. Una cuenta Administrador nunca es el destinatario de marcas de asistencia, aunque tenga una ocurrencia residual. No se exponen a compañeros las marcas completas, notas, mapas ni pagos de otra cuenta.
 
-El mapa de calor y el progreso de pago tienen permisos distintos de los estados resumidos: cada empleado puede consultar solo su mapa y su propio progreso; Admin puede consultar los de cualquier cuenta del restaurante. El acceso se valida también en el servidor. Durante el mes en curso, el empleado ve únicamente ese mes; Admin puede elegir periodos históricos. Cada fecha representa el turno seleccionado de ese día; no se guarda el color como dato principal, se deriva de las marcas, periodos, asignaciones y notas de turno.
+El mapa de calor y el progreso de pago tienen permisos distintos de los estados resumidos: cada empleado puede consultar solo su seguimiento y su propio progreso; Admin puede consultar el de cualquier colaborador del restaurante. Las cuentas Administrador no trabajan: no tienen mapa, notas ni pago por hora, y el servidor rechaza pedir su resumen mensual. Durante el mes en curso, el empleado ve únicamente ese mes; Admin puede elegir periodos históricos. La ventana de Seguimiento separa **Asistencias** (mapa y resumen) de **Comunicación** (notas mensuales y de turno). En móviles y pantallas pequeñas se alternan con pestañas; en pantallas grandes aparecen lado a lado. La fecha no permite seleccionar su texto. Cada fecha representa el turno seleccionado de ese día; no se guarda el color como dato principal, se deriva de las marcas, periodos, asignaciones y notas de turno.
 
 - Si el día tiene un solo turno, la celda representa ese turno y no tiene indicador de rotación.
 - Si tiene varios, al abrir se muestra el primer turno del día y un punto en la esquina superior derecha indica el color del siguiente. Al hacer clic en la celda se rota al siguiente turno; los turnos del mismo día se recorren circularmente.
@@ -128,11 +123,13 @@ El resumen del mapa muestra horas reales acumuladas en el mes hasta hoy, promedi
 
 ### Notas mensuales y notas de turno
 
-La interfaz de notas permite alternar entre **Nota mensual** y **Nota del turno**. El botón **Cancelar** descarta los cambios pendientes en ambas vistas; **Guardar** guarda en una sola acción los cambios pendientes de la nota mensual y de la nota del turno actual.
+La pestaña **Comunicación** contiene la nota mensual, la nota del turno actual y el historial desplazable de notas permanentes. En el teléfono se accede desde la pestaña **Comunicación** de Seguimiento; en pantallas grandes aparece al lado de Asistencias. La cuenta del empleado puede alternar entre **Nota mensual** y **Nota del turno actual**. Una sola acción **Guardar** (icono de disquete) guarda las dos notas editables. Solo se habilita cuando hay cambios. Cerrar o cambiar de pestaña con cambios pendientes exige confirmar que se descarten; cancelar conserva la edición abierta.
 
-- La nota mensual permanece editable según sus reglas de fin de mes y reinicio; la política de reinicio y conservación sigue pendiente.
+- El empleado puede editar su nota mensual. Un Admin puede leerla, pero no editarla; solo puede reiniciarla cuando el reinicio automático está apagado.
+- Al reiniciar manualmente, se vacía la nota y se guarda quién y cuándo la reinició. El empleado ve el aviso verde **El administrador auditó y reinició tu nota mensual**. El aviso permanece al recargar y se elimina al guardar un cambio distinto en la nota mensual.
+- Cuando el reinicio automático está activado, no se muestra el botón de reinicio manual. Sus opciones son **Cada fin de semana** (domingo), **Cada fin de quincena** (día 15 y último día del mes) y **Cada fin de mes** (último día del mes). La ejecución se realiza en servidor mediante una tarea programada y no borra las notas de turno.
 - La nota de turno solo se puede editar mientras la persona trabaja en esa ocurrencia del turno. Al terminar el trabajo, la nota se cierra y pasa a ser un registro permanente: nadie, incluidos empleados y administradores, puede editarla ni borrarla.
-- Las notas permanentes de turno se consultan desde el mapa de calor con clic derecho → **Ver nota de turno**.
+- Las notas permanentes de turno se consultan desde la lista vertical de Comunicación o desde el mapa de Asistencias con clic derecho → **Ver nota de turno**.
 - En la interfaz de notas, un panel vertical desplazable muestra únicamente los turnos que tienen una nota guardada, ordenados por fecha. Cada elemento es un cuadrado y se identifica como `dd/mm/yyyy/turno n`. Seleccionar un elemento muestra su nota en modo lectura. El panel de historial es independiente del selector para alternar entre nota mensual y nota del turno actual.
 - El historial y su lista muestran únicamente notas con contenido no vacío. El color morado requiere contenido no vacío.
 
@@ -140,9 +137,9 @@ Guardar/cancelar no debe habilitar cambios en notas de turnos ya cerrados. Las n
 
 ### Pago estimado por empleado
 
-En la configuración individual de cada cuenta, Admin puede activar el cálculo de pago y definir el monto por hora de esa persona. La tarifa pertenece al empleado y no al rol; no se deriva ni se comparte por asignar el mismo rol.
+En Configuración → Cuentas, un switch del restaurante habilita o deshabilita **Funcionalidad de cálculo de honorarios de los colaboradores**. Debajo de ese switch no se configura ningún monto: cada tarifa por hora se define por separado en la cuenta de cada colaborador. Con la función desactivada se ocultan los campos de tarifa y el resumen **Sin tarifa / Progreso estimado** del mapa para ahorrar espacio; las tarifas guardadas se conservan. Al activarla, Admin puede establecer el monto individual y el mapa muestra el progreso estimado. La tarifa pertenece al colaborador, no al rol; no se deriva ni se comparte por asignar el mismo rol.
 
-El importe acumulado se calcula con las horas trabajadas del periodo mostrado multiplicadas por la tarifa horaria configurada por Admin. La configuración de la tarifa solo es visible para Admin; el empleado ve únicamente su propio progreso e importe calculado. Cualquier Admin puede consultar/editar la configuración y ver los cálculos del restaurante. Ningún empleado puede ver la tarifa, el progreso, el mapa ni el cálculo de otro empleado. La autorización debe aplicarse tanto en la interfaz como en las consultas/RPC de base de datos.
+El importe acumulado se calcula con las horas trabajadas del periodo mostrado multiplicadas por la tarifa horaria configurada por Admin. La configuración de tarifa solo es visible para Admin; el empleado ve únicamente su propio progreso e importe calculado. Cualquier Admin puede configurar tarifas y ver los cálculos del restaurante. Ningún empleado puede ver la tarifa, el progreso, el mapa ni el cálculo de otro empleado. La opción global y la autorización deben aplicarse tanto en la interfaz como en las consultas/RPC de base de datos.
 
 Este cálculo es una estimación operativa de pago basada en horas y tarifa. El periodo de liquidación exacto, redondeo, tratamiento de descansos, ajustes, adelantos, descuentos y conceptos laborales no están definidos aquí y no deben inferirse como implementados.
 
@@ -152,20 +149,21 @@ Este cálculo es una estimación operativa de pago basada en horas y tarifa. El 
 
 `attendance_shift_occurrences` crea una fila por asignación y fecha laboral, guarda sede, periodo, turno, horas planificadas, duración, configuración de marcas y estado; las ocurrencias de medianoche conservan la fecha en que inició el turno. `attendance_records.shift_occurrence_id` enlaza cada nueva entrada/salida a su ocurrencia. Las ocurrencias conservan snapshots operativos aunque luego se cambie o elimine la asignación; las ocurrencias futuras pendientes se marcan canceladas al eliminar el periodo.
 
-`employee_notes` mantiene la nota mensual; `employee_shift_notes` guarda una nota por ocurrencia. El servidor permite editar la nota del turno solo mientras la ocurrencia sigue trabajando y la cierra al completar el turno. Las notas cerradas no se actualizan ni borran. El comportamiento de reinicio de la nota mensual sigue pendiente y no debe borrar notas de turno.
+`employee_notes` mantiene la nota mensual y el aviso de reinicio administrativo (`admin_reset_notice_at`, `admin_reset_by`); `employee_shift_notes` guarda una nota por ocurrencia. Solo las RPC autorizadas escriben la nota mensual: un cambio real del empleado quita el aviso; un reinicio manual de Admin guarda el aviso y vacía el texto. `attendance_reset_monthly_note` permite reiniciar únicamente notas de colaboradores con reinicio manual configurado. La tarea `employee_notes_auto_reset` ejecuta los reinicios automáticos por restaurante y registra cada periodo para impedir repeticiones. El servidor permite editar la nota del turno solo mientras la ocurrencia sigue trabajando y la cierra al completar el turno. Las notas cerradas no se actualizan ni borran; el reinicio mensual nunca las elimina.
 
-`employee_hourly_rates` guarda la tarifa individual. RLS limita su lectura al Admin del restaurante y a la propia cuenta; la consulta mensual solo entrega el cálculo de la cuenta solicitada y valida que esa cuenta pertenezca al restaurante del Admin.
+`employee_hourly_rates` guarda la tarifa individual. `restaurants.employee_fee_calculation_enabled` es el switch único del restaurante; al estar apagado, `attendance_month` no devuelve tarifa ni cálculo. RLS limita la lectura de tarifas al Admin del restaurante y a la propia cuenta; la consulta mensual solo entrega el cálculo de la cuenta solicitada y valida que esa cuenta pertenezca al restaurante del Admin.
 
 El modelo anterior `account_schedules` y `accounts.schedule_ids` queda como legado. Las asignaciones nuevas usan `account_shift_assignments` y referencian periodos reales de `location_hours`. Al borrar un periodo, primero se desacoplan las cuentas y luego se elimina el horario. Los horarios recurrentes no son, por sí solos, turnos diarios ni un historial de asignaciones.
 
 ### Verificación y dependencias pendientes
 
-- Verificar de extremo a extremo en producción `202612130001_account_location_shift_assignments.sql`, `202612130002_attendance_shift_workflow.sql`, `202612130003_fix_attendance_status_account_ambiguity.sql` y las funciones `attendance-action` y `staff-admin`: las migraciones y funciones hasta `202612140001` están aplicadas/desplegadas. La nueva regla que impide que un Administrador sea destinatario de una marca está en `202612170001_admin_cannot_be_attendance_target.sql` y aún debe aplicarse en la base para quedar activa en producción.
+- Confirmar en el historial real de Supabase cuáles migraciones `202612170001_admin_cannot_be_attendance_target.sql`, `202612170002_employee_fee_calculation_setting.sql` y `202612170003_attendance_followup_notes.sql` están aplicadas; el repositorio por sí solo no acredita su estado de producción.
 - Confirmar que la instancia Supabase ejecuta `pg_cron` con intervalos sub-minuto. La migración programa `attendance_reconcile` cada 10 segundos; el cierre se guarda con la hora efectiva de vencimiento aunque el estado puede actualizarse hasta el siguiente ciclo.
 - Verificar en entorno integrado entradas/salidas propias y por compañero, contraseña inválida, doble solicitud concurrente, turnos nocturnos, múltiples turnos por día, turnos sin marcas, ausencia requerida, salida anticipada, aviso/renovación de 60 segundos, inactividad de 10 minutos, cierre por siguiente turno y cierre automático.
 - Revisar el flujo cuando una cuenta se desactiva durante una ocurrencia activa; las ocurrencias futuras solo se generan para cuentas activas.
-- Verificar en la base real RLS y roles de Admin/Empleado, resumen de compañeros de sede, consultas mensuales propias/ajenas, notas y tarifas, incluido el aislamiento entre restaurantes.
-- La nota mensual aún no tiene reinicio automático. No se corrigen turnos: una equivocación se explica en la nota mensual. Las marcas históricas anteriores a esta migración aparecen como **Marca histórica sin turno vinculado** y no se asignan a un turno por inferencia.
+- Aplicar `202612170003_attendance_followup_notes.sql` y verificar en base real la consulta móvil/escritorio, la carga de notas, el aviso persistente de reinicio, el reset manual, la tarea automática y el aislamiento entre restaurantes.
+- Verificar RLS y roles de Admin/Empleado: Admin no tiene seguimiento propio ni puede ser objetivo de mapa o notas; el empleado solo consulta y edita sus notas; el botón manual solo funciona con reinicio automático apagado.
+- No se corrigen turnos: una equivocación se explica en la nota mensual. Las marcas históricas anteriores a esta migración aparecen como **Marca histórica sin turno vinculado** y no se asignan a un turno por inferencia.
 
 ### Acceso a Caja y pedidos
 
@@ -175,7 +173,7 @@ Las cuentas con permiso efectivo `orders` o `payments` pueden consultar/operar C
 
 ## Decisiones cerradas y verificación pendiente
 
-La dirección funcional está acordada: una fila por evento de entrada/salida, eventos originales inmutables y sin correcciones de turno, faltas de marcación imputadas a los límites planificados, cálculo comparativo por ocurrencia, estados resumidos visibles para Admin y compañeros de sede, mapa visible solo para la propia cuenta y Admin, y notas independientes por turno y mes. El mapa y los cálculos se derivan de los eventos, asignaciones y notas; no son una fuente de verdad separada.
+La dirección funcional está acordada: una fila por evento de entrada/salida, eventos originales inmutables y sin correcciones de turno, faltas de marcación imputadas a los límites planificados, cálculo comparativo por ocurrencia, estados resumidos visibles para Admin y compañeros de sede, seguimiento de empleado visible para sí mismo y para Admin sobre colaboradores, y notas independientes por turno y mes. Las cuentas Administrador no reciben asistencia, mapa, notas ni tarifa por hora. El mapa y los cálculos se derivan de los eventos, asignaciones y notas; no son una fuente de verdad separada.
 
 Las marcas nuevas se relacionan con su ocurrencia, sede, turno y fecha laboral; la consulta mensual es acotada y el selector permite consultar fechas sin marcas. `mark_attendance` queda bloqueada para nuevas marcas directas y estas pasan por la función Edge con reautenticación. La migración `202612140001_employee_shift_work_window_and_no_show.sql` fija entrada/salida por empleado y sella como `no_show` las ocurrencias vencidas cuya entrada obligatoria no se marcó. El historial anterior no se reclasifica porque no contiene una relación fiable con turnos.
 
@@ -188,7 +186,7 @@ Las marcas nuevas se relacionan con su ocurrencia, sede, turno y fecha laboral; 
 
 ## Pendientes
 
-Queda probar en la app la creación y edición de cuentas con varios periodos, ventanas parciales que empiezan más tarde, turnos nocturnos, cambio de sede, conflictos al modificar un horario asignado, turnos no asistidos y borrado de un periodo. El modelo aún no conserva historial de asignaciones de sede/horarios. Delivery requiere definir la configuración que habilita Repartidor en la interfaz. La nota mensual sigue sin reinicio automático hasta acordar retención. La capacidad heredada de correcciones de asistencia debe quedar deshabilitada: la regla vigente no permite corregir marcas de turno.
+Queda probar en la app la creación y edición de cuentas con varios periodos, ventanas parciales que empiezan más tarde, turnos nocturnos, cambio de sede, conflictos al modificar un horario asignado, turnos no asistidos y borrado de un periodo. El modelo aún no conserva historial de asignaciones de sede/horarios. Delivery requiere definir la configuración que habilita Repartidor en la interfaz. Falta validar en producción el aviso de reinicio manual y la ejecución automática semanal/quincenal/mensual. La capacidad heredada de correcciones de asistencia debe quedar deshabilitada: la regla vigente no permite corregir marcas de turno.
 ## Setter: fotos de perfil y auditoría de contraseñas
 
 Setter puede cargar una foto PNG, JPG o WebP de hasta 5 MB para cada cuenta activa del restaurante. La imagen se guarda en el bucket privado `restaurant-assets`, bajo una ruta separada por restaurante y cuenta. La base conserva solo la ruta; Setter solicita URL firmada de corta duración para mostrarla. Reemplazar una foto elimina el objeto anterior tras guardar correctamente el nuevo.
