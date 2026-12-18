@@ -2322,7 +2322,7 @@ function locationWeekPreviewMarkup(form, locationId) {
             .filter((shift) => shift.location_hour_id === id)
             .map((shift) => ({ name: account.display_name, start: Number(shift.work_start_minute), end: Number(shift.work_start_minute) + Number(shift.work_minutes) }))
           : []);
-      day.periods.push({ start, end, overnight, assigned });
+      day.periods.push({ start, end, overnight, assigned, id });
     }
   }
   const periods = days.flatMap((day) => day.periods.map((period) => ({ ...period, weekday: day.weekday })));
@@ -2339,23 +2339,111 @@ function locationWeekPreviewMarkup(form, locationId) {
   const columns = days.map((day) => {
     const bars = day.periods.map((period) => {
       const top = (period.start - first) / 60 * pixelsPerHour;
-      const barHeight = Math.max(34, (period.end - period.start) / 60 * pixelsPerHour);
-      const names = period.assigned.length
-        ? period.assigned.map((person) => {
-          const hasWindow = Number.isFinite(person.start) && Number.isFinite(person.end) && person.end > person.start;
-          const displayTime = (minute) => String(Math.floor(minute / 60) % 24).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0") + (minute >= 1440 ? " +1" : "");
-          const caption = person.name + (hasWindow ? " · " + displayTime(person.start) + "–" + displayTime(person.end) : "");
-          return '<span title="' + esc(caption) + '">' + esc(caption) + "</span>";
-        }).join("")
-        : '<span class="location-week-unassigned">Sin personas asignadas</span>';
+      const photos = period.assigned.filter((person) => person.avatar_url)
+        .map((person) => '<img class="location-week-avatar" src="' + esc(person.avatar_url) + '" alt="" title="' + esc(person.name) + '">').join("");
+      const photoRows = Math.ceil(period.assigned.filter((person) => person.avatar_url).length / 3);
+      const barHeight = Math.max(34, (period.end - period.start) / 60 * pixelsPerHour, photoRows ? 25 + photoRows * 24 : 0);
       const start = String(Math.floor(period.start / 60) % 24).padStart(2, "0") + ":" + String(period.start % 60).padStart(2, "0");
       const end = String(Math.floor(period.end / 60) % 24).padStart(2, "0") + ":" + String(period.end % 60).padStart(2, "0") + (period.overnight ? " +1" : "");
-      return '<article class="location-week-event ' + (period.assigned.length ? "has-assignees" : "") + '" style="top:' + top + "px;height:" + barHeight + 'px" title="' + esc(period.assigned.map((person) => person.name).join(", ") || "Sin personas asignadas") + '"><strong>' + start + "–" + end + "</strong><div>" + names + "</div></article>";
+      return '<article class="location-week-event ' + (period.assigned.length ? "has-assignees" : "") + '" data-location-shift="' + esc(period.id || "") + '" data-location-id="' + esc(locationId || "") + '" role="button" tabindex="0" style="top:' + top + "px;height:" + barHeight + 'px" title="Doble clic para editar personal"><strong>' + start + "–" + end + '</strong><div class="location-week-avatars">' + photos + "</div></article>";
     }).join("");
     const count = day.periods.length;
     return '<section class="location-week-day"><header><strong>' + esc(day.label.slice(0, 3)) + '</strong><small>' + (count ? count + (count === 1 ? " horario" : " horarios") : "—") + '</small></header><div class="location-week-timeline" style="height:' + height + 'px">' + bars + "</div></section>";
   }).join("");
   return '<div class="location-week-scroll bnwCssSCroll"><div class="location-week-grid" style="--location-timeline-height:' + height + 'px;--location-hour-height:' + pixelsPerHour + 'px"><div class="location-week-time"><strong>Hora</strong><div>' + axis.join("") + "</div></div>" + columns + "</div></div>";
+}
+function editLocationShiftStaffDialog(locationId, locationHourId) {
+  const location = (s.locations || []).find((item) => item.id === locationId);
+  const period = (location?.location_hours || []).find((item) => item.id === locationHourId && !item.closed);
+  if (!location || !period) return;
+  const weekday = accountWeekdayNames.get(Number(period.weekday)) || "Turno";
+  const staff = (s.accounts || []).filter((account) =>
+    account.is_active && account.location_id === locationId && account.role !== "admin"
+  );
+  const assigned = new Set(staff.filter((account) =>
+    (account.schedules || []).some((shift) => shift.location_hour_id === locationHourId)
+  ).map((account) => account.auth_user_id));
+  const original = new Set(assigned);
+  const d = document.createElement("dialog");
+  d.className = "password-dialog location-staff-dialog";
+  d.innerHTML = '<form method="dialog"><header class="location-staff-head"><div><strong>' + esc(weekday + " · Horario " + period.period_order) + '</strong><span>' + esc(String(period.opens_at).slice(0,5) + "–" + String(period.closes_at).slice(0,5) + (period.ends_next_day ? " (+1 día)" : "")) + '</span></div><button type="button" data-close-shift-staff aria-label="Cerrar">×</button></header><div class="location-staff-columns"><section><h3>Personal fuera de este turno</h3><div data-staff-out></div></section><section><h3>Personal en este turno</h3><div data-staff-in></div></section></div><p class="password-error" role="alert"></p><footer class="location-staff-actions"><button type="button" class="btn secondary" data-close-shift-staff>Cancelar</button><button type="button" class="btn primary" data-save-shift-staff disabled>Guardar cambios</button></footer></form>';
+  document.body.appendChild(d);
+  const renderStaff = () => {
+    const out = d.querySelector("[data-staff-out]");
+    const inside = d.querySelector("[data-staff-in]");
+    const card = (account, selected) => '<button type="button" class="location-staff-person ' + (selected ? "is-assigned" : "") + '" data-staff-id="' + esc(account.auth_user_id) + '">' +
+      (account.avatar_url ? '<img src="' + esc(account.avatar_url) + '" alt="">' : '<span class="location-staff-initial">' + esc((account.display_name || "?").slice(0,1).toUpperCase()) + '</span>') +
+      '<span>' + esc(account.display_name) + "</span></button>";
+    out.innerHTML = staff.filter((account) => !assigned.has(account.auth_user_id)).map((account) => card(account, false)).join("") || '<p class="location-staff-empty">No hay más personal asignado a esta sede.</p>';
+    inside.innerHTML = staff.filter((account) => assigned.has(account.auth_user_id)).map((account) => card(account, true)).join("") || '<p class="location-staff-empty">Aún no hay personal en este turno.</p>';
+    d.querySelector("[data-save-shift-staff]").disabled =
+      assigned.size === original.size && [...assigned].every((id) => original.has(id));
+  };
+  d.querySelector(".location-staff-columns").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-staff-id]");
+    if (!button) return;
+    const id = button.dataset.staffId;
+    if (assigned.has(id)) {
+      const account = staff.find((item) => item.auth_user_id === id);
+      if ((account?.schedules || []).length <= 1) {
+        d.querySelector(".password-error").textContent = "Cada persona debe conservar al menos un horario asignado. Cambia su turno desde la edición de cuenta.";
+        return;
+      }
+      assigned.delete(id);
+    } else assigned.add(id);
+    d.querySelector(".password-error").textContent = "";
+    renderStaff();
+  });
+  d.querySelectorAll("[data-close-shift-staff]").forEach((button) => button.addEventListener("click", () => d.close()));
+  d.querySelector("[data-save-shift-staff]").addEventListener("click", async (event) => {
+    const save = event.currentTarget, errorNode = d.querySelector(".password-error");
+    save.disabled = true;
+    save.textContent = "Guardando…";
+    let completed = 0;
+    for (const account of staff.filter((item) => assigned.has(item.auth_user_id) !== original.has(item.auth_user_id))) {
+      const shifts = (account.schedules || []).map((shift) => ({
+        location_hour_id: shift.location_hour_id,
+        work_start_minute: Number(shift.work_start_minute),
+        work_minutes: Number(shift.work_minutes),
+      })).filter((shift) => shift.location_hour_id !== locationHourId);
+      if (assigned.has(account.auth_user_id)) {
+        const open = Number(String(period.opens_at).slice(0,2)) * 60 + Number(String(period.opens_at).slice(3,5));
+        shifts.push({ location_hour_id: locationHourId, work_start_minute: open, work_minutes: locationShiftMinutes(period) });
+      }
+      try {
+        const { data, error } = await supabase.functions.invoke("staff-admin", {
+          body: {
+            action: "update",
+            auth_user_id: account.auth_user_id,
+            display_name: account.display_name,
+            role_ids: account.role_ids,
+            location_id: locationId,
+            shift_assignments: shifts,
+            hourly_rate: account.hourly_rate,
+          },
+        });
+        if (error || data?.error) throw new Error(accountShiftErrorMessage(data?.error || "account_shift_assignments_save_failed"));
+        completed++;
+      } catch (error) {
+        if (completed) {
+          await loadAccounts();
+          d.close();
+          toast("Se guardaron " + completed + " cambios; el siguiente no se pudo guardar.");
+        } else {
+          errorNode.textContent = error.message || "No se pudo guardar el personal del turno.";
+          save.disabled = false;
+          save.textContent = "Guardar cambios";
+        }
+        return;
+      }
+    }
+    d.close();
+    await loadAccounts();
+    toast("Personal del turno actualizado.");
+  });
+  renderStaff();
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
 }
 function collectLocationHours(form) {
   const result = [], days = new Map(), errors = [];
@@ -2430,7 +2518,7 @@ function editLocationDialog(location = null) {
   hoursLayout.className = "location-hours-layout";
   const weekPanel = document.createElement("aside");
   weekPanel.className = "location-week-panel";
-  weekPanel.innerHTML = '<div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista de la semana</span></div><div data-location-week-preview></div>';
+  weekPanel.innerHTML = '<div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista semanal · Doble clic en un horario para editar</span></div><div data-location-week-preview></div>';
   hoursList.before(hoursLayout);
   hoursLayout.append(hoursList, weekPanel);
   const updateWeekPreview = () => {
@@ -2545,6 +2633,26 @@ function editLocationDialog(location = null) {
       requestAnimationFrame(updateWeekPreview);
     if (event.target.closest("[data-toggle-next-day],[data-remove-location-period],[data-add-location-period]"))
       requestAnimationFrame(refreshDirtyState);
+  });
+  weekPanel.addEventListener("dblclick", (event) => {
+    const shift = event.target.closest("[data-location-shift]");
+    if (shift?.dataset.locationShift && snapshot() !== savedSnapshot) {
+      toast("Guarda primero los cambios del horario de la sede.");
+      return;
+    }
+    if (shift?.dataset.locationShift)
+      editLocationShiftStaffDialog(shift.dataset.locationId, shift.dataset.locationShift);
+  });
+  weekPanel.addEventListener("keydown", (event) => {
+    const shift = event.target.closest("[data-location-shift]");
+    if (shift && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      if (snapshot() !== savedSnapshot) {
+        toast("Guarda primero los cambios del horario de la sede.");
+        return;
+      }
+      editLocationShiftStaffDialog(shift.dataset.locationId, shift.dataset.locationShift);
+    }
   });
   updateWeekPreview();
   d.showModal();
