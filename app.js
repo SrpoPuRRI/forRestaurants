@@ -607,6 +607,13 @@ function normalizeUsername(value) {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 }
+const passwordAllowedSymbols = "!@#$%^&*()_+-=[]{};':\\\"|<>?,./`~";
+function validAccountPassword(value) {
+  const password = String(value ?? "");
+  return password.length >= 3 && password.length <= 20 &&
+    [...password].every((character) => /^[A-Za-z0-9]$/.test(character) || passwordAllowedSymbols.includes(character));
+}
+const accountPasswordRequirements = "De 3 a 20 caracteres, sin espacios. Letras, números o símbolos permitidos: !@#$%^&*()_+-=[]{};':\\\"|<>?,./`~";
 // Construye el correo interno de autenticación a partir del nombre de usuario.
 function authEmailForUsername(username) {
   const normalized = normalizeUsername(username);
@@ -1452,8 +1459,8 @@ function account() {
     ? `<button class="btn secondary account-quick-action" id="edit-account-date" type="button" aria-label="Elegir fecha" title="Elegir fecha">${actionIcon('<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/>')}<span>Elegir fecha</span></button>`
     : "";
   const accountActions = s.role === "Administrador"
-    ? `<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button>${dateAction}<button class="btn primary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Administrar contraseña" title="Administrar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Administrar contraseña</span></button>`
-    : `<button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Administrar contraseña" title="Administrar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Administrar contraseña</span></button>`;
+    ? `<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button>${dateAction}<button class="btn primary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`
+    : `<button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`;
   return (
     '<section class="page-head account-page-head"><div><div class="eyebrow">Perfil y equipo</div><h1>' +
     (emp ? "Tu cuenta y equipo" : "Cuentas y equipo") +
@@ -2157,7 +2164,6 @@ function accountShiftErrorMessage(code) {
     account_shift_assignments_clear_failed: "No se pudieron quitar los horarios de la cuenta.",
     cannot_edit_another_admin: "No puedes editar la cuenta de otro administrador.",
     admin_account_role_is_immutable: "La cuenta administradora no se puede degradar ni cambiar de rol.",
-    password_reset_for_self_only: "Solo puedes restablecer la contraseña de tu propia cuenta.",
   };
   return messages[code] || code;
 }
@@ -2264,64 +2270,6 @@ function editAccountDialog(account) {
   d.addEventListener("close", () => d.remove());
 }
 
-function resetAccountPasswordDialog(account) {
-  if (!account || account.auth_user_id !== s.authUserId) {
-    toast("Solo puedes restablecer la contraseña de tu propia cuenta.");
-    return;
-  }
-  const dialog = document.createElement("dialog");
-  dialog.className = "password-dialog";
-  dialog.innerHTML = `<form method="dialog"><div class="panel-title">Restablecer mi contraseña</div><p class="meta">Elige una contraseña temporal. La próxima vez que inicies sesión, se te pedirá que la cambies.</p><label class="dialog-label">Contraseña temporal<input name="password" type="password" minlength="6" autocomplete="new-password" required></label><label class="dialog-label">Repite la contraseña<input name="confirm" type="password" minlength="6" autocomplete="new-password" required></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="confirm-reset-password" value="save">Restablecer</button></div></form>`;
-  document.body.appendChild(dialog);
-  const form = dialog.querySelector("form");
-  dialog.showModal();
-  form.addEventListener("submit", async (event) => {
-    if (event.submitter?.id !== "confirm-reset-password") return;
-    event.preventDefault();
-    const values = new FormData(form),
-      password = String(values.get("password")),
-      confirm = String(values.get("confirm"));
-    const error = form.querySelector(".password-error"),
-      button = form.querySelector("#confirm-reset-password");
-    error.textContent = "";
-    if (password !== confirm) {
-      error.textContent = "Las contraseñas no coinciden.";
-      return;
-    }
-    button.disabled = true;
-    try {
-      const { data, error: invokeError } = await supabase.functions.invoke(
-        "staff-admin",
-        {
-          body: {
-            action: "reset_password",
-            auth_user_id: account.auth_user_id,
-            password,
-          },
-        },
-      );
-      if (invokeError || data?.error)
-        throw new Error(
-          data?.error ||
-            invokeError?.message ||
-            "No se pudo restablecer la contraseña.",
-        );
-      dialog.close();
-      toast(
-        "Contraseña temporal guardada. Deberás cambiarla al volver a ingresar.",
-      );
-      const { error: signOutError } = await supabase.auth.signOut();
-      if (signOutError) toast("Cierra la sesión para volver a ingresar con la contraseña temporal.");
-    } catch (requestError) {
-      error.textContent =
-        requestError.message || "No se pudo restablecer la contraseña.";
-    } finally {
-      if (button.isConnected) button.disabled = false;
-    }
-  });
-  dialog.addEventListener("close", () => dialog.remove());
-}
-
 const attendanceErrorMessages = {
   attendance_password_required: "Escribe tu contraseña para confirmar la marca.",
   attendance_reauthentication_required: "Confirma tu contraseña para registrar la asistencia.",
@@ -2420,7 +2368,7 @@ async function createAccountDialog() {
 
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" id="configure-account-workflow">Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="3" maxlength="20" required autocomplete="new-password" aria-describedby="new-account-password-requirements"><span class="meta" id="new-account-password-requirements">${esc(accountPasswordRequirements)}</span></label><label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" id="configure-account-workflow">Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
   document.body.appendChild(d);
   const form = d.querySelector("form"),
     workflowButton = form.querySelector("#configure-account-workflow"),
@@ -2473,7 +2421,7 @@ async function createAccountDialog() {
     const adminSelected = isAdminRoleSelection(form),
       nameValid = Boolean(form.elements.display_name.value.trim()),
       usernameValid = /^[a-z0-9._-]{1,49}$/.test(normalizeUsername(usernameInput.value)),
-      passwordValid = form.elements.password.value.length >= 6,
+      passwordValid = validAccountPassword(form.elements.password.value),
       workflowComplete = accountWorkflowIsComplete(workflowConfig);
     workflowButton.hidden = adminSelected;
     workflowButton.classList.toggle("is-configured", workflowComplete && !adminSelected);
@@ -2519,6 +2467,12 @@ async function createAccountDialog() {
     }
     if (!roleIds.length) {
       error.textContent = adminSelected ? "No se encontró el rol de Administrador disponible." : "Configura al menos un rol para el colaborador.";
+      return;
+    }
+    if (!validAccountPassword(String(data.get("password") || ""))) {
+      error.textContent = accountPasswordRequirements;
+      submit.disabled = false;
+      form.elements.password.focus();
       return;
     }
     if (!adminSelected && shiftResult.error) {
@@ -3322,32 +3276,32 @@ function deleteAccountDialog(account) {
 }
 
 function changePassword() {
-  const dialog = document.createElement("dialog"),
-    ownAccount = s.accounts.find((account) => account.auth_user_id === s.authUserId) || { auth_user_id: s.authUserId };
-  dialog.className = "password-dialog account-password-manager";
-  dialog.innerHTML = `<div class="panel-title">Administrar contraseña</div><p class="meta">Estas opciones solo afectan tu propia cuenta.</p><div class="account-password-actions"><button type="button" class="btn secondary" data-own-password-change>Cambiar contraseña</button><button type="button" class="btn primary" data-own-password-reset>Restablecer contraseña</button></div><div class="dialog-actions"><button type="button" class="btn secondary" data-close-password-manager>Cerrar</button></div>`;
-  document.body.appendChild(dialog);
-  dialog.querySelector("[data-close-password-manager]").addEventListener("click", () => dialog.close());
-  dialog.querySelector("[data-own-password-change]").addEventListener("click", () => {
-    dialog.close();
-    queueMicrotask(() => changePasswordForm(false));
-  });
-  dialog.querySelector("[data-own-password-reset]").addEventListener("click", () => {
-    dialog.close();
-    queueMicrotask(() => resetAccountPasswordDialog(ownAccount));
-  });
-  dialog.addEventListener("close", () => dialog.remove());
-  dialog.showModal();
+  changePasswordForm(false);
 }
 
 // Procesa el cambio de contraseña de la cuenta actual.
 function changePasswordForm(required = false) {
   const d = document.createElement("dialog");
   d.className = "password-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">${required ? "Elige una nueva contraseña" : "Cambiar contraseña"}</div><p class="meta">Ingresa tu contraseña actual y define una nueva.</p><label class="dialog-label">Contraseña actual<input name="old" type="password" required autocomplete="current-password"></label><label class="dialog-label">Contraseña nueva<input name="next" type="password" minlength="6" required autocomplete="new-password"></label><label class="dialog-label">Repite la contraseña nueva<input name="confirm" type="password" minlength="6" required autocomplete="new-password"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-password" value="save">Guardar</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${required ? "Elige una nueva contraseña" : "Cambiar contraseña"}</div><p class="meta">Ingresa tu contraseña actual y define una nueva.</p><label class="dialog-label">Contraseña actual<input name="old" type="password" required autocomplete="current-password"></label><label class="dialog-label">Contraseña nueva<input name="next" type="password" minlength="3" maxlength="20" required autocomplete="new-password" aria-describedby="account-password-requirements"><span class="meta" id="account-password-requirements">${esc(accountPasswordRequirements)}</span></label><label class="dialog-label">Repite la contraseña nueva<input name="confirm" type="password" minlength="3" maxlength="20" required autocomplete="new-password"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-password" value="save" disabled>Guardar</button></div></form>`;
   document.body.appendChild(d);
   d.showModal();
-  d.querySelector("form").addEventListener("submit", async (e) => {
+  const form = d.querySelector("form"),
+    saveButton = d.querySelector("#save-password"),
+    syncPasswordForm = () => {
+      const old = form.elements.old.value,
+        next = form.elements.next.value,
+        confirm = form.elements.confirm.value;
+      saveButton.disabled = !old || !validAccountPassword(next) || next !== confirm || next === old;
+      const validation = form.querySelector(".password-error");
+      validation.textContent = next && !validAccountPassword(next) ? accountPasswordRequirements
+        : next && confirm && next !== confirm ? "Las contraseñas nuevas no coinciden."
+        : next && next === old ? "Elige una contraseña diferente a la actual."
+        : "";
+    };
+  form.addEventListener("input", syncPasswordForm);
+  syncPasswordForm();
+  form.addEventListener("submit", async (e) => {
     if (!e.submitter || e.submitter.id !== "save-password") return;
     e.preventDefault();
     const form = d.querySelector("form"),
@@ -3356,18 +3310,22 @@ function changePasswordForm(required = false) {
       next = f.get("next"),
       confirm = f.get("confirm"),
       error = d.querySelector(".password-error"),
-      button = d.querySelector("#save-password");
+      button = saveButton;
     error.textContent = "";
     if (next !== confirm) {
       error.textContent = "Las contraseñas nuevas no coinciden.";
       return;
     }
-    if (String(next).length < 6) {
-      error.textContent = "La contraseña debe tener al menos 6 caracteres.";
+    if (!validAccountPassword(next)) {
+      error.textContent = accountPasswordRequirements;
       return;
     }
     if (next === old) {
       error.textContent = "Elige una contraseña diferente a la actual.";
+      return;
+    }
+    if (!old || !next || !confirm) {
+      error.textContent = "Completa los tres campos para cambiar tu contraseña.";
       return;
     }
     if (!supabase || !s.username) {

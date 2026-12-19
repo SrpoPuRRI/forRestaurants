@@ -11,6 +11,9 @@ const reply = (status: number, body: unknown) =>
 const normalize = (value: string) =>
   value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const validUsername = (value: string) => /^[a-z0-9._-]{1,49}$/.test(value);
+const allowedPasswordSymbols = new Set(Array.from("!@#$%^&*()_+-=[]{};':\\\"|<>?,./`~"));
+const validAccountPassword = (value: string) => value.length >= 3 && value.length <= 20 &&
+  Array.from(value).every((character) => /^[A-Za-z0-9]$/.test(character) || allowedPasswordSymbols.has(character));
 type ShiftAssignment = { location_hour_id: string; work_start_minute: number; work_minutes: number };
 
 Deno.serve(async (req) => {
@@ -62,8 +65,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return reply(400, { error: "invalid_json" }); }
   const action = String(body.action ?? "");
   const actorIsAdmin = Boolean(adminRole?.id && (actor.role_ids || []).includes(adminRole.id));
-  const isOwnPasswordReset = action === "reset_password" && String(body.auth_user_id ?? "") === user.id;
-  if (!actorIsAdmin && !isOwnPasswordReset)
+  if (!actorIsAdmin)
     return reply(403, { error: "active_restaurant_admin_required" });
   const restaurantId = actor.restaurant_id;
 
@@ -152,8 +154,8 @@ Deno.serve(async (req) => {
     const isAdmin = Boolean(roleIds?.some((id) => rolesById.get(id)?.key === "admin"));
     const shifts = isAdmin ? [] : parseShiftAssignments(body.shift_assignments);
     const locationId = await validateLocation(body.location_id, !isAdmin);
-    if (!validUsername(username) || !displayName || password.length < 6)
-      return reply(400, { error: "valid_username_display_name_and_password_required_min_6" });
+    if (!validUsername(username) || !displayName || !validAccountPassword(password))
+      return reply(400, { error: "valid_username_display_name_and_password_required_valid_password" });
     if (!roleIds) return reply(400, { error: "choose_only_roles_enabled_for_restaurant" });
     const hourlyRate = parseHourlyRate(body.hourly_rate);
     if (hourlyRate === "invalid") return reply(400, { error: "hourly_rate_invalid" });
@@ -218,7 +220,7 @@ Deno.serve(async (req) => {
 
   const targetId = String(body.auth_user_id ?? "");
   const { data: target, error: targetError } = await admin.from("accounts")
-    .select("auth_user_id,restaurant_id,role_ids,location_id,display_name,is_active,must_change_password")
+    .select("auth_user_id,restaurant_id,role_ids,location_id,display_name,is_active")
     .eq("auth_user_id", targetId).eq("restaurant_id", restaurantId).maybeSingle();
   if (targetError) return reply(500, { error: "account_lookup_failed" });
   if (!target) return reply(404, { error: "account_not_found" });
@@ -250,21 +252,6 @@ Deno.serve(async (req) => {
     if (error) {
       await admin.auth.admin.updateUserById(targetId, { email: authTarget.user.email, email_confirm: true, ban_duration: "none" });
       return reply(400, { error: error.message });
-    }
-    return reply(200, { success: true });
-  }
-
-  if (action === "reset_password") {
-    if (targetId !== user.id) return reply(403, { error: "password_reset_for_self_only" });
-    const password = String(body.password ?? "");
-    if (password.length < 6) return reply(400, { error: "password_min_length_6" });
-    if (!target.is_active) return reply(400, { error: "inactive_account_cannot_reset_password" });
-    const { error: flagError } = await admin.from("accounts").update({ must_change_password: true }).eq("auth_user_id", targetId);
-    if (flagError) return reply(400, { error: flagError.message });
-    const { error: passwordError } = await admin.auth.admin.updateUserById(targetId, { password });
-    if (passwordError) {
-      await admin.from("accounts").update({ must_change_password: Boolean(target.must_change_password) }).eq("auth_user_id", targetId);
-      return reply(400, { error: passwordError.message });
     }
     return reply(200, { success: true });
   }
