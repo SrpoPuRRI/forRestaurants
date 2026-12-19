@@ -2881,41 +2881,37 @@ async function createAccountDialog() {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       const accessToken = sessionData?.session?.access_token;
       if (sessionError || !accessToken) throw new Error("Tu sesión expiró. Inicia sesión de nuevo antes de crear la cuenta.");
-      const { data: result, error: invokeError } =
-        await supabase.functions.invoke("staff-admin", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${accessToken}` },
-          body: {
-            action: "create",
-            display_name: data.get("display_name"),
-            username,
-            role_ids: roleIds,
-            location_id: !adminSelected ? workflowConfig.location_id : null,
-            password: data.get("password"),
-            shift_assignments: adminSelected ? [] : shiftResult.assignments,
-            hourly_rate: !adminSelected && s.restaurantSettings?.employee_fee_calculation_enabled
-              ? workflowConfig?.hourly_rate ?? null
-              : null,
-          },
-        });
-      if (invokeError) {
-        let details = null;
-        try {
-          details = await invokeError.context?.json?.();
-        } catch {}
-        if (details?.error === "username_taken") {
+      const createPayload = {
+        action: "create",
+        display_name: data.get("display_name"),
+        username,
+        role_ids: roleIds,
+        location_id: !adminSelected ? workflowConfig.location_id : null,
+        password: data.get("password"),
+        shift_assignments: adminSelected ? [] : shiftResult.assignments,
+        hourly_rate: !adminSelected && s.restaurantSettings?.employee_fee_calculation_enabled
+          ? workflowConfig?.hourly_rate ?? null
+          : null,
+      };
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(createPayload),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.error) {
+        if (result?.error === "username_taken") {
           usernameHelp.textContent = "Este nombre ya está tomado.";
           usernameHelp.classList.add("error");
           usernameInput.focus();
           return;
         }
-        throw new Error(
-          accountShiftErrorMessage(details?.error ||
-            invokeError.message ||
-            "No se pudo crear la cuenta."),
-        );
+        throw new Error(accountShiftErrorMessage(result?.error || `http_${response.status}`));
       }
-      if (result?.error) throw new Error(accountShiftErrorMessage(result.error));
       d.close();
       await loadAccounts();
       toast("Cuenta creada. Puedes agregar su foto desde Editar cuenta.");
