@@ -753,6 +753,35 @@ function synchronizeWebPushPermission() {
   if (Notification.permission === "granted") void syncWebPushSubscription();
   else if (Notification.permission === "denied") void unregisterWebPushDevice();
 }
+async function requestWebPushFromLogin(button) {
+  const status = $("#login-notification-status");
+  if (!supportsWebPush()) {
+    if (status) status.textContent = "Este navegador no admite notificaciones en segundo plano.";
+    return;
+  }
+  if (Notification.permission === "denied") {
+    if (status) status.textContent = "Las notificaciones están bloqueadas. Puedes permitirlas desde los ajustes del navegador o del dispositivo.";
+    return;
+  }
+  button.disabled = true;
+  try {
+    const permission = Notification.permission === "granted"
+      ? "granted"
+      : await Notification.requestPermission();
+    try { localStorage.setItem(pushPromptStorageKey, "asked"); } catch { /* La decisión también queda en el permiso del navegador. */ }
+    if (permission === "granted") {
+      if (s.user) await syncWebPushSubscription();
+      if (status) status.textContent = "Permiso activado. Se asociará a tu cuenta al iniciar sesión.";
+    } else if (status) {
+      status.textContent = "No se activaron las notificaciones. Puedes cambiarlo desde los ajustes del navegador o del dispositivo.";
+    }
+  } catch (error) {
+    if (status) status.textContent = "No se pudo activar el permiso de notificaciones. Inténtalo desde los ajustes del navegador.";
+    console.warn("El navegador no pudo solicitar permiso para notificaciones", error?.message || error);
+  } finally {
+    button.disabled = false;
+  }
+}
 // Carga el perfil y la sede asociados a la cuenta autenticada.
 async function loadAuthenticatedProfile(user) {
   s.restaurantSuspended = false;
@@ -894,7 +923,7 @@ async function submitLogin() {
 }
 // Genera la vista del formulario de inicio de sesión.
 function login() {
-  return '<main class="login"><section class="login-card"><div class="login-brand"><img src="/assets/black-white-logo.svg" alt="Black&White POS"></div><h1>Qué bueno verte</h1><p>Inicia sesión con tu nombre de usuario.</p><form id="login-form"><div class="field"><label for="username">Nombre de usuario</label><input id="username" autocomplete="username" placeholder="Tu nombre de usuario" required></div><div class="field"><label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" placeholder="Tu contraseña" required></div><button class="btn primary full" id="login" type="submit">Iniciar sesión</button><p id="login-error" class="login-error" role="alert"></p></form></section></main>';
+  return '<main class="login"><section class="login-card"><header class="login-header"><div class="login-brand"><img src="/assets/black-white-logo.svg" alt="Black&White POS"></div><button class="circularOnHeader" id="login-push-notifications" type="button" aria-label="Activar notificaciones" title="Activar notificaciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></button></header><p id="login-notification-status" class="login-notification-status" role="status" aria-live="polite"></p><h1>Qué bueno verte</h1><p>Inicia sesión con tu nombre de usuario.</p><form id="login-form"><div class="field"><label for="username">Nombre de usuario</label><input id="username" autocomplete="username" placeholder="Tu nombre de usuario" required></div><div class="field"><label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" placeholder="Tu contraseña" required></div><button class="btn primary full" id="login" type="submit">Iniciar sesión</button><p id="login-error" class="login-error" role="alert"></p></form></section></main>';
 }
 // Inicializa la sesión, los datos iniciales y los listeners de autenticación.
 async function initializeApp() {
@@ -4158,6 +4187,9 @@ function bind() {
   $("#login-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     submitLogin();
+  });
+  $("#login-push-notifications")?.addEventListener("click", (event) => {
+    requestWebPushFromLogin(event.currentTarget);
   });
   $("#logout")?.addEventListener("click", async () => {
     await unregisterWebPushDevice();
