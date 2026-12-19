@@ -2414,7 +2414,6 @@ async function createAccountDialog() {
     try {
       const next = await accountWorkflowDialog({
         ...(workflowConfig || {}),
-        locationId: workflowConfig?.location_id || (s.locations.length === 1 ? s.locations[0].id : ""),
         targetAccount: { display_name: form.elements.display_name.value.trim() || "Este colaborador" },
       });
       if (next) workflowConfig = next;
