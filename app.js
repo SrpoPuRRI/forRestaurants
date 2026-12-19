@@ -2883,6 +2883,7 @@ async function createAccountDialog() {
       if (sessionError || !accessToken) throw new Error("Tu sesión expiró. Inicia sesión de nuevo antes de crear la cuenta.");
       const { data: result, error: invokeError } =
         await supabase.functions.invoke("staff-admin", {
+          method: "POST",
           headers: { Authorization: `Bearer ${accessToken}` },
           body: {
             action: "create",
