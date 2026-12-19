@@ -607,13 +607,16 @@ function normalizeUsername(value) {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 }
-const passwordAllowedSymbols = "!@#$%^&*()_+-=[]{};':\\\"|<>?,./`~";
+const passwordAllowedSymbols = "!@#$%&*_-+.";
 function validAccountPassword(value) {
   const password = String(value ?? "");
-  return password.length >= 3 && password.length <= 20 &&
+  return password.length >= 6 && password.length <= 20 &&
     [...password].every((character) => /^[A-Za-z0-9]$/.test(character) || passwordAllowedSymbols.includes(character));
 }
-const accountPasswordRequirements = "De 3 a 20 caracteres, sin espacios. Letras, números o símbolos permitidos: !@#$%^&*()_+-=[]{};':\\\"|<>?,./`~";
+const accountPasswordRequirements = "Usa de 6 a 20 caracteres, sin espacios. Se permiten letras, números y solo estos símbolos comunes: ! @ # $ % & * _ - + .";
+function accountPasswordRequirementsMarkup(id) {
+  return `<div class="account-password-rules" id="${esc(id)}"><strong>La contraseña debe cumplir:</strong><ul><li>Entre 6 y 20 caracteres</li><li>Sin espacios</li><li>Letras y números, más estos símbolos opcionales: <code>! @ # $ % &amp; * _ - + .</code></li></ul></div>`;
+}
 // Construye el correo interno de autenticación a partir del nombre de usuario.
 function authEmailForUsername(username) {
   const normalized = normalizeUsername(username);
@@ -2368,7 +2371,7 @@ async function createAccountDialog() {
 
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="3" maxlength="20" required autocomplete="new-password" aria-describedby="new-account-password-requirements"><span class="meta" id="new-account-password-requirements">${esc(accountPasswordRequirements)}</span></label><label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" id="configure-account-workflow">Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" maxlength="20" required autocomplete="new-password" aria-describedby="new-account-password-requirements"></label>${accountPasswordRequirementsMarkup("new-account-password-requirements")}<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" id="configure-account-workflow">Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
   document.body.appendChild(d);
   const form = d.querySelector("form"),
     workflowButton = form.querySelector("#configure-account-workflow"),
@@ -3283,7 +3286,7 @@ function changePassword() {
 function changePasswordForm(required = false) {
   const d = document.createElement("dialog");
   d.className = "password-dialog";
-  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${required ? "Elige una nueva contraseña" : "Cambiar contraseña"}</div><p class="meta">Ingresa tu contraseña actual y define una nueva.</p><label class="dialog-label">Contraseña actual<input name="old" type="password" required autocomplete="current-password"></label><label class="dialog-label">Contraseña nueva<input name="next" type="password" minlength="3" maxlength="20" required autocomplete="new-password" aria-describedby="account-password-requirements"><span class="meta" id="account-password-requirements">${esc(accountPasswordRequirements)}</span></label><label class="dialog-label">Repite la contraseña nueva<input name="confirm" type="password" minlength="3" maxlength="20" required autocomplete="new-password"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-password" value="save" disabled>Guardar</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${required ? "Elige una nueva contraseña" : "Cambiar contraseña"}</div><p class="meta">Ingresa tu contraseña actual y define una nueva.</p><label class="dialog-label">Contraseña actual<input name="old" type="password" required autocomplete="current-password"></label><label class="dialog-label">Contraseña nueva<input name="next" type="password" minlength="6" maxlength="20" required autocomplete="new-password" aria-describedby="account-password-requirements"></label>${accountPasswordRequirementsMarkup("account-password-requirements")}<label class="dialog-label">Repite la contraseña nueva<input name="confirm" type="password" minlength="6" maxlength="20" required autocomplete="new-password"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-password" value="save" disabled>Guardar</button></div></form>`;
   document.body.appendChild(d);
   d.showModal();
   const form = d.querySelector("form"),

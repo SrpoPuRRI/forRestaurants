@@ -2778,3 +2778,8 @@ body.connection-blocked{overflow:hidden}
     .account-quick-actions{gap:6px;padding:6px}
     .account-quick-action{min-height:68px;padding:8px 5px;font-size:9px}
 }
+
+.account-password-rules{margin:0 0 12px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--coffee) 28%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--coffee) 5%,var(--white));color:var(--muted);font-size:11px;line-height:1.45}
+.account-password-rules>strong{color:var(--ink);font-size:11px}
+.account-password-rules ul{display:grid;gap:3px;margin:5px 0 0;padding-left:17px}
+.account-password-rules code{color:var(--ink);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:.02em}

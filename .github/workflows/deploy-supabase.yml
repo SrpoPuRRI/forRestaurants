@@ -22,6 +22,37 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: yqrilxnldkzmbhxzagaz
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      - name: Configure and verify Supabase Auth password policy
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: yqrilxnldkzmbhxzagaz
+        run: |
+          set -euo pipefail
+          endpoint="https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/config/auth"
+          policy_payload='{"password_min_length":6,"password_required_characters":""}'
+          patch_status=$(curl --silent --show-error --output "$RUNNER_TEMP/auth-policy-patch.json" --write-out "%{http_code}" \
+            --request PATCH "$endpoint" \
+            --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data "$policy_payload")
+          if [[ ! "$patch_status" =~ ^2[0-9][0-9]$ ]]; then
+            echo "Supabase Auth policy update failed (HTTP ${patch_status}); check the deployment token permissions."
+            exit 1
+          fi
+          get_status=$(curl --silent --show-error --output "$RUNNER_TEMP/auth-policy-verify.json" --write-out "%{http_code}" \
+            --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" "$endpoint")
+          if [[ ! "$get_status" =~ ^2[0-9][0-9]$ ]]; then
+            echo "Supabase Auth policy verification failed (HTTP ${get_status})."
+            exit 1
+          fi
+          actual_min=$(jq -r '.password_min_length // empty' "$RUNNER_TEMP/auth-policy-verify.json")
+          actual_required=$(jq -r '.password_required_characters // empty' "$RUNNER_TEMP/auth-policy-verify.json")
+          if [[ "$actual_min" != "6" || -n "$actual_required" ]]; then
+            echo "Supabase Auth did not retain the requested password policy."
+            exit 1
+          fi
+          echo "Supabase Auth policy confirmed: minimum 6 characters, no mandatory character categories."
       - name: Apply database migrations
         shell: bash
         run: |

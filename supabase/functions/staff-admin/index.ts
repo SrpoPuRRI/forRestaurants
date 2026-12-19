@@ -11,8 +11,8 @@ const reply = (status: number, body: unknown) =>
 const normalize = (value: string) =>
   value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const validUsername = (value: string) => /^[a-z0-9._-]{1,49}$/.test(value);
-const allowedPasswordSymbols = new Set(Array.from("!@#$%^&*()_+-=[]{};':\\\"|<>?,./`~"));
-const validAccountPassword = (value: string) => value.length >= 3 && value.length <= 20 &&
+const allowedPasswordSymbols = new Set(Array.from("!@#$%&*_-+."));
+const validAccountPassword = (value: string) => value.length >= 6 && value.length <= 20 &&
   Array.from(value).every((character) => /^[A-Za-z0-9]$/.test(character) || allowedPasswordSymbols.has(character));
 type ShiftAssignment = { location_hour_id: string; work_start_minute: number; work_minutes: number };
 
