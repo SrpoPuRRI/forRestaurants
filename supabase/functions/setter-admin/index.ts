@@ -212,6 +212,34 @@ Deno.serve(async (req) => {
     if (!data) return reply(404, { error: "password_change_audit_not_found_or_already_reviewed" });
     return reply(200, { success: true });
   }
+  if (action === "account_lifecycle_audits") {
+    const ids = [...new Set(Array.isArray(body.restaurant_ids) ? body.restaurant_ids.map(String).filter((id) => /^[0-9a-f-]{36}$/i.test(id)) : [])];
+    if (!ids.length) return reply(200, { events: [] });
+    const { data, error } = await db.from("account_lifecycle_events")
+      .select("id,restaurant_id,auth_user_id,username_snapshot,display_name_snapshot,event_type,occurred_at")
+      .in("restaurant_id", ids)
+      .is("reviewed_at", null)
+      .is("dismissed_by_password_change_at", null)
+      .order("occurred_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (error) return reply(400, { error: `account_lifecycle_audits_read_failed: ${error.message}` });
+    return reply(200, { events: data || [] });
+  }
+  if (action === "review_account_lifecycle") {
+    const eventId = String(body.event_id ?? "");
+    if (!/^[1-9][0-9]*$/.test(eventId) || !/^[0-9a-f-]{36}$/i.test(restaurantId)) return reply(400, { error: "invalid_account_lifecycle_audit_request" });
+    const { data, error } = await db.from("account_lifecycle_events")
+      .update({ reviewed_at: new Date().toISOString(), reviewed_by: user.id })
+      .eq("id", eventId)
+      .eq("restaurant_id", restaurantId)
+      .is("reviewed_at", null)
+      .is("dismissed_by_password_change_at", null)
+      .select("id")
+      .maybeSingle();
+    if (error) return reply(400, { error: `account_lifecycle_audit_update_failed: ${error.message}` });
+    if (!data) return reply(404, { error: "account_lifecycle_audit_not_found_or_already_resolved" });
+    return reply(200, { success: true });
+  }
   if (action === "update_account_photo") {
     const accountId = String(body.auth_user_id ?? "");
     if (!/^[0-9a-f-]{36}$/i.test(restaurantId) || !/^[0-9a-f-]{36}$/i.test(accountId)) return reply(400, { error: "invalid_account_photo_request" });

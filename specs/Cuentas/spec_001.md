@@ -29,6 +29,22 @@ Si el restaurante tiene al menos una necesidad opcional distinta de **Sistemas d
 
 **Empleado** es un rol especial y exclusivo: no se combina con otros roles. Concede los permisos de todos los roles disponibles para ese restaurante. Si el restaurante solo selecciona Sistemas de Impresión, sus roles disponibles siguen siendo Administrador y Empleado.
 
+### Acceso a espacios de trabajo por rol
+
+El acceso a los espacios de trabajo se acumula como la unión de los roles asignados, sin duplicar pestañas. Cuentas y Estadísticas están disponibles para todas las cuentas, sin importar sus roles. Las demás pestañas se autorizan así:
+
+| Rol | Espacios de trabajo |
+| --- | --- |
+| Cajero | Flujo de pedidos |
+| Cocinero | Cocina y Catálogo |
+| Mesero | Flujo de pedidos y Salón |
+| Portero | Salón |
+| Social Manager | CRM |
+| Repartidor | Delivery |
+| Barista / Bartender | Barra |
+
+Una cuenta con varios roles recibe la unión de esas pestañas. El rol especial **Empleado** representa la unión de los roles operativos disponibles para el restaurante; si no hay un rol operativo disponible, conserva el acceso base a Flujo de pedidos. Ningún rol de empleado obtiene Configuración del restaurante: solo Administrador puede abrirla. Administrador mantiene su acceso general.
+
 En el formulario de cuenta hay un switch de **Administrador**. Si se activa, se asigna únicamente el rol Administrador. Si se deja apagado, se muestran casillas para elegir uno o varios roles concretos; sus permisos se acumulan. Si se seleccionan todos los roles específicos habilitados para el restaurante, se guarda el rol especial **Empleado**, que reúne el conjunto de permisos disponibles. La misma conversión se valida en el servidor. Cuando no hay roles específicos habilitados, el único rol no administrativo disponible es Empleado. No existe una opción para crear una cuenta sin permisos. Al abrir el alta, la app vuelve a consultar las sedes activas y los roles habilitados para no presentar listas desactualizadas. Los nombres completos pueden repetirse. El nombre de usuario es único entre las cuentas activas: una cuenta desactivada no reserva el nombre y no puede reactivarse.
 
 El catálogo global `roles` no pertenece a restaurantes ni a cuentas y no debe tener claves foráneas hacia ellas. `restaurants` guardará un array con los IDs de rol habilitados según sus necesidades y configuración; `accounts` guardará un array con los IDs asignados a cada cuenta. La app web calcula los permisos efectivos a partir de esos arrays y de la configuración del restaurante. El backend debe validar las mismas reglas al autorizar operaciones.
@@ -61,7 +77,7 @@ Ejemplo: Setter crea el restaurante con la necesidad **Cocina**; quedan disponib
 - Las cuentas se desactivan sin borrar su historial y no se restauran desde la interfaz.
 - Las operaciones administrativas protegen al último administrador activo.
 
-El alta todavía usa una contraseña inicial definida por el administrador, no invitación por correo. No hay un historial general de acciones administrativas ni sesiones. Supabase Auth administra el login y los cambios de contraseña. Un eventual restablecimiento requiere intervención manual del ingeniero fuera de la app.
+El alta todavía usa una contraseña inicial definida por el administrador, no invitación por correo. No hay un historial general de acciones administrativas ni sesiones; sí se conservan avisos auditables de altas y bajas de cuentas en Setter y eventos de cambio de contraseña. Supabase Auth administra el login y los cambios de contraseña. Un eventual restablecimiento requiere intervención manual del ingeniero fuera de la app.
 
 ## Nota personal de fin de mes
 

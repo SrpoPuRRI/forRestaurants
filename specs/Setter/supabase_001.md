@@ -76,18 +76,13 @@ Cada función debe validar autenticación/autorización, entrada, estado del res
 - RLS de `storage.objects` limita lectura y escritura al restaurante correspondiente; Setter obtiene cargas firmadas mediante una Edge Function autorizada.
 - Validar tamaño, MIME y extensión. Reemplazar o borrar un logo no debe borrar el restaurante ni sus datos.
 
-### Pendiente futuro: fotos de perfil de cuentas
+### Fotos de perfil y auditoría de cuentas
 
-- Setter deberá permitir subir y reemplazar la foto de perfil de una cuenta, siempre dentro del restaurante al que pertenece.
-- Las imágenes se guardarán en Storage con una ruta aislada por restaurante y cuenta; la base conservará la ruta y los metadatos necesarios, no los bytes de la imagen.
-- Definir antes de implementarlo el bucket, límites de tamaño/formato, visibilidad, miniatura y políticas para reemplazo/eliminación. Esta capacidad no está implementada.
-
-### Pendiente futuro: auditoría de cambios de contraseña
-
-- Tras un cambio confirmado por Supabase Auth, guardar un evento con cuenta, restaurante, fecha, tipo de cambio y estado de auditoría. No incluir contraseña, hash, token ni contenido sensible.
-- Setter mostrará los eventos pendientes al operador autorizado. La acción **Marcar como auditado** registra quién y cuándo lo revisó, cierra el aviso pendiente y conserva el historial de auditoría.
-- Los eventos se consultarán o modificarán mediante una Edge Function autorizada para operadores de plataforma; no se habilitará lectura pública ni acceso desde cuentas de restaurante.
-- El aviso sirve para que el operador contacte al restaurante. Una ayuda opcional para que empleados no olviden sus contraseñas queda pendiente y no puede convertir Setter en un almacén de contraseñas recuperables.
+- Las fotos de perfil se guardan en el bucket privado `restaurant-assets`, en rutas aisladas por restaurante y cuenta. La base almacena la ruta, no los bytes; Setter consulta URLs firmadas mediante `setter-admin`. Se permiten PNG/JPG/WebP de hasta 5 MB.
+- Tras cada cambio confirmado por Supabase Auth, `account_password_change_events` guarda un aviso con cuenta, restaurante y fecha. No almacena ni permite consultar contraseña, hash, token o contenido sensible. Setter muestra los eventos y permite **Marcar como auditado**; la auditoría registra operador y hora. En la columna de contraseña, el estado auditado es una confirmación de la sesión actual; al volver a cargar, el evento revisado vuelve a mostrarse como **Sin cambios**, mientras que un cambio no auditado permanece pendiente.
+- La migración `202612210002_setter_account_lifecycle_audit.sql` agrega `account_lifecycle_events`, sin acceso para `anon` ni `authenticated`. Triggers de base registran altas y cambios de cuenta activa a inactiva, tanto desde Setter como desde el POS. Setter consulta y audita estos eventos mediante `setter-admin`.
+- Un alta pendiente aparece como **Cuenta recién creada** hasta que el operador la audite o la persona cambie su contraseña inicial. El trigger de cambio de contraseña cierra el aviso de alta y emite el aviso normal de cambio de contraseña. Una baja aparece como **Cuenta eliminada** y solo se cierra al auditarla en Setter. Cada evento conserva snapshots de nombre/usuario, restaurante, fecha, tipo y quién/cuándo lo auditó.
+- El aviso permite que el operador contacte al restaurante. Cualquier ayuda para recordar contraseñas sigue siendo opcional y no convierte Setter en un almacén de contraseñas recuperables.
 
 ## Migración del POS actual
 

@@ -29,6 +29,7 @@
 - Setter puede consultar el total de cuentas y los roles; nunca muestra contraseñas. Desde Setter se pueden crear o eliminar cuentas, pero no editar su perfil ni cambiar su contraseña.
 - Setter y el POS permiten administrar fotos de perfil dentro de sus permisos: Setter para operadores autorizados; el POS para administradores del restaurante, que pueden cambiar su propia foto o la de empleados, pero no la de otros administradores. La imagen vive en el bucket privado `restaurant-assets` y el POS la muestra en las listas y espacios de perfil.
 - **Avisos de cambios de contraseña:** cada cambio de contraseña completado por una cuenta debe generar un aviso visible en Setter con el restaurante, la cuenta y la fecha/hora del cambio. El aviso no incluye ni permite consultar la contraseña. El operador lo marca como auditado después de revisar el aviso; deja de aparecer como pendiente, pero queda un registro de auditoría con quién y cuándo lo marcó.
+- **Auditoría de cuentas:** al crear una cuenta aparece el aviso **Cuenta recién creada** hasta que el operador lo audite o hasta que esa cuenta cambie su contraseña inicial. En este último caso se cierra el aviso de alta y aparece el aviso normal de cambio de contraseña. Al desactivar/eliminar una cuenta desde el flujo de Setter o del POS aparece **Cuenta eliminada**; este aviso permanece pendiente hasta que el operador lo audite. Los avisos guardan el restaurante, usuario y nombre como snapshots y no incluyen credenciales. El registro conserva quién y cuándo auditó cada evento.
 - Al recibir el aviso, el operador podrá contactar al restaurante para ofrecer ayuda opcional para que sus empleados no olviden sus contraseñas. El mecanismo de esa ayuda queda pendiente de diseño. Setter no debe guardar ni revelar contraseñas en texto claro, hashes, logs ni avisos; cualquier alternativa debe preservar que el secreto no se filtre al operador ni a la interfaz administrativa.
 - Los avisos se generan solo después de que Auth confirme el cambio; intentos fallidos no producen un aviso de cambio completado. El diseño futuro debe cubrir cambios iniciados por la propia cuenta y restablecimientos administrativos, identificando el tipo de evento sin registrar el secreto.
 - El resumen de cada restaurante muestra en modo de solo lectura las sedes registradas y sus direcciones, además del número de sedes.
@@ -97,8 +98,7 @@ La creación de usuarios privilegiados requiere una operación de servidor de Se
 - Cómo se habilitan, suspenden y versionan planes o paquetes.
 - Qué reglas de RLS, auditoría, retención, exportación y eliminación aplican por entidad.
 - Qué ocurre si se intenta desactivar una pestaña con datos operativos existentes.
-- Diseñar e implementar la subida de fotos de perfil de cuentas desde Setter, incluidos Storage, permisos, reemplazo y eliminación segura.
-- Diseñar el registro de eventos de cambio de contraseña, la bandeja de avisos pendientes de Setter y la acción **Marcar como auditado**, conservando historial sin secretos.
+- Probar en producción la auditoría de altas, bajas y cambios de contraseña desde Setter, incluidos los cierres automáticos del aviso de alta al cambiar la contraseña inicial.
 - Definir una opción voluntaria para ayudar al restaurante a evitar que sus empleados olviden contraseñas, únicamente si puede hacerse sin almacenar ni exponer credenciales recuperables en Setter.
 
 ## Fuera del alcance de esta versión

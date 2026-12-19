@@ -819,7 +819,7 @@ async function initializeApp() {
 }
 function hasWorkspaceAccess(workspace) {
   const keys = new Set(s.roleKeys || []);
-  if (keys.has("admin") || keys.has("employee")) return true;
+  if (keys.has("admin")) return true;
   const rolesByWorkspace = {
     orders: ["cashier"],
     kitchen: ["cook"],
@@ -827,7 +827,19 @@ function hasWorkspaceAccess(workspace) {
     salon: ["waiter", "host"],
     crm: ["social_manager"],
     delivery: ["courier"],
+    catalog: ["cook"],
   };
+  // El rol especial Empleado representa la unión de los roles operativos
+  // habilitados para el restaurante; no concede Configuración.
+  if (keys.has("employee")) {
+    const available = new Set((s.availableRoleIds || []).map(String));
+    const enabledKeys = new Set((s.availableRoles || [])
+      .filter((role) => available.has(String(role.id)))
+      .map((role) => role.key));
+    const mappedRoleKeys = new Set(Object.values(rolesByWorkspace).flat());
+    if (![...enabledKeys].some((key) => mappedRoleKeys.has(key))) enabledKeys.add("cashier");
+    return (rolesByWorkspace[workspace] || []).some((key) => enabledKeys.has(key));
+  }
   return (rolesByWorkspace[workspace] || []).some((key) => keys.has(key));
 }
 
@@ -848,8 +860,9 @@ function defaultWorkspaceForAccount() {
 }
 
 function canOpenWorkspace(page) {
-  if (page === "catalog" || page === "settings")
-    return s.role === "Administrador";
+  if (page === "settings") return s.role === "Administrador";
+  if (page === "catalog")
+    return s.role === "Administrador" || ((s.restaurantNeeds || []).includes("kitchen") && hasWorkspaceAccess("catalog"));
   const requiredNeed = {
     crm: "crm",
     delivery: "delivery",
@@ -887,8 +900,9 @@ function nav(m) {
   }
   if (needs.includes("salon") && hasWorkspaceAccess("salon"))
     list.push(["salon", "", "Salón"]);
-  if (s.role === "Administrador") {
+  if (needs.includes("kitchen") && hasWorkspaceAccess("catalog"))
     list.push(["catalog", "", "Catálogo"]);
+  if (s.role === "Administrador") {
     list.push(["settings", "", "Configuración"]);
   }
   const icons = {
