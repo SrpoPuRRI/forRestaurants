@@ -2102,7 +2102,14 @@ function configureBnwHour(input, min, max, selected, onChange) {
   valueNode.textContent=accountClockValue(safe);dayNode.hidden=safe<1440;dayNode.textContent=safe>=1440?"+1 día":"";
   menu.innerHTML=points.map(minute=>`<button type="button" role="option" aria-selected="${minute===safe}" class="bnw-hour-option ${minute===safe?"is-selected":""} ${minute>=1440?"is-next-day":""}" data-bnw-minute="${minute}"><span>${accountClockValue(minute)}</span>${minute>=1440?'<small>día siguiente</small>':""}</button>`).join("")||'<p class="bnw-hour-empty">No hay horas disponibles.</p>';
   trigger.onclick=()=>{const opening=menu.hidden;document.querySelectorAll(".bnw-hour-menu:not([hidden])").forEach(other=>{other.hidden=true;other.closest("[data-bnw-hour]")?.querySelector(".bnw-hour-trigger")?.setAttribute("aria-expanded","false")});menu.hidden=!opening;trigger.setAttribute("aria-expanded",String(opening));};
-  menu.onclick=event=>{const option=event.target.closest("[data-bnw-minute]");if(!option)return;const minute=Number(option.dataset.bnwMinute);menu.hidden=true;trigger.setAttribute("aria-expanded","false");onChange(minute);trigger.focus({preventScroll:true});};
+  menu.onclick=event=>{
+    const option=event.target.closest("[data-bnw-minute]");if(!option)return;
+    const minute=Number(option.dataset.bnwMinute);
+    input.value=accountClockValue(minute);input.dataset.absoluteMinute=String(minute);
+    valueNode.textContent=accountClockValue(minute);dayNode.hidden=minute<1440;dayNode.textContent=minute>=1440?"+1 día":"";
+    menu.querySelectorAll("[data-bnw-minute]").forEach(item=>{const selected=Number(item.dataset.bnwMinute)===minute;item.setAttribute("aria-selected",String(selected));item.classList.toggle("is-selected",selected)});
+    menu.hidden=true;trigger.setAttribute("aria-expanded","false");onChange(minute);trigger.focus({preventScroll:true});
+  };
 }
 function openAccountShiftEditor(form, card, onChange) {
   const cb=card.querySelector('[data-account-shift-select]'), location=s.locations.find(l=>l.id===form.querySelector('[data-account-workflow-location]')?.value), period=(location?.location_hours||[]).find(p=>p.id===cb.value);
