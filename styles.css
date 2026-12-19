@@ -294,6 +294,16 @@
 .account-duration-control>div{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;gap:6px}.account-duration-control>div button{height:36px;font-size:18px}.account-duration-control output{text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
 .account-shift-editor footer{display:flex;justify-content:flex-end;gap:8px}
 @media(max-width:560px){.account-schedule-columns{grid-template-columns:1fr}.account-available-list,.account-assigned-list{max-height:220px}.account-shift-editor-fields{grid-template-columns:1fr}.account-shift-editor{max-height:92dvh;overflow:auto}}
+/* Account workflow: honor hidden on the hours warning even though its base rule sets display. */
+.account-hours-warning[hidden]{display:none!important}
+.account-workflow-controls .account-role-section{min-width:0;margin:0 0 12px;padding:12px;border:1px solid var(--line);border-radius:13px;background:color-mix(in srgb,var(--ink) 3%,var(--white))}
+.account-workflow-controls .account-role-section>legend{padding:0 5px;color:var(--ink);font-size:12px;font-weight:800}
+.account-workflow-controls .account-role-section .account-custom-roles{margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.account-workflow-controls .account-role-section .account-custom-roles>.meta{margin:0 0 10px;line-height:1.45}
+.account-workflow-controls .account-role-section .account-role-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+.account-workflow-controls .account-role-section .account-role-option{min-height:42px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--ink) 8%,var(--white))}
+.account-workflow-controls .account-role-section .account-role-option:has(input:checked){background:color-mix(in srgb,var(--coffee) 18%,var(--white))}
+@media(max-width:540px){.account-workflow-controls .account-role-section .account-role-options{grid-template-columns:1fr}}
 @media(min-width:1024px) and (min-height:620px){
   .account-workflow-dialog{width:min(1160px,calc(100% - 36px));max-width:min(1160px,calc(100% - 36px));height:min(90dvh,820px);max-height:90dvh;overflow:hidden;padding:20px 22px}
   .account-workflow-dialog form{height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr) auto auto}
