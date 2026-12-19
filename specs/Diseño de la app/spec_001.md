@@ -64,6 +64,7 @@ Las únicas necesidades opcionales son CRM, Cocina, Salón, Delivery y Sistemas 
 ## Editor de horarios de sede
 
 - El diseño de dos paneles se muestra únicamente en PC y tablets grandes: ancho mínimo de 1024 px y alto mínimo de 620 px. En dispositivos menores el editor conserva una sola columna y no muestra la vista gráfica semanal.
+- La interfaz independiente de flujo de trabajo de cuentas reutiliza ese mismo umbral de dispositivo: selector editable de roles/sede/turnos a la izquierda y resumen gráfico semanal a la derecha. En pantallas menores, el selector queda en una sola columna y la vista gráfica no aparece.
 - Cuando aparece la vista gráfica, el nombre de la sede y su dirección opcional comparten una fila encima del horario.
 - El editor conserva los controles semanales actuales. La vista de la derecha representa los periodos por día y hora, incluye los nombres y jornadas asignadas, y limita su eje vertical al primer inicio y último cierre configurados, incluidos los periodos que pasan a la madrugada.
 - La vista semanal y la lista de días se desplazan de forma independiente y usan bnwCssSCroll. En PC y tablets grandes ambas zonas llenan la altura disponible del editor; la lista de días no deja espacio vacío debajo. El diálogo también puede desplazarse cuando su contenido excede la pantalla.

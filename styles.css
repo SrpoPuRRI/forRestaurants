@@ -247,7 +247,46 @@
 .account-password-manager{width:min(460px,calc(100% - 28px))}
 .account-password-actions{display:grid;gap:9px;margin-top:16px}
 .account-password-actions>button{min-height:44px}
+.account-workflow-trigger{display:flex;width:100%;min-height:48px;align-items:center;justify-content:center;margin:14px 0;padding:12px 16px;border:1px solid color-mix(in srgb,var(--coffee) 76%,var(--line));border-radius:12px;background:var(--coffee);color:#fff;font-weight:800;text-align:center;box-shadow:0 5px 16px color-mix(in srgb,var(--coffee) 24%,transparent);transition:filter .16s,transform .16s,box-shadow .16s}
+.account-workflow-trigger:hover:not(:disabled){filter:brightness(1.1);transform:translateY(-1px);box-shadow:0 8px 21px color-mix(in srgb,var(--coffee) 32%,transparent)}
+.account-workflow-trigger:disabled{opacity:.65;cursor:wait}
+.account-workflow-dialog{width:min(720px,calc(100% - 24px));max-width:min(720px,calc(100% - 24px));max-height:94dvh;overflow:auto;padding:18px}
+.account-workflow-dialog form{display:grid;gap:12px;min-width:0}
+.account-workflow-header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.account-workflow-header h2{margin:3px 0;font-size:20px}
+.account-workflow-header .meta{margin:0}
+.account-workflow-layout{display:grid;gap:12px;min-width:0}
+.account-workflow-controls{min-width:0}
+.account-workflow-controls>.dialog-label:first-child{margin-top:0}
+.account-workflow-controls .account-shift-options{max-height:min(32dvh,280px)}
+.account-workflow-week-panel{display:none;min-width:0;min-height:0}
+.account-workflow-guidance{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:12px}
+.account-workflow-guidance.is-ready{border-color:color-mix(in srgb,#4b9b70 48%,var(--line));background:color-mix(in srgb,#4b9b70 10%,var(--white));color:var(--ink)}
+.account-workflow-actions{display:flex;justify-content:flex-end;gap:9px}
+.account-workflow-actions button{min-height:42px}
+.account-workflow-week-empty{display:grid;min-height:200px;place-items:center;padding:20px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;text-align:center}
+.account-workflow-week-event{position:absolute;right:3px;left:3px;display:grid;align-content:start;justify-items:start;gap:5px;min-width:0;overflow:hidden;padding:5px 6px;border:1px solid color-mix(in srgb,var(--coffee) 34%,var(--line));border-radius:8px;background:color-mix(in srgb,var(--coffee) 9%,var(--white));color:var(--ink);text-align:left;cursor:pointer}
+.account-workflow-week-event:hover,.account-workflow-week-event.is-selected{border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 17%,var(--white))}
+.account-workflow-week-event:focus-visible{outline:2px solid var(--coffee);outline-offset:1px}
+.location-week-avatar-fallback{display:grid;width:20px;height:20px;flex:none;place-items:center;border:1px solid var(--line);border-radius:50%;background:color-mix(in srgb,var(--coffee) 22%,var(--white));color:var(--ink);font-size:9px;font-weight:800}
+.location-week-avatar-fallback.is-current{outline:2px solid var(--coffee);outline-offset:1px}
+.account-workflow-controls .account-shift-options{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 62%,var(--line)) transparent;overscroll-behavior:contain}
+@media(min-width:1024px) and (min-height:620px){
+  .account-workflow-dialog{width:min(1160px,calc(100% - 36px));max-width:min(1160px,calc(100% - 36px));height:min(90dvh,820px);max-height:90dvh;overflow:hidden;padding:20px 22px}
+  .account-workflow-dialog form{height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr) auto auto}
+  .account-workflow-layout{display:grid;min-height:0;grid-template-columns:minmax(360px,.9fr) minmax(0,1.1fr);gap:16px}
+  .account-workflow-controls{min-height:0;overflow:auto;padding:0 8px 4px 1px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 62%,var(--line)) transparent}
+  .account-workflow-controls .account-shift-options{max-height:30dvh}
+  .account-workflow-week-panel{display:flex;flex-direction:column;padding:11px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--ink) 2%,var(--white))}
+  .account-workflow-week-panel>[data-account-workflow-week]{display:flex;min-height:0;flex:1;flex-direction:column}
+  .account-workflow-week-panel .location-week-scroll{min-height:0;max-height:none;flex:1;overflow:auto;overscroll-behavior:contain;scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 58%,var(--line)) transparent}
+  .account-workflow-week-panel .location-week-grid{grid-template-columns:44px repeat(7,minmax(68px,1fr));min-width:560px}
+}
 @keyframes account-workflow-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+
+.account-workflow-dialog .location-week-event.account-workflow-week-event{display:grid;align-content:start;justify-items:start;gap:5px;min-width:0;padding:5px 6px;text-align:left;cursor:pointer}
+.account-workflow-dialog .location-week-event.account-workflow-week-event.is-selected{z-index:3;border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 20%,var(--white));box-shadow:0 0 0 1px color-mix(in srgb,var(--coffee) 38%,transparent)}
+.account-workflow-dialog .location-week-event.account-workflow-week-event:hover{z-index:4;border-color:var(--coffee);box-shadow:0 2px 9px #0003}
 .account-custom-roles{margin-top:12px;padding:14px;border:1px solid color-mix(in srgb,var(--line) 78%,transparent);border-radius:14px;background:color-mix(in srgb,var(--ink) 5%,var(--white));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--white) 4%,transparent)}
 .account-role-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:11px}
 .account-role-option{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--line) 78%,transparent);border-radius:11px;background:color-mix(in srgb,var(--ink) 10%,var(--white));color:var(--ink);font-size:12px;font-weight:650;cursor:pointer;transition:background .16s,border-color .16s,transform .16s,box-shadow .16s}
