@@ -1844,7 +1844,7 @@ function accountRoleSelectorMarkup(selectedIds = [], includeAdminToggle = true) 
 }
 
 function accountWorkflowFieldsMarkup({ roleIds = [], locationId = "", schedules = [], hourlyRate = null } = {}) {
-  return `<fieldset class="dialog-label account-role-section"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup(roleIds, false)}</fieldset><label class="dialog-label" data-account-workflow-location-wrap>Sede<select name="location_id" data-account-workflow-location><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}" ${location.id === locationId ? "selected" : ""}>${esc(location.name)}</option>`).join("")}</select><span class="meta" data-no-locations-message ${s.locations.length ? "hidden" : ""}>No hay sedes activas disponibles. Crea o activa una sede en “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" data-account-workflow-schedules-wrap><legend>Jornadas de trabajo</legend><div data-account-shift-options class="account-shift-options bnwCssSCroll"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? `<label class="dialog-label" data-account-workflow-hourly-rate-wrap>Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" value="${hourlyRate ?? ""}" placeholder="Sin tarifa definida"><span class="meta">Déjalo vacío para guardar “Sin tarifa definida”. Solo tú y esta persona pueden consultar la tarifa.</span></label>` : ""}`;
+  return `<fieldset class="dialog-label account-role-section"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup(roleIds, false)}</fieldset><input type="hidden" name="location_id" data-account-workflow-location value="${esc(locationId)}"><div data-account-shift-options class="account-shift-options bnwCssSCroll"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small>${!s.locations.length ? '<p class="meta account-no-locations">No hay sedes activas disponibles. Crea o activa una sede en “Gestionar sedes”.</p>' : ""}${s.restaurantSettings?.employee_fee_calculation_enabled ? `<label class="dialog-label" data-account-workflow-hourly-rate-wrap>Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" value="${hourlyRate ?? ""}" placeholder="Sin tarifa definida"><span class="meta">Déjalo vacío para guardar “Sin tarifa definida”. Solo tú y esta persona pueden consultar la tarifa.</span></label>` : ""}`;
 }
 
 function accountWorkflowWeekMarkup(locationId, root, targetAccount) {
@@ -1902,7 +1902,7 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
     dialog.innerHTML = `<form method="dialog" novalidate><header class="account-workflow-header"><div><div class="eyebrow">Flujo de trabajo</div><h2>Configurar colaborador</h2><p class="meta">Define los permisos, la sede y los turnos de esta persona.</p></div><div class="account-workflow-header-actions"><button type="submit" class="account-workflow-icon-button" id="save-account-workflow" aria-label="Guardar configuración" title="Guardar configuración" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5h13l3.5 3.5v13.5H3.5V3.5Z"/><path d="M7 3.5v6h10v-6M7 20v-7h10v7"/><path d="M9 16h6"/></svg></button><button type="button" class="account-workflow-icon-button" data-workflow-close aria-label="Cerrar configuración" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><div class="account-workflow-layout"><section class="account-workflow-controls">${accountWorkflowFieldsMarkup({ roleIds, locationId, hourlyRate })}</section><aside class="account-workflow-week-panel"><div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista semanal</span></div><div data-account-workflow-week></div></aside></div></form>`;
     document.body.appendChild(dialog);
     const form = dialog.querySelector("form"),
-      locationSelect = form.querySelector("[data-account-workflow-location]"),
+      locationInput = form.querySelector("[data-account-workflow-location]"),
       save = form.querySelector("#save-account-workflow"),
       target = { ...targetAccount };
     let finished = false;
@@ -1914,12 +1914,12 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
     };
     const updatePreview = () => {
       const preview = form.querySelector("[data-account-workflow-week]");
-      if (preview) preview.innerHTML = accountWorkflowWeekMarkup(locationSelect.value, form, target);
+      if (preview) preview.innerHTML = accountWorkflowWeekMarkup(locationInput.value, form, target);
     };
     const syncWorkflow = () => {
       const roles = selectedAccountRoleIds(form),
         shiftResult = collectAccountShiftAssignments(form),
-        hasLocation = Boolean(locationSelect.value),
+        hasLocation = Boolean(locationInput.value),
         complete = Boolean(roles.length && hasLocation && !shiftResult.error),
         rate = form.querySelector('[name="hourly_rate"]'),
         rateValid = !rate || rate.value === "" || (Number.isFinite(Number(rate.value)) && Number(rate.value) >= 0 && Number(rate.value) <= 100000);
@@ -1958,11 +1958,11 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
       const roleIds = selectedAccountRoleIds(form),
         shiftResult = collectAccountShiftAssignments(form),
         rate = form.querySelector('[name="hourly_rate"]');
-      if (!roleIds.length || !locationSelect.value || shiftResult.error) {
+      if (!roleIds.length || !locationInput.value || shiftResult.error) {
         syncWorkflow();
         return;
       }
-      finish({ role_ids: roleIds, location_id: locationSelect.value, shift_assignments: shiftResult.assignments, hourly_rate: rate?.value === "" || !rate ? null : Number(rate.value) });
+      finish({ role_ids: roleIds, location_id: locationInput.value, shift_assignments: shiftResult.assignments, hourly_rate: rate?.value === "" || !rate ? null : Number(rate.value) });
     });
     dialog.addEventListener("cancel", (event) => { event.preventDefault(); finish(null); });
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
@@ -2045,18 +2045,36 @@ function accountShiftAbsoluteMinute(period, timeValue) {
   return Number.isInteger(selected) ? selected : null;
 }
 function accountShiftWorkMinutes(shift) { return Number(shift.work_minutes || 0); }
+function accountLocationPickerDialog(selectedId = "") {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog account-location-picker bnwCssSCroll";
+    const locations = s.locations || [];
+    dialog.innerHTML = `<form method="dialog"><header><div><div class="eyebrow">Sede de trabajo</div><h3>Elige una sede</h3></div><button type="button" class="account-workflow-icon-button" data-location-picker-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div class="account-location-options">${locations.length ? locations.map((location) => `<button type="button" class="account-location-option ${location.id === selectedId ? "is-selected" : ""}" data-location-option="${esc(location.id)}"><strong>${esc(location.name)}</strong>${location.address ? `<small>${esc(location.address)}</small>` : ""}</button>`).join("") : '<p class="meta">No hay sedes activas disponibles.</p>'}</div></form>`;
+    document.body.append(dialog);
+    let settled = false;
+    const finish = (value) => { if (settled) return; settled = true; resolve(value); if (dialog.open) dialog.close(); };
+    dialog.addEventListener("click", (event) => { const option = event.target.closest("[data-location-option]"); if (option) finish(option.dataset.locationOption); });
+    dialog.querySelector("[data-location-picker-close]").addEventListener("click", () => finish(null));
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); finish(null); });
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
+  });
+}
 function accountShiftPickerMarkup(locationId, selected = []) {
   const location = s.locations.find((item) => item.id === locationId);
   const periods = (location?.location_hours || [])
     .filter((period) => !period.closed && period.id && period.opens_at && period.closes_at)
     .sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
-  const placeholder = '<div class="account-shifts-empty">Selecciona una sede para empezar.</div>';
-  if (!locationId) return `<div class="account-schedule-columns"><section class="account-schedule-box"><h3>Jornadas disponibles</h3>${placeholder}</section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section></div>`;
-  if (!periods.length) return `<div class="account-schedule-columns"><section class="account-schedule-box"><h3>Jornadas disponibles</h3><div class="account-shifts-empty">Esta sede todavía no tiene jornadas abiertas configuradas.</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section></div>`;
+  const locationControl = location
+    ? `<button type="button" class="account-schedule-location" data-select-shift-location aria-label="Cambiar sede"><strong>${esc(location.name)}</strong><span>Cambiar</span></button>`
+    : `<button type="button" class="account-shifts-empty account-shifts-location-prompt" data-select-shift-location>Selecciona una sede para empezar.</button>`;
+  if (!locationId) return `<section class="account-schedule-box"><h3>Jornadas disponibles</h3>${locationControl}</section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section>`;
+  if (!periods.length) return `<section class="account-schedule-box"><h3>Jornadas disponibles</h3>${locationControl}<div class="account-shifts-empty">Esta sede todavía no tiene jornadas abiertas configuradas.</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section>`;
   const assignments = new Map(selected.map((item) => [item.location_hour_id, item]));
   const availableDays=[...new Set(periods.map(period=>Number(period.weekday)))],firstDay=availableDays[0],dayTabs=availableDays.map(day=>`<button type="button" class="account-shift-day-tab ${day===firstDay?'is-active':''}" data-shift-day="${day}">${esc((accountWeekdayNames.get(day)||'Día').slice(0,3))}</button>`).join('');
   const dayPanels=availableDays.map(day=>{const rows=periods.filter(p=>Number(p.weekday)===day).map(period=>{const open=Number(String(period.opens_at).slice(0,2))*60+Number(String(period.opens_at).slice(3,5)),close=open+locationShiftMinutes(period),assigned=assignments.get(period.id),start=Number(assigned?.work_start_minute??open),end=start+Number(assigned?.work_minutes??Math.min(480,close-open));return `<article class="account-shift-card ${assigned?'is-selected':''}" data-account-shift-card data-period-open="${open}" data-period-close="${close}" data-period-next-day="${period.ends_next_day?'true':'false'}"><input type="checkbox" data-account-shift-select value="${esc(period.id)}" ${assigned?'checked':''} hidden><input type="hidden" data-work-start value="${accountClockValue(start)}"><input type="hidden" data-work-end value="${accountClockValue(end)}"><button type="button" class="account-shift-choice ${assigned?'is-assigned':''}" data-edit-shift><span class="account-shift-checkbox" aria-hidden="true">${assigned?'✓':''}</span><strong>Turno ${Number(period.period_order)}</strong><span>${accountClockValue(open)} a ${accountClockValue(close)}${close>=1440?' del día siguiente':''}</span></button></article>`}).join('');return `<div class="account-shift-day-panel ${day===firstDay?'is-active':''}" data-shift-day-panel="${day}">${rows}</div>`}).join('');
-  return `<div class="account-schedule-columns"><section class="account-schedule-box"><h3>Jornadas disponibles</h3><div class="account-schedule-location"><strong>${esc(location.name)}</strong><button type="button" data-clear-shift-location aria-label="Quitar sede">×</button></div><div class="account-shift-day-tabs bnwCssSCroll">${dayTabs}</div><div class="account-available-list bnwCssSCroll">${dayPanels}</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-assigned-list bnwCssSCroll" data-assigned-list></div></section></div>`;
+  return `<section class="account-schedule-box"><h3>Jornadas disponibles</h3>${locationControl}<div class="account-shift-day-tabs bnwCssSCroll">${dayTabs}</div><div class="account-available-list bnwCssSCroll">${dayPanels}</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-assigned-list bnwCssSCroll" data-assigned-list></div></section>`;
 }
 function renderAccountShiftPicker(form, locationId, selected = []) {
   const list = form.querySelector("[data-account-shift-options], #account-shift-options");
@@ -2094,12 +2112,11 @@ function openAccountShiftEditor(form, card, onChange) {
 }
 function bindAccountShiftPicker(form, onChange = () => {}) {
   const location=form.querySelector('[data-account-workflow-location], [name="location_id"]');
-  location?.addEventListener('change',()=>{renderAccountShiftPicker(form,location.value,[]);onChange();});
   form.querySelector('[data-account-shift-options], #account-shift-options')?.addEventListener('click',event=>{
+    const chooseLocation=event.target.closest('[data-select-shift-location]');
+    if(chooseLocation){accountLocationPickerDialog(location?.value||"").then(id=>{if(!id||!location)return;location.value=id;renderAccountShiftPicker(form,id,[]);onChange();}).catch(error=>toast(error?.message||"No se pudo abrir la selección de sedes."));return;}
     const day=event.target.closest('[data-shift-day]');
     if(day){const root=day.closest('[data-account-shift-options]');root.querySelectorAll('[data-shift-day]').forEach(tab=>tab.classList.toggle('is-active',tab===day));root.querySelectorAll('[data-shift-day-panel]').forEach(panel=>panel.classList.toggle('is-active',panel.dataset.shiftDayPanel===day.dataset.shiftDay));return;}
-    const clear=event.target.closest('[data-clear-shift-location]');
-    if(clear){if(location){location.value='';location.dispatchEvent(new Event('change',{bubbles:true}));}return;}
     const button=event.target.closest('[data-edit-shift]');if(!button)return;
     const card=button.closest('[data-account-shift-card]')||[...form.querySelectorAll('[data-account-shift-card]')].find(item=>item.querySelector('[data-account-shift-select]')?.value===button.dataset.editShift);
     if(card)openAccountShiftEditor(form,card,onChange);
