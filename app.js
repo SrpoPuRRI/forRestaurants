@@ -1815,7 +1815,7 @@ function showShiftNote(target, occurrence, afterClose=()=>{}) {
   d.innerHTML=`<div class="panel-title">Nota del turno · ${formatDateShort(occurrence.work_date)} · turno ${occurrence.turn_number}</div><p class="meta">${esc(target.display_name)}</p><div class="attendance-note-read">${String(occurrence.note||"").trim()?esc(occurrence.note):"Este turno no tiene una nota guardada."}</div><div class="dialog-actions"><button class="btn secondary" data-close-note>Cerrar</button></div>`;
   document.body.appendChild(d);d.querySelector("[data-close-note]").onclick=()=>d.close();d.addEventListener("close",()=>{d.remove();afterClose();});d.showModal();
 }
-function accountRoleSelectorMarkup(selectedIds = []) {
+function accountRoleSelectorMarkup(selectedIds = [], includeAdminToggle = true) {
   const selected = new Set(selectedIds),
     selectedRoles = (s.availableRoles || []).filter((role) =>
       selected.has(role.id),
@@ -1829,7 +1829,7 @@ function accountRoleSelectorMarkup(selectedIds = []) {
           `<label class="account-role-option"><input type="checkbox" name="custom_role_ids" value="${esc(item.id)}" ${employeeSelected || selected.has(item.id) ? "checked" : ""}><span>${esc(item.name)}</span></label>`,
       )
       .join("");
-  return `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin" ${adminSelected ? "checked" : ""}><i aria-hidden="true"></i></label><div class="account-custom-roles" ${adminSelected ? "hidden" : ""}><p class="meta">Elige los roles que necesita esta persona. Puedes combinar varios. Si marcas todos, se asignará el rol Empleado.</p>${customRoles ? `<div class="account-role-options">${customRoles}</div>` : '<p class="account-roles-empty">No hay roles específicos disponibles. Esta cuenta recibirá el rol Empleado, que conserva los permisos base del restaurante.</p>'}<p class="account-role-all-hint" data-role-all-hint hidden>Todos los roles están seleccionados: al guardar se asignará Empleado.</p></div>`;
+  return `${includeAdminToggle ? `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin" ${adminSelected ? "checked" : ""}><i aria-hidden="true"></i></label>` : ""}<div class="account-custom-roles" ${adminSelected ? "hidden" : ""}><p class="meta">Elige los roles que necesita esta persona. Puedes combinar varios. Si marcas todos, se asignará el rol Empleado.</p>${customRoles ? `<div class="account-role-options">${customRoles}</div>` : '<p class="account-roles-empty">No hay roles específicos disponibles. Esta cuenta recibirá el rol Empleado, que conserva los permisos base del restaurante.</p>'}<p class="account-role-all-hint" data-role-all-hint hidden>Todos los roles están seleccionados: al guardar se asignará Empleado.</p></div>`;
 }
 
 function selectedAccountRoleIds(form) {
@@ -1851,14 +1851,14 @@ function bindAccountRoleSelector(form, onChange = () => {}) {
   const adminSwitch = form.querySelector('[name="role_admin"]'),
     options = form.querySelector(".account-custom-roles");
   const update = () => {
-    options.hidden = adminSwitch.checked;
+    if (options) options.hidden = Boolean(adminSwitch?.checked);
     const checkboxes = [...form.querySelectorAll('[name="custom_role_ids"]')],
       allSelected = checkboxes.length > 0 && checkboxes.every((input) => input.checked),
       allHint = form.querySelector("[data-role-all-hint]");
     if (allHint) allHint.hidden = !allSelected;
     onChange();
   };
-  adminSwitch.addEventListener("change", update);
+  adminSwitch?.addEventListener("change", update);
   form
     .querySelectorAll('[name="custom_role_ids"]')
     .forEach((input) => input.addEventListener("change", update));
@@ -2239,13 +2239,13 @@ async function createAccountDialog() {
 
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup()}</fieldset><label class="dialog-label" id="new-account-location-wrap">Sede<select name="location_id" id="new-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}">${esc(location.name)}</option>`).join("")}</select><span class="meta" id="no-locations-message" ${s.locations.length ? "hidden" : ""}>No hay sedes activas disponibles. Crea o activa una sede en “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" id="new-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? '<label class="dialog-label" id="new-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este honorario.</span></label>' : ""}<label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save">Crear cuenta</button></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn secondary account-workflow-trigger" id="configure-account-workflow" aria-expanded="false" aria-controls="new-account-workflow">Configurar flujo de trabajo de este colaborador</button><section class="account-workflow-panel" id="new-account-workflow" hidden><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup([], false)}</fieldset><label class="dialog-label" id="new-account-location-wrap">Sede<select name="location_id" id="new-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}">${esc(location.name)}</option>`).join("")}</select><span class="meta" id="no-locations-message" ${s.locations.length ? "hidden" : ""}>No hay sedes activas disponibles. Crea o activa una sede en “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" id="new-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? '<label class="dialog-label" id="new-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este honorario.</span></label>' : ""}</section><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
   document.body.appendChild(d);
   const form = d.querySelector("form"),
-    locationWrap = form.querySelector("#new-account-location-wrap"),
     locationSelect = form.querySelector("#new-account-location"),
-    scheduleWrap = form.querySelector("#new-account-schedules-wrap"),
-    hourlyRateWrap = form.querySelector("#new-account-hourly-rate-wrap"),
+    workflowButton = form.querySelector("#configure-account-workflow"),
+    workflowPanel = form.querySelector("#new-account-workflow"),
+    adminSwitch = form.querySelector('[name="role_admin"]'),
     submit = form.querySelector("#submit-new-account");
   const usernameInput = form.querySelector("#new-account-username"),
     usernameHelp = form.querySelector("#username-availability");
@@ -2282,17 +2282,32 @@ async function createAccountDialog() {
     usernameCheckVersion++;
     usernameHelp.textContent = "";
     usernameHelp.className = "username-availability";
+    syncRole();
   });
-  usernameInput.addEventListener("blur", checkUsernameAvailability);
+  form.querySelectorAll('[name="display_name"], [name="password"]').forEach((input) => input.addEventListener("input", syncRole));
+  usernameInput.addEventListener("blur", async () => { await checkUsernameAvailability(); syncRole(); });
+  let workflowExpanded = false;
+  workflowButton.addEventListener("click", () => {
+    workflowExpanded = !workflowExpanded;
+    workflowPanel.hidden = !workflowExpanded || adminSwitch.checked;
+    workflowButton.setAttribute("aria-expanded", String(workflowExpanded));
+    workflowButton.textContent = workflowExpanded
+      ? "Ocultar flujo de trabajo"
+      : "Configurar flujo de trabajo de este colaborador";
+    if (workflowExpanded) workflowPanel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
   const syncRole = () => {
     const adminSelected = isAdminRoleSelection(form),
-      roleIds = selectedAccountRoleIds(form);
-    locationWrap.hidden = adminSelected;
-    scheduleWrap.hidden = adminSelected;
-    if (hourlyRateWrap) hourlyRateWrap.hidden = adminSelected;
+      roleIds = selectedAccountRoleIds(form),
+      nameValid = Boolean(form.elements.display_name.value.trim()),
+      usernameValid = /^[a-z0-9._-]{1,49}$/.test(normalizeUsername(usernameInput.value)),
+      passwordValid = form.elements.password.value.length >= 6,
+      shiftResult = adminSelected ? null : collectAccountShiftAssignments(form);
+    workflowButton.hidden = adminSelected;
+    workflowPanel.hidden = adminSelected || !workflowExpanded;
     locationSelect.required = !adminSelected;
-    submit.disabled =
-      !roleIds.length || (!adminSelected && (!s.locations.length || !locationSelect.value || collectAccountShiftAssignments(form).error));
+    submit.disabled = !nameValid || !usernameValid || !passwordValid || !roleIds.length ||
+      (!adminSelected && (!workflowExpanded || !s.locations.length || !locationSelect.value || shiftResult.error));
   };
   bindAccountRoleSelector(form, syncRole);
   bindAccountShiftPicker(form, syncRole);
