@@ -244,6 +244,22 @@
 .account-workflow-panel{margin-top:12px;padding:13px;border:1px solid color-mix(in srgb,var(--line) 80%,transparent);border-radius:13px;background:color-mix(in srgb,var(--ink) 3%,var(--white));animation:account-workflow-reveal .18s ease-out}
 .account-workflow-panel>.dialog-label:first-child{margin-top:0}
 .account-dialog #submit-new-account:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.55)}
+.account-photo-dialog{width:min(640px,calc(100% - 28px));max-width:640px;padding:22px;background:var(--white);color:var(--ink)}
+.account-photo-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+.account-photo-head h2{margin:0;font-size:18px;letter-spacing:-.025em}
+.account-photo-head p{margin:4px 0 0;color:var(--muted);font-size:11px}
+.account-photo-close{display:grid;width:34px;height:34px;place-items:center;padding:0;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:22px;line-height:1;cursor:pointer}
+.account-photo-close:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 7%,var(--white));color:var(--ink)}
+.account-photo-preview{display:grid;min-height:190px;place-items:center;overflow:hidden;border:1px solid var(--line);border-radius:15px;background:color-mix(in srgb,var(--ink) 4%,var(--white))}
+.account-photo-preview img,.account-photo-preview>span{width:160px;height:160px;border-radius:50%}
+.account-photo-preview img{display:block;object-fit:cover;border:1px solid color-mix(in srgb,var(--ink) 8%,transparent)}
+.account-photo-preview>span{display:grid;place-items:center;background:color-mix(in srgb,var(--coffee) 17%,var(--white));color:var(--ink);font-size:48px;font-weight:800}
+.account-photo-dialog .password-error{min-height:0;margin:10px 0 0}
+.account-photo-actions{display:flex;align-items:center;gap:8px;margin-top:16px}
+.account-photo-actions>span{flex:1}
+.account-photo-actions button:disabled{opacity:.45;cursor:not-allowed}
+.account-photo-actions .danger-button{border:1px solid color-mix(in srgb,var(--red) 35%,var(--line));background:color-mix(in srgb,var(--red) 6%,var(--white));color:var(--red)}
+@media(max-width:520px){.account-photo-dialog{padding:17px}.account-photo-preview{min-height:170px}.account-photo-preview img,.account-photo-preview>span{width:140px;height:140px}.account-photo-actions{flex-wrap:wrap}.account-photo-actions>span{display:none}.account-photo-actions button{flex:1;min-width:calc(50% - 5px)}}
 .account-password-manager{width:min(460px,calc(100% - 28px))}
 .account-password-actions{display:grid;gap:9px;margin-top:16px}
 .account-password-actions>button{min-height:44px}

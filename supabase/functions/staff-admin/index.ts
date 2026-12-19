@@ -62,7 +62,17 @@ Deno.serve(async (req) => {
     return reply(403, { error: "active_restaurant_account_required" });
 
   let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return reply(400, { error: "invalid_json" }); }
+  let photo: File | null = null;
+  try {
+    if (req.headers.get("content-type")?.includes("multipart/form-data")) {
+      const form = await req.formData();
+      body = Object.fromEntries([...form.entries()].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+      const candidate = form.get("photo");
+      if (candidate instanceof File && candidate.size > 0) photo = candidate;
+    } else {
+      body = await req.json();
+    }
+  } catch { return reply(400, { error: "invalid_request_body" }); }
   const action = String(body.action ?? "");
   const actorIsAdmin = Boolean(adminRole?.id && (actor.role_ids || []).includes(adminRole.id));
   if (!actorIsAdmin)
@@ -226,6 +236,50 @@ Deno.serve(async (req) => {
   if (!target) return reply(404, { error: "account_not_found" });
 
   const hasAdminRole = (ids: string[]) => ids.some((id) => rolesById.get(id)?.key === "admin");
+  if (action === "update_account_photo" || action === "delete_account_photo") {
+    const accountId = String(body.auth_user_id ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(accountId)) return reply(400, { error: "invalid_account_photo_request" });
+    const { data: photoTarget, error: photoTargetError } = await admin.from("accounts")
+      .select("auth_user_id,restaurant_id,role_ids,avatar_path,is_active")
+      .eq("auth_user_id", accountId).eq("restaurant_id", restaurantId).maybeSingle();
+    if (photoTargetError) return reply(500, { error: "account_photo_target_lookup_failed" });
+    if (!photoTarget || !photoTarget.is_active) return reply(404, { error: "active_account_not_found" });
+    if (hasAdminRole(photoTarget.role_ids || []) && accountId !== user.id)
+      return reply(403, { error: "cannot_change_another_admin_photo" });
+
+    const safePrefix = `${restaurantId}/accounts/${accountId}/`;
+    if (action === "update_account_photo") {
+      if (!photo || !["image/png", "image/jpeg", "image/webp"].includes(photo.type) || photo.size > 5 * 1024 * 1024)
+        return reply(400, { error: "account_photo_must_be_png_jpeg_or_webp_under_5mb" });
+      const photoPath = `${safePrefix}${crypto.randomUUID()}`;
+      const { error: uploadError } = await admin.storage.from("restaurant-assets")
+        .upload(photoPath, photo, { contentType: photo.type, cacheControl: "3600", upsert: false });
+      if (uploadError) return reply(400, { error: `account_photo_upload_failed: ${uploadError.message}` });
+      const { error: updateError } = await admin.from("accounts").update({ avatar_path: photoPath })
+        .eq("auth_user_id", accountId).eq("restaurant_id", restaurantId).eq("is_active", true);
+      if (updateError) {
+        await admin.storage.from("restaurant-assets").remove([photoPath]);
+        return reply(400, { error: `account_photo_save_failed: ${updateError.message}` });
+      }
+      if (photoTarget.avatar_path?.startsWith(safePrefix)) {
+        const { error: cleanupError } = await admin.storage.from("restaurant-assets").remove([photoTarget.avatar_path]);
+        if (cleanupError) console.error("account_photo_storage_cleanup_failed", { restaurantId, accountId, message: cleanupError.message });
+      }
+      const { data: signed, error: signError } = await admin.storage.from("restaurant-assets").createSignedUrl(photoPath, 3600);
+      if (signError) console.error("account_photo_signed_url_failed", { restaurantId, accountId, message: signError.message });
+      return reply(200, { success: true, avatar_path: photoPath, avatar_url: signed?.signedUrl || null });
+    }
+
+    const oldPath = photoTarget.avatar_path;
+    if (typeof oldPath !== "string" || !oldPath.startsWith(safePrefix))
+      return reply(200, { success: true, removed: false });
+    const { error: clearError } = await admin.from("accounts").update({ avatar_path: null })
+      .eq("auth_user_id", accountId).eq("restaurant_id", restaurantId).eq("is_active", true);
+    if (clearError) return reply(400, { error: `account_photo_clear_failed: ${clearError.message}` });
+    const { error: removeError } = await admin.storage.from("restaurant-assets").remove([oldPath]);
+    if (removeError) console.error("account_photo_storage_cleanup_failed", { restaurantId, accountId, message: removeError.message });
+    return reply(200, { success: true, removed: true });
+  }
   const countOtherAdmins = async () => {
     const { data, error } = await admin.from("accounts").select("auth_user_id,role_ids")
       .eq("restaurant_id", restaurantId).eq("is_active", true);

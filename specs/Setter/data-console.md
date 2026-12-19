@@ -59,6 +59,7 @@ Se implementó localmente la UI, la Edge Function `setter-admin` y la migración
 - El mes actual se bloquea tanto en Setter como en la RPC.
 - Se instrumentaron eventos de alta/cambio/baja/reactivación de cuentas y sedes sin incluir identificadores de autenticación ni campos de contraseña en snapshots.
 - La purga conserva las cuentas, sedes y pedidos abiertos actuales; elimina pedidos pagados del mes junto con dependencias, asistencia del mes, historial de cuenta/sede, pedidos cerrados seleccionados y ejecuciones de impresión terminales. Las tareas de impresión aún publicadas/tomadas se conservan.
+- La asistencia por turnos se purga como una unidad: marcas, notas del turno y ocurrencia sellada. La selección considera el mes laboral del turno y también el mes de las marcas asociadas, para que un turno que cruza de mes no quede incompleto. Los turnos sellados también cuentan en el inventario mensual.
 - Las protecciones de inmutabilidad de pedidos solo permiten borrar durante la RPC service-only, no desde clientes autenticados. La purga es transaccional y el servidor rechaza mes actual.
 
 ## Límites que deben comunicarse

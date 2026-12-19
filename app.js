@@ -580,7 +580,7 @@ function confirmInApp(title, message, action = "Confirmar") {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
     d.className = "password-dialog entity-dialog confirm-dialog";
-    d.innerHTML = `<div class="panel-title">'+esc(title)+'</div><p>'+esc(message)+'</p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel>Volver</button><button type="button" class="btn danger-button" data-confirm>'+esc(action)+'</button></div>`;
+    d.innerHTML = `<div class="panel-title">${esc(title)}</div><p>${esc(message)}</p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel>Volver</button><button type="button" class="btn danger-button" data-confirm>${esc(action)}</button></div>`;
     let confirmed = false;
     d.querySelector("[data-cancel]").onclick = () => d.close();
     d.querySelector("[data-confirm]").onclick = () => {
@@ -1286,6 +1286,7 @@ async function loadAccounts({ refreshData = true } = {}) {
       auth_user_id: a.auth_user_id,
       username: a.username,
       display_name: a.display_name,
+      avatar_path: a.avatar_path || null,
       avatar_url: avatarUrlsByPath.get(a.avatar_path) || "",
       role_ids: roleIds,
       role_keys: accountRoles.map((role) => role.key),
@@ -2202,6 +2203,138 @@ function isAdminRoleSelection(form) {
   return form.querySelector('[name="role_admin"]')?.checked === true;
 }
 
+async function uploadAccountPhotoRequest(payload) {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (sessionError || !accessToken) throw new Error("Tu sesión venció. Inicia sesión de nuevo.");
+  const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/staff-admin`, {
+    method: "POST",
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${accessToken}` },
+    body: payload,
+  });
+  let data = {};
+  try { data = await response.json(); } catch {}
+  if (!response.ok || data?.error) throw new Error(data?.error || "No se pudo guardar la foto.");
+  return data;
+}
+
+function accountPhotoErrorMessage(value) {
+  const code = String(value || "").split(":")[0];
+  const messages = {
+    cannot_change_another_admin_photo: "Solo puedes cambiar tu propia foto de administrador.",
+    active_account_not_found: "La cuenta ya no está activa. Actualiza la lista e inténtalo de nuevo.",
+    account_photo_must_be_png_jpeg_or_webp_under_5mb: "Elige una imagen PNG, JPG o WebP de hasta 5 MB.",
+  };
+  if (messages[code]) return messages[code];
+  if (code === "account_photo_upload_failed") return "No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.";
+  if (code === "account_photo_save_failed") return "La foto se subió, pero no se pudo asociar a la cuenta.";
+  if (code === "account_photo_clear_failed") return "No se pudo quitar la foto de la cuenta.";
+  if (String(value || "").startsWith("Tu sesión")) return String(value);
+  return "No se pudo actualizar la foto de perfil. Inténtalo de nuevo.";
+}
+
+function accountPhotoDialog(account) {
+  const isSelf = account.auth_user_id === s.authUserId;
+  if (s.role !== "Administrador" || (account.role === "admin" && !isSelf) || !account.is_active) return;
+  const d = document.createElement("dialog");
+  d.className = "password-dialog account-photo-dialog";
+  const initialUrl = account.avatar_url || (isSelf ? s.userAvatarUrl : "");
+  const initials = String(account.display_name || "?").trim().slice(0, 1).toUpperCase();
+  const hasPhoto = () => Boolean(account.avatar_path || account.avatar_url || (isSelf && s.userAvatarUrl));
+  d.innerHTML = `<form method="dialog"><header class="account-photo-head"><div><h2>Foto de perfil</h2><p>${esc(account.display_name)}</p></div><button type="button" class="account-photo-close" aria-label="Cerrar">×</button></header><div class="account-photo-preview" data-photo-preview>${initialUrl ? `<img src="${esc(initialUrl)}" alt="Foto de ${esc(account.display_name)}">` : `<span>${esc(initials)}</span>`}</div><p class="password-error" role="alert"></p><footer class="account-photo-actions"><button type="button" class="btn danger-button" data-delete-photo ${hasPhoto() ? "" : "disabled"}>Eliminar foto</button><span></span><button type="button" class="btn secondary" data-cancel-photo>Cancelar</button><button type="button" class="btn primary" data-upload-photo>Subir foto</button></footer><input type="file" accept="image/png,image/jpeg,image/webp" hidden></form>`;
+  document.body.appendChild(d);
+  const form = d.querySelector("form"),
+    fileInput = form.querySelector('input[type="file"]'),
+    preview = form.querySelector("[data-photo-preview]"),
+    errorNode = form.querySelector(".password-error"),
+    uploadButton = form.querySelector("[data-upload-photo]"),
+    deleteButton = form.querySelector("[data-delete-photo]");
+  let busy = false, previewUrl = null;
+  const updatePreview = (url) => {
+    preview.innerHTML = url
+      ? `<img src="${esc(url)}" alt="Foto de ${esc(account.display_name)}">`
+      : `<span>${esc(initials)}</span>`;
+    deleteButton.disabled = busy || !hasPhoto();
+  };
+  const setBusy = (value, label = "Subir foto") => {
+    busy = value;
+    uploadButton.disabled = value;
+    deleteButton.disabled = value || !hasPhoto();
+    form.querySelector("[data-cancel-photo]").disabled = value;
+    form.querySelector(".account-photo-close").disabled = value;
+    uploadButton.textContent = label;
+  };
+  uploadButton.addEventListener("click", () => fileInput.click());
+  form.querySelectorAll("[data-cancel-photo], .account-photo-close").forEach((button) => button.addEventListener("click", () => d.close()));
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    errorNode.textContent = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      errorNode.textContent = "Elige una imagen PNG, JPG o WebP de hasta 5 MB.";
+      return;
+    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(file);
+    updatePreview(previewUrl);
+    setBusy(true, "Subiendo…");
+    try {
+      const payload = new FormData();
+      payload.set("action", "update_account_photo");
+      payload.set("auth_user_id", account.auth_user_id);
+      payload.set("photo", file, file.name);
+      const data = await uploadAccountPhotoRequest(payload);
+      let signedUrl = data.avatar_url;
+      if (!signedUrl && data.avatar_path) {
+        const { data: signed } = await supabase.storage.from("restaurant-assets").createSignedUrl(data.avatar_path, 3600);
+        signedUrl = signed?.signedUrl || "";
+      }
+      account.avatar_path = data.avatar_path;
+      account.avatar_url = signedUrl || "";
+      if (isSelf) s.userAvatarUrl = signedUrl || null;
+      if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+      updatePreview(account.avatar_url);
+      render();
+      toast("Foto de perfil actualizada.");
+    } catch (error) {
+      if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+      updatePreview(account.avatar_url || (isSelf ? s.userAvatarUrl : ""));
+      errorNode.textContent = accountPhotoErrorMessage(error.message);
+    } finally {
+      setBusy(false);
+      deleteButton.disabled = !hasPhoto();
+    }
+  });
+  deleteButton.addEventListener("click", async () => {
+    if (busy) return;
+    errorNode.textContent = "";
+    setBusy(true, "Subir foto");
+    try {
+      const { data, error } = await supabase.functions.invoke("staff-admin", {
+        body: { action: "delete_account_photo", auth_user_id: account.auth_user_id },
+      });
+      if (error || data?.error) throw new Error(data?.error || "account_photo_clear_failed");
+      account.avatar_path = null;
+      account.avatar_url = "";
+      if (isSelf) s.userAvatarUrl = null;
+      updatePreview("");
+      render();
+      toast("Foto de perfil eliminada.");
+    } catch (error) {
+      errorNode.textContent = accountPhotoErrorMessage(error.message);
+    } finally {
+      setBusy(false);
+      deleteButton.disabled = !hasPhoto();
+    }
+  });
+  d.addEventListener("close", () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    d.remove();
+  });
+  d.showModal();
+}
+
 // Abre el formulario para editar una cuenta existente.
 function editAccountDialog(account) {
   const isAdmin = account.role === "admin",
@@ -2215,7 +2348,7 @@ function editAccountDialog(account) {
     shift_assignments: account.schedules || [],
     hourly_rate: account.hourly_rate,
   };
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label>${isAdmin ? `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Tu cuenta conserva el acceso administrativo</small></span><input type="checkbox" name="role_admin" checked disabled><i aria-hidden="true"></i></label>` : `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" data-account-workflow-toggle>Configurar flujo de trabajo de este colaborador</button>`}<p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label>${isAdmin ? `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Tu cuenta conserva el acceso administrativo</small></span><input type="checkbox" name="role_admin" checked disabled><i aria-hidden="true"></i></label>` : `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" data-account-workflow-toggle>Configurar flujo de trabajo de este colaborador</button>`}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-edit-account-photo>Foto</button><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form"),
     workflowButton = f.querySelector("[data-account-workflow-toggle]"),
@@ -2233,6 +2366,7 @@ function editAccountDialog(account) {
     }
     save.disabled = !f.elements.display_name.value.trim() || (!selectedAdmin && !complete);
   };
+  f.querySelector("[data-edit-account-photo]").addEventListener("click", () => accountPhotoDialog(account));
   workflowButton?.addEventListener("click", async () => {
     workflowButton.disabled = true;
     try {
@@ -2554,7 +2688,7 @@ async function createAccountDialog() {
       if (result?.error) throw new Error(accountShiftErrorMessage(result.error));
       d.close();
       await loadAccounts();
-      toast("Cuenta creada correctamente.");
+      toast("Cuenta creada. Puedes agregar su foto desde Editar cuenta.");
     } catch (err) {
       error.textContent = err.message || "No se pudo crear la cuenta.";
     } finally {
@@ -2842,15 +2976,34 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
   d.showModal();
 }
 function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}) {
-  const startValue = accountClockValue(Number(shift.work_start_minute));
-  const endValue = accountClockValue(Number(shift.work_start_minute) + Number(shift.work_minutes));
+  const open = Number(String(period.opens_at).slice(0, 2)) * 60 + Number(String(period.opens_at).slice(3, 5));
+  const close = open + locationShiftMinutes(period);
+  const startDefault = Number(shift.work_start_minute);
+  const endDefault = startDefault + Number(shift.work_minutes);
   const d = document.createElement("dialog");
-  d.className = "password-dialog location-staff-window-dialog";
-  d.innerHTML = '<form method="dialog"><header class="location-staff-head"><div><strong>' + esc(account.display_name) + '</strong><span>' + esc(account.role_name || "Empleado") + '</span></div><button type="button" data-close-window aria-label="Cerrar">×</button></header><label class="dialog-label">Entrada asignada<div class="location-staff-time-row"><input type="time" name="work_start" required value="' + esc(startValue) + '"><button type="button" class="btn secondary" data-copy-period-start>Igualar inicio del turno</button></div></label><label class="dialog-label">Salida asignada<div class="location-staff-time-row"><input type="time" name="work_end" required value="' + esc(endValue) + '"><button type="button" class="btn secondary" data-copy-period-end>Igualar final del turno</button></div></label><p class="password-error" role="alert"></p><footer class="location-staff-actions"><button type="button" class="btn secondary" data-remove-shift>Quitar de este turno</button><span></span><button type="button" class="btn secondary" data-close-window>Cancelar</button><button type="button" class="btn primary" data-save-window>Guardar</button></footer></form>';
+  d.className = "password-dialog location-staff-window-dialog account-shift-editor bnwCssSCroll";
+  d.innerHTML = `<form method="dialog"><header class="location-staff-head"><div><strong>${esc(account.display_name)} · ${esc(account.role_name || "Empleado")}</strong><span>Horario del local: ${accountClockValue(open)}–${accountClockValue(close)}${close >= 1440 ? " · día siguiente" : ""}</span></div><button type="button" data-close-window aria-label="Cerrar">×</button></header><div class="account-shift-editor-fields"><label>Entrada relativa${bnwHourMarkup('data-editor-start', startDefault)}<button type="button" data-align-start>Igualar entrada del turno</button></label><label>Salida relativa${bnwHourMarkup('data-editor-end', endDefault)}<button type="button" data-align-end>Igualar salida del turno</button></label><label class="account-duration-control">Tiempo a trabajar<div><button type="button" data-duration-minus aria-label="Restar 10 minutos">−</button><output data-duration></output><button type="button" data-duration-plus aria-label="Sumar 10 minutos">+</button></div></label></div><p class="password-error" role="alert"></p><footer class="location-staff-actions"><button type="button" class="btn secondary" data-remove-shift>Quitar de este turno</button><span></span><button type="button" class="btn secondary" data-close-window>Cancelar</button><button type="button" class="btn primary" data-save-window>Guardar</button></footer></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form");
-  const close = () => d.close();
-  d.querySelectorAll("[data-close-window]").forEach((button) => button.addEventListener("click", close));
+  const startInput = f.querySelector("[data-editor-start]"), endInput = f.querySelector("[data-editor-end]"), durationOutput = f.querySelector("[data-duration]");
+  const startMinute = () => Number(startInput.dataset.absoluteMinute), endMinute = () => Number(endInput.dataset.absoluteMinute);
+  const update = () => {
+    configureBnwHour(endInput, startMinute() + 10, close, endMinute(), update);
+    const duration = endMinute() - startMinute();
+    durationOutput.textContent = `${Math.floor(duration / 60)} H ${duration % 60} mins`;
+    f.querySelector("[data-duration-minus]").disabled = endMinute() - 10 < startMinute() + 10;
+    f.querySelector("[data-duration-plus]").disabled = endMinute() + 10 > close;
+  };
+  configureBnwHour(startInput, open, close - 10, Math.max(open, Math.min(close - 10, startDefault)), update);
+  configureBnwHour(endInput, startMinute() + 10, close, Math.max(startMinute() + 10, Math.min(close, endDefault)), update);
+  f.querySelector("[data-align-start]").onclick = () => configureBnwHour(startInput, open, close - 10, open, update);
+  f.querySelector("[data-align-end]").onclick = () => configureBnwHour(endInput, startMinute() + 10, close, close, update);
+  f.querySelector("[data-duration-minus]").onclick = () => configureBnwHour(endInput, startMinute() + 10, close, endMinute() - 10, update);
+  f.querySelector("[data-duration-plus]").onclick = () => configureBnwHour(endInput, startMinute() + 10, close, endMinute() + 10, update);
+  d.addEventListener("click", event => { if (!event.target.closest("[data-bnw-hour]")) d.querySelectorAll(".bnw-hour-menu:not([hidden])").forEach(menu => { menu.hidden = true; menu.closest("[data-bnw-hour]").querySelector(".bnw-hour-trigger").setAttribute("aria-expanded", "false"); }); });
+  update();
+  const closeDialog = () => d.close();
+  d.querySelectorAll("[data-close-window]").forEach((button) => button.addEventListener("click", closeDialog));
   d.querySelector("[data-copy-period-start]").addEventListener("click", () => {
     f.querySelector('[name="work_start"]').value = String(period.opens_at).slice(0,5);
   });
@@ -2873,10 +3026,8 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
       }
       assignments.splice(index, 1);
     } else {
-      const start = accountShiftAbsoluteMinute(period, f.querySelector('[name="work_start"]').value);
-      const end = accountShiftAbsoluteMinute(period, f.querySelector('[name="work_end"]').value);
-      const open = Number(String(period.opens_at).slice(0,2)) * 60 + Number(String(period.opens_at).slice(3,5));
-      const close = open + locationShiftMinutes(period);
+      const start = startMinute();
+      const end = endMinute();
       if (start === null || start < open || start >= close || end === null || end <= start || end > close) {
         errorNode.textContent = "La jornada debe quedar dentro del horario de la sede y tener una salida posterior a la entrada.";
         return;

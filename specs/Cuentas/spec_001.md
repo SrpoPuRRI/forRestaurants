@@ -195,8 +195,10 @@ Las marcas nuevas se relacionan con su ocurrencia, sede, turno y fecha laboral; 
 ## Pendientes
 
 Queda probar en la app la creación y edición de cuentas con varios periodos, ventanas parciales que empiezan más tarde, turnos nocturnos, cambio de sede, conflictos al modificar un horario asignado, turnos no asistidos y borrado de un periodo. El modelo aún no conserva historial de asignaciones de sede/horarios. Delivery requiere definir la configuración que habilita Repartidor en la interfaz. Falta validar en producción el aviso de reinicio manual y la ejecución automática semanal/quincenal/mensual. La capacidad heredada de correcciones de asistencia debe quedar deshabilitada: la regla vigente no permite corregir marcas de turno.
-## Setter: fotos de perfil y auditoría de contraseñas
+## Fotos de perfil y auditoría de contraseñas
 
-Setter puede cargar una foto PNG, JPG o WebP de hasta 5 MB para cada cuenta activa del restaurante. La imagen se guarda en el bucket privado `restaurant-assets`, bajo una ruta separada por restaurante y cuenta. La base conserva solo la ruta; Setter solicita URL firmada de corta duración para mostrarla. Reemplazar una foto elimina el objeto anterior tras guardar correctamente el nuevo.
+Un administrador del restaurante puede cargar, reemplazar o quitar una foto PNG, JPG o WebP de hasta 5 MB para su propia cuenta o la de un empleado. No puede cambiar fotos de otras cuentas administradoras. En **Editar cuenta**, el botón **Foto** abre una interfaz independiente: subir o quitar se aplica inmediatamente y no depende de guardar o cancelar los demás cambios del formulario. Al crear una cuenta, la foto se agrega después desde **Editar cuenta**.
+
+Setter también puede administrar la foto de una cuenta activa. Las imágenes se guardan en el bucket privado `restaurant-assets`, bajo una ruta separada por restaurante y cuenta. La base conserva solo la ruta y las interfaces usan URL firmadas de corta duración. Al reemplazar una foto, primero se guarda el nuevo archivo y se actualiza la ruta; luego se limpia el archivo anterior.
 
 Cuando una cuenta cambia su contraseña, la base compara el hash de autenticación anterior y nuevo y crea un aviso con la cuenta y la hora del cambio. El aviso nunca contiene ni expone la contraseña. En Setter, el operador puede marcarlo como revisado; ese registro queda fechado y deja de aparecer entre los pendientes. Los cambios de correo u otros datos de Auth no generan este aviso.
