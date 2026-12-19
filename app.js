@@ -3058,6 +3058,8 @@ function editLocationDialog(location = null) {
         ? "No se puede acortar ese horario: hay cuentas asignadas con una duración mayor. Ajusta sus turnos primero."
         : locationError?.message?.includes("location_shift_work_window_conflicts_with_accounts")
         ? "Ese cambio dejaría la jornada de una cuenta fuera del horario de la sede. Ajusta primero las entradas y salidas asignadas."
+        : locationError?.message?.includes("location_daily_shift_limit_exceeded")
+        ? "Cada día puede tener hasta seis turnos. Los que cruzan medianoche cuentan también para el día siguiente."
         : locationError?.message?.includes("location_schedule_invalid")
         ? "Revisa los horarios abiertos: define entrada y salida, evita cruces y marca si terminan al día siguiente."
         : locationError?.code === "23505"
