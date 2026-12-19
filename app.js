@@ -176,6 +176,7 @@ const s = {
   locations: [],
   accountsLoading: false,
   accountsError: "",
+  accountsLoadedKey: null,
   accountDate: "",
   accountDataDates: [],
   attendanceStatuses: [],
@@ -203,6 +204,7 @@ const s = {
   cashSession: null,
 };
 let accountsStaticSnapshot = null;
+let accountsLoadSequence = 0;
 let attendanceStatusesLoadedAt = 0;
 let attendanceStatusesLoadedFor = "";
 let attendancePollTimer = null,
@@ -803,6 +805,8 @@ async function initializeApp() {
       if (attendancePollTimer) clearInterval(attendancePollTimer);
       attendanceGuardDialog?.close(); attendanceGuardDialog?.remove(); attendanceGuardDialog = null;
       accountsStaticSnapshot = null;
+      accountsLoadSequence += 1;
+      s.accountsLoadedKey = null;
       attendanceStatusesLoadedAt = 0;
       attendanceStatusesLoadedFor = "";
       s.user = null;
@@ -1155,6 +1159,8 @@ function orders() {
 // Carga las cuentas, sedes y datos de asistencia desde Supabase.
 async function loadAccounts({ refreshData = true } = {}) {
   if (!supabase || !s.restaurantId) return;
+  const requestId = ++accountsLoadSequence;
+  const loadErrorMessage = "No se pudo cargar información sobre las cuentas registradas. Por favor, intenta recargar la página.";
   const today = limaToday();
   if (s.role === "Administrador" && !s.accountDate) s.accountDate = today;
   const statusDate = s.role === "Administrador" ? (s.accountDate || today) : today;
@@ -1162,20 +1168,27 @@ async function loadAccounts({ refreshData = true } = {}) {
   const cached = accountsStaticSnapshot?.key === cacheKey &&
     Date.now() - accountsStaticSnapshot.savedAt < 300000;
   if (!refreshData && cached) {
+    const shouldRestoreCachedAccounts = s.accountsLoadedKey === cacheKey && Boolean(s.accountsError);
     s.accountsError = "";
-    const { data, error } = await supabase.rpc("attendance_account_statuses", { p_work_date: statusDate });
-    if (error) {
-      s.accountsError = "No se pudieron actualizar los estados de asistencia.";
+    if (shouldRestoreCachedAccounts) render();
+    let data, error;
+    try {
+      ({ data, error } = await supabase.rpc("attendance_account_statuses", { p_work_date: statusDate }));
+    } catch {
+      if (requestId !== accountsLoadSequence) return;
+      s.accountsError = loadErrorMessage;
       render();
       return;
     }
-    s.locations = accountsStaticSnapshot.locations;
-    s.availableRoles = accountsStaticSnapshot.availableRoles;
-    s.accountDataDates = accountsStaticSnapshot.accountDataDates;
-    s.attendanceStatuses = data || [];
-    s.ownAttendance = s.attendanceStatuses.find((item) => item.auth_user_id === s.authUserId) || null;
-    const statuses = new Map(s.attendanceStatuses.map((item) => [item.auth_user_id, item]));
-    s.accounts = accountsStaticSnapshot.accounts.map((account) => {
+    if (requestId !== accountsLoadSequence) return;
+    if (error) {
+      s.accountsError = loadErrorMessage;
+      render();
+      return;
+    }
+    const nextAttendanceStatuses = data || [];
+    const statuses = new Map(nextAttendanceStatuses.map((item) => [item.auth_user_id, item]));
+    const nextAccounts = accountsStaticSnapshot.accounts.map((account) => {
       const status = statuses.get(account.auth_user_id) || {};
       return {
         ...account,
@@ -1186,9 +1199,16 @@ async function loadAccounts({ refreshData = true } = {}) {
         attendance_can_check_out: Boolean(status.can_check_out),
         attendance_occurrence_id: status.occurrence_id || null,
         attendance_prompt_at: status.prompt_at || null,
-        attendance_location: s.locations.find((location) => location.id === status.location_id)?.name || "",
+        attendance_location: accountsStaticSnapshot.locations.find((location) => location.id === status.location_id)?.name || "",
       };
     });
+    s.accounts = nextAccounts;
+    s.locations = accountsStaticSnapshot.locations;
+    s.availableRoles = accountsStaticSnapshot.availableRoles;
+    s.accountDataDates = accountsStaticSnapshot.accountDataDates;
+    s.attendanceStatuses = nextAttendanceStatuses;
+    s.ownAttendance = nextAttendanceStatuses.find((item) => item.auth_user_id === s.authUserId) || null;
+    s.accountsError = "";
     s.attendanceStatusLoaded = true;
     attendanceStatusesLoadedAt = Date.now();
     attendanceStatusesLoadedFor = statusDate;
@@ -1196,47 +1216,53 @@ async function loadAccounts({ refreshData = true } = {}) {
     synchronizeAttendanceGuard();
     return;
   }
-  s.accountsLoading = true;
+  const hasCurrentAccounts = s.accountsLoadedKey === cacheKey;
+  const shouldRestoreCurrentAccounts = hasCurrentAccounts && Boolean(s.accountsError);
+  s.accountsLoading = !hasCurrentAccounts;
   s.accountsError = "";
-  render();
-  const [
-    accountsResult,
-    locationsResult,
-    shiftAssignmentsResult,
-    rolesResult,
-    attendanceResult,
-    ratesResult,
-  ] = await Promise.all([
-    supabase
-      .from("accounts")
-      .select(
-        "auth_user_id,restaurant_id,username,display_name,avatar_path,role_ids,schedule_ids,assistance_id,location_id,is_active,created_at,locations(name)",
-      )
-      .eq("restaurant_id", s.restaurantId)
-      .order("display_name"),
-    supabase
-      .from("locations")
-      .select(
-        "id,name,address,location_hours(id,weekday,period_order,opens_at,closes_at,closed,ends_next_day)",
-      )
-      .eq("is_active", true)
-      .order("name"),
-    supabase
-      .from("account_shift_assignments")
-      .select("id,restaurant_id,auth_user_id,location_id,location_hour_id,work_start_minute,work_minutes,location_hours(id,weekday,period_order,opens_at,closes_at,ends_next_day,closed)")
-      .eq("restaurant_id", s.restaurantId),
-    supabase
-      .from("roles")
-      .select("id,key,name,permissions,sort_order")
-      .order("sort_order"),
-    supabase.rpc("attendance_account_statuses", {
-      p_work_date: statusDate,
-    }),
-    s.restaurantSettings?.employee_fee_calculation_enabled
-      ? supabase.from("employee_hourly_rates").select("auth_user_id,rate").eq("restaurant_id", s.restaurantId)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  s.accountsLoading = false;
+  if (!hasCurrentAccounts || shouldRestoreCurrentAccounts) render();
+  let queryResults;
+  try {
+    queryResults = await Promise.all([
+      supabase
+        .from("accounts")
+        .select(
+          "auth_user_id,restaurant_id,username,display_name,avatar_path,role_ids,schedule_ids,assistance_id,location_id,is_active,created_at,locations(name)",
+        )
+        .eq("restaurant_id", s.restaurantId)
+        .order("display_name"),
+      supabase
+        .from("locations")
+        .select(
+          "id,name,address,location_hours(id,weekday,period_order,opens_at,closes_at,closed,ends_next_day)",
+        )
+        .eq("is_active", true)
+        .order("name"),
+      supabase
+        .from("account_shift_assignments")
+        .select("id,restaurant_id,auth_user_id,location_id,location_hour_id,work_start_minute,work_minutes,location_hours(id,weekday,period_order,opens_at,closes_at,ends_next_day,closed)")
+        .eq("restaurant_id", s.restaurantId),
+      supabase
+        .from("roles")
+        .select("id,key,name,permissions,sort_order")
+        .order("sort_order"),
+      supabase.rpc("attendance_account_statuses", {
+        p_work_date: statusDate,
+      }),
+      s.restaurantSettings?.employee_fee_calculation_enabled
+        ? supabase.from("employee_hourly_rates").select("auth_user_id,rate").eq("restaurant_id", s.restaurantId)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+  } catch {
+    if (requestId !== accountsLoadSequence) return;
+    s.accountsLoading = false;
+    accountsStaticSnapshot = null;
+    s.accountsError = loadErrorMessage;
+    render();
+    return;
+  }
+  if (requestId !== accountsLoadSequence) return;
+  const [accountsResult, locationsResult, shiftAssignmentsResult, rolesResult, attendanceResult, ratesResult] = queryResults;
   const loadError = [
     accountsResult,
     locationsResult,
@@ -1246,11 +1272,9 @@ async function loadAccounts({ refreshData = true } = {}) {
     ratesResult,
   ].find((result) => result.error)?.error;
   if (loadError) {
+    s.accountsLoading = false;
     accountsStaticSnapshot = null;
-    s.accountsError =
-      "No se pudieron cargar las cuentas y asistencias. Revisa que la migración de Cuentas esté aplicada y que la sesión tenga permisos.";
-    s.accounts = [];
-    s.locations = [];
+    s.accountsError = loadErrorMessage;
     render();
     return;
   }
@@ -1273,8 +1297,8 @@ async function loadAccounts({ refreshData = true } = {}) {
   const ratesByAccount = new Map((ratesResult.data || []).map((item) => [item.auth_user_id, Number(item.rate)]));
   const statusesByAccount = new Map((attendanceResult.data || []).map((row) => [row.auth_user_id, row]));
   const allowedRoles = new Set(s.availableRoleIds || []);
-  s.locations = locationsResult.data || [];
-  s.availableRoles = (rolesResult.data || []).filter((role) =>
+  const nextLocations = locationsResult.data || [];
+  const nextAvailableRoles = (rolesResult.data || []).filter((role) =>
     allowedRoles.has(role.id),
   );
   const accountRows = (accountsResult.data || []).filter(
@@ -1285,13 +1309,18 @@ async function loadAccounts({ refreshData = true } = {}) {
     .map((account) => account.avatar_path);
   const avatarUrlsByPath = new Map();
   if (avatarPaths.length) {
-    const { data: signedAvatars, error: avatarError } = await supabase.storage
-      .from("restaurant-assets")
-      .createSignedUrls([...new Set(avatarPaths)], 86400);
-    if (avatarError) console.warn("No se pudieron mostrar las fotos de las cuentas", avatarError);
-    for (const avatar of signedAvatars || []) if (avatar.path && avatar.signedUrl) avatarUrlsByPath.set(avatar.path, avatar.signedUrl);
+    try {
+      const { data: signedAvatars, error: avatarError } = await supabase.storage
+        .from("restaurant-assets")
+        .createSignedUrls([...new Set(avatarPaths)], 86400);
+      if (avatarError) console.warn("No se pudieron mostrar las fotos de las cuentas", avatarError);
+      for (const avatar of signedAvatars || []) if (avatar.path && avatar.signedUrl) avatarUrlsByPath.set(avatar.path, avatar.signedUrl);
+    } catch (error) {
+      console.warn("No se pudieron mostrar las fotos de las cuentas", error);
+    }
   }
-  s.accounts = accountRows.map((a) => {
+  if (requestId !== accountsLoadSequence) return;
+  const nextAccounts = accountRows.map((a) => {
     const roleIds = Array.isArray(a.role_ids) ? a.role_ids : [];
     const accountRoles = roleIds.map((id) => roleById.get(id)).filter(Boolean);
     const attendance = statusesByAccount.get(a.auth_user_id) || {};
@@ -1323,27 +1352,36 @@ async function loadAccounts({ refreshData = true } = {}) {
       attendance_occurrence_id: attendance.occurrence_id || null,
       attendance_prompt_at: attendance.prompt_at || null,
       attendance_location:
-        (s.locations || []).find((location) => location.id === attendance.location_id)?.name || "",
+        nextLocations.find((location) => location.id === attendance.location_id)?.name || "",
       schedules: assignedShifts,
       weekly_minutes: assignedShifts.reduce((sum, shift) => sum + accountShiftWorkMinutes(shift), 0),
       hourly_rate: ratesByAccount.has(a.auth_user_id) ? ratesByAccount.get(a.auth_user_id) : null,
     };
   });
+  const nextAttendanceStatuses = attendanceResult.data || [];
+  const createdDates = (accountsResult.data || []).map((item) => item.created_at).filter(Boolean).map(limaDateOf).sort();
+  const nextAccountDataDates = [createdDates[0] || today, today];
+  // Commit the new snapshot together only after every query and avatar URL has settled.
+  s.accounts = nextAccounts;
+  s.locations = nextLocations;
+  s.availableRoles = nextAvailableRoles;
   s.attendanceRecords = [];
-  s.attendanceStatuses = attendanceResult.data || [];
-  s.ownAttendance = s.attendanceStatuses.find((item) => item.auth_user_id === s.authUserId) || null;
+  s.attendanceStatuses = nextAttendanceStatuses;
+  s.ownAttendance = nextAttendanceStatuses.find((item) => item.auth_user_id === s.authUserId) || null;
+  s.accountDataDates = nextAccountDataDates;
+  s.accountsLoadedKey = cacheKey;
+  s.accountsLoading = false;
+  s.accountsError = "";
   s.attendanceStatusLoaded = true;
   attendanceStatusesLoadedAt = Date.now();
   attendanceStatusesLoadedFor = statusDate;
-  const createdDates = (accountsResult.data || []).map((item) => item.created_at).filter(Boolean).map(limaDateOf).sort();
-  s.accountDataDates = [createdDates[0] || today, today];
   accountsStaticSnapshot = {
     key: cacheKey,
     savedAt: Date.now(),
-    accounts: s.accounts,
-    locations: s.locations,
-    availableRoles: s.availableRoles,
-    accountDataDates: s.accountDataDates,
+    accounts: nextAccounts,
+    locations: nextLocations,
+    availableRoles: nextAvailableRoles,
+    accountDataDates: nextAccountDataDates,
   };
   render();
   synchronizeAttendanceGuard();
