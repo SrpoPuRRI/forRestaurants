@@ -84,12 +84,16 @@ jobs:
             --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
             "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/api-keys?reveal=true")
           if [[ ! "$keys_status" =~ ^2[0-9][0-9]$ ]]; then
-            echo "Could not retrieve the Supabase Storage upload key (HTTP ${keys_status})."
+            message="Could not retrieve the Supabase Storage upload key (HTTP ${keys_status})."
+            echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Supabase Storage upload::$message"
             exit 1
           fi
           storage_key=$(jq -er '[.[] | select(.name == "service_role" or .type == "secret")][0].api_key // empty' "$keys_file")
           if [[ -z "$storage_key" ]]; then
-            echo "No server-side Supabase API key was available for Storage upload."
+            message="No server-side Supabase API key was available for Storage upload."
+            echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Supabase Storage upload::$message"
             exit 1
           fi
           echo "::add-mask::${storage_key}"
@@ -104,7 +108,9 @@ jobs:
               --data-binary "@assets/sounds/${filename}")
             if [[ ! "$upload_status" =~ ^2[0-9][0-9]$ ]]; then
               upload_error=$(jq -r '.message // .error // .statusCode // "Storage upload rejected"' "$response_file" 2>/dev/null || true)
-              echo "Storage upload failed for ${filename} (HTTP ${upload_status}): ${upload_error}"
+              message="Storage upload failed for ${filename} (HTTP ${upload_status}): ${upload_error}"
+              echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "::error title=Supabase Storage upload::$message"
               exit 1
             fi
             echo "Uploaded ${filename} to the public app-sounds bucket."
