@@ -205,6 +205,10 @@ const s = {
 };
 let accountsStaticSnapshot = null;
 let accountsLoadSequence = 0;
+let pushSetupPromise = null;
+let pushCleanupPromise = null;
+let pushPromptDialog = null;
+const pushPromptStorageKey = "bw.web-push-consent.v1";
 let attendanceStatusesLoadedAt = 0;
 let attendanceStatusesLoadedFor = "";
 let attendancePollTimer = null,
@@ -632,6 +636,123 @@ function authEmailForUsername(username) {
   const [local, domain] = AUTH_EMAIL_BASE.toLowerCase().split("@");
   return `${local}+k-${normalized}@${domain}`;
 }
+function supportsWebPush() {
+  return Boolean(window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window &&
+    "Notification" in window && typeof Notification.requestPermission === "function");
+}
+function base64UrlToBytes(value) {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+}
+function bytesToBase64Url(value) {
+  let binary = "";
+  for (const byte of new Uint8Array(value)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function syncWebPushSubscription() {
+  if (!supportsWebPush() || Notification.permission !== "granted" || !supabase || !s.user ||
+      s.mustChangePassword || !s.restaurantId || !s.authUserId) return;
+  if (pushSetupPromise) return pushSetupPromise;
+  const restaurantId = s.restaurantId;
+  pushSetupPromise = (async () => {
+    const registration = await navigator.serviceWorker.register("/service-worker.js", { scope: "/" });
+    await navigator.serviceWorker.ready;
+    const { data: config, error: configError } = await supabase.functions.invoke("push-notifications", {
+      body: { action: "public_key", restaurant_id: restaurantId },
+    });
+    if (configError || !config?.public_key) throw configError || new Error("push_public_key_unavailable");
+    const applicationServerKey = base64UrlToBytes(config.public_key);
+    let subscription = await registration.pushManager.getSubscription();
+    if (subscription?.options?.applicationServerKey &&
+        bytesToBase64Url(subscription.options.applicationServerKey) !== config.public_key) {
+      await subscription.unsubscribe();
+      subscription = null;
+    }
+    if (!subscription) subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey,
+    });
+    const { error: saveError } = await supabase.functions.invoke("push-notifications", {
+      body: { action: "register", restaurant_id: restaurantId, subscription: subscription.toJSON() },
+    });
+    if (saveError) throw saveError;
+  })().catch((error) => {
+    console.warn("No se pudo registrar este dispositivo para notificaciones", error?.message || error);
+  }).finally(() => { pushSetupPromise = null; });
+  return pushSetupPromise;
+}
+async function unregisterWebPushDevice() {
+  if (pushCleanupPromise) return pushCleanupPromise;
+  pushCleanupPromise = (async () => {
+    try {
+      if (!supportsWebPush()) return;
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription) return;
+      const restaurantId = s.restaurantId;
+      if (supabase && s.authUserId && restaurantId) {
+        await supabase.functions.invoke("push-notifications", {
+          body: { action: "unregister", restaurant_id: restaurantId, endpoint: subscription.endpoint },
+        });
+      }
+      await subscription.unsubscribe();
+    } catch (error) {
+      console.warn("No se pudo desvincular este dispositivo para notificaciones", error?.message || error);
+    }
+  })().finally(() => { pushCleanupPromise = null; });
+  return pushCleanupPromise;
+}
+function askForWebPushOnce() {
+  if (!supportsWebPush() || !s.user || s.mustChangePassword || !s.restaurantId) return;
+  if (Notification.permission === "granted") {
+    void syncWebPushSubscription();
+    return;
+  }
+  if (Notification.permission !== "default" || pushPromptDialog?.isConnected) return;
+  let decision = null;
+  try { decision = localStorage.getItem(pushPromptStorageKey); } catch { return; }
+  if (decision !== null) return;
+
+  const dialog = document.createElement("dialog");
+  dialog.className = "password-dialog push-permission-dialog";
+  dialog.setAttribute("aria-labelledby", "push-permission-title");
+  dialog.innerHTML = `<div class="push-permission-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg></div><h2 id="push-permission-title">Recibe avisos de Black&White</h2><p>¿Quieres que te enviemos notificaciones cuando no tengas la app abierta? Puedes permitirlas ahora o elegir “Ahora no”.</p><div class="dialog-actions"><button type="button" class="btn secondary" data-push-decline>Ahora no</button><button type="button" class="btn primary" data-push-allow>Permitir notificaciones</button></div>`;
+  document.body.append(dialog);
+  pushPromptDialog = dialog;
+  const rememberDecision = (value) => {
+    try { localStorage.setItem(pushPromptStorageKey, value); } catch { /* La decisión también queda en memoria hasta cerrar la pestaña. */ }
+  };
+  const decline = () => {
+    rememberDecision("declined");
+    if (dialog.open) dialog.close();
+  };
+  dialog.querySelector("[data-push-decline]").addEventListener("click", decline);
+  dialog.querySelector("[data-push-allow]").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    rememberDecision("asked");
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission === "granted") await syncWebPushSubscription();
+    } catch (error) {
+      console.warn("El navegador no pudo solicitar permiso para notificaciones", error?.message || error);
+    } finally {
+      if (dialog.open) dialog.close();
+    }
+  });
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); decline(); });
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (pushPromptDialog === dialog) pushPromptDialog = null;
+  }, { once: true });
+  dialog.showModal();
+}
+function synchronizeWebPushPermission() {
+  if (document.visibilityState === "hidden" || !s.user || s.mustChangePassword) return;
+  if (!supportsWebPush()) return;
+  if (Notification.permission === "granted") void syncWebPushSubscription();
+  else if (Notification.permission === "denied") void unregisterWebPushDevice();
+}
 // Carga el perfil y la sede asociados a la cuenta autenticada.
 async function loadAuthenticatedProfile(user) {
   s.restaurantSuspended = false;
@@ -760,6 +881,7 @@ async function submitLogin() {
     render();
     orderFlow.enter("orders");
     startAttendanceWatchers();
+    askForWebPushOnce();
   } catch (error) {
     message.textContent = error.message || "No se pudo iniciar sesión.";
     if (supabase) await supabase.auth.signOut();
@@ -795,9 +917,19 @@ async function initializeApp() {
   if (s.user && !s.mustChangePassword && !s.restaurantSuspended) await loadAccounts();
   render();
   if (s.user && s.mustChangePassword) changePasswordForm(true);
-  if (s.user) { orderFlow.enter(s.page); if (!s.mustChangePassword) startAttendanceWatchers(); }
+  if (s.user) {
+    orderFlow.enter(s.page);
+    if (!s.mustChangePassword) {
+      startAttendanceWatchers();
+      askForWebPushOnce();
+    }
+  }
+  window.addEventListener("focus", synchronizeWebPushPermission);
+  document.addEventListener("visibilitychange", synchronizeWebPushPermission);
   supabase.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_OUT" && s.user) {
+      void unregisterWebPushDevice();
+      pushPromptDialog?.close();
       printingRuntime.stop();
       orderFlow.cleanup();
       workspaces.cleanup();
@@ -3768,6 +3900,7 @@ function changePasswordForm(required = false) {
         render();
         orderFlow.enter("orders");
         startAttendanceWatchers();
+        askForWebPushOnce();
       }
     } catch (error) {
       d.querySelector(".password-error").textContent =
@@ -4027,6 +4160,8 @@ function bind() {
     submitLogin();
   });
   $("#logout")?.addEventListener("click", async () => {
+    await unregisterWebPushDevice();
+    pushPromptDialog?.close();
     printingRuntime.stop();
     orderFlow.cleanup();
     workspaces.cleanup();

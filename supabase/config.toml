@@ -21,6 +21,9 @@ verify_jwt = true
 [functions.culqi-integration]
 verify_jwt = false
 
+[functions.push-notifications]
+verify_jwt = false
+
 [functions.restaurant-access]
 verify_jwt = true
 

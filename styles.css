@@ -95,6 +95,15 @@
 .password-dialog::backdrop{
     background:rgba(37,31,25,.38)
 }
+.push-permission-dialog{width:min(440px,calc(100% - 28px));padding:28px;text-align:center}
+.push-permission-mark{display:grid;width:48px;height:48px;margin:0 auto 14px;place-items:center;border:1px solid color-mix(in srgb,var(--coffee) 35%,var(--line));border-radius:15px;background:color-mix(in srgb,var(--coffee) 9%,var(--white));color:var(--coffee)}
+.push-permission-mark svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.push-permission-dialog h2{margin:0;font:800 20px Manrope;letter-spacing:-.03em;color:var(--ink)}
+.push-permission-dialog p{margin:9px 0 20px;color:var(--muted);font-size:13px;line-height:1.55}
+.push-permission-dialog .dialog-actions{justify-content:center;gap:9px;flex-wrap:wrap}
+.push-permission-dialog .btn{min-width:142px}
+.push-permission-dialog [data-push-allow]:disabled{opacity:.55;cursor:wait}
+@media(max-width:480px){.push-permission-dialog{padding:23px 18px}.push-permission-dialog .dialog-actions{display:grid;grid-template-columns:1fr}.push-permission-dialog .btn{width:100%}}
 
 .printer-result-dialog{
     position:fixed;

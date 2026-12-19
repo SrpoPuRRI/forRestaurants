@@ -1,0 +1,17 @@
+{
+  "name": "Black&White POS",
+  "short_name": "Black&White",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#191a18",
+  "theme_color": "#191a18",
+  "icons": [
+    {
+      "src": "/assets/black-white-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

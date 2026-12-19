@@ -1,0 +1,50 @@
+/* Web Push worker. It intentionally does not cache or intercept POS requests. */
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { body: event.data?.text() || "" };
+  }
+
+  const title = typeof payload.title === "string" && payload.title.trim()
+    ? payload.title.slice(0, 90)
+    : "Black&White";
+  const body = typeof payload.body === "string" ? payload.body.slice(0, 220) : "";
+  const tag = typeof payload.tag === "string" ? payload.tag.slice(0, 120) : undefined;
+  const target = typeof payload.url === "string" && payload.url.startsWith("/") && !payload.url.startsWith("//")
+    ? new URL(payload.url, self.location.origin).href
+    : self.location.origin + "/";
+
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const appIsFocused = windows.some((client) => client.visibilityState === "visible" && client.focused);
+    if (appIsFocused) return;
+    return self.registration.showNotification(title, {
+      body,
+      icon: "/assets/black-white-icon.svg",
+      badge: "/assets/black-white-icon.svg",
+      tag,
+      renotify: false,
+      data: { url: target },
+    });
+  })());
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = typeof event.notification.data?.url === "string"
+    ? new URL(event.notification.data.url, self.location.origin)
+    : new URL("/", self.location.origin);
+  if (target.origin !== self.location.origin) return;
+
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      await client.navigate(target.href);
+      return client.focus();
+    }
+    return self.clients.openWindow(target.href);
+  })());
+});
