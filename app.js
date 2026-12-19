@@ -1934,6 +1934,7 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
         : !rateValid ? "Ingresa una tarifa válida o deja el campo vacío para guardar Sin tarifa definida."
         : "Configuración completa. Puedes guardar y volver al formulario.";
       guide.classList.toggle("is-ready", complete && rateValid);
+      renderAssignedShiftList(form);
       updatePreview();
     };
     bindAccountRoleSelector(form, syncWorkflow);
@@ -2056,17 +2057,13 @@ function accountShiftPickerMarkup(locationId, selected = []) {
   const periods = (location?.location_hours || [])
     .filter((period) => !period.closed && period.id && period.opens_at && period.closes_at)
     .sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
-  if (!locationId) return '<div class="account-shifts-empty">Selecciona una sede para ver sus jornadas.</div>';
-  if (!periods.length) return '<div class="account-shifts-empty">Esta sede todavía no tiene jornadas abiertas configuradas.</div>';
+  const placeholder = '<div class="account-shifts-empty">Selecciona una sede para empezar.</div>';
+  if (!locationId) return `<div class="account-schedule-columns"><section class="account-schedule-box"><h3>Jornadas disponibles</h3>${placeholder}</section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section></div>`;
+  if (!periods.length) return `<div class="account-schedule-columns"><section class="account-schedule-box"><h3>Jornadas disponibles</h3><div class="account-shifts-empty">Esta sede todavía no tiene jornadas abiertas configuradas.</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section></div>`;
   const assignments = new Map(selected.map((item) => [item.location_hour_id, item]));
-  const byDay = [...accountWeekdayNames].map(([weekday,label]) => {
-    const rows=periods.filter(p=>Number(p.weekday)===weekday).map(period=>{
-      const open=Number(String(period.opens_at).slice(0,2))*60+Number(String(period.opens_at).slice(3,5)), close=open+locationShiftMinutes(period), assigned=assignments.get(period.id), start=Number(assigned?.work_start_minute??open), end=start+Number(assigned?.work_minutes??Math.min(480,close-open));
-      return `<article class="account-shift-card ${assigned?'is-selected':''}" data-account-shift-card data-period-open="${open}" data-period-close="${close}" data-period-next-day="${period.ends_next_day?'true':'false'}"><input type="checkbox" data-account-shift-select value="${esc(period.id)}" ${assigned?'checked':''} hidden><input type="hidden" data-work-start value="${accountClockValue(start)}"><input type="hidden" data-work-end value="${accountClockValue(end)}"><button type="button" class="account-shift-choice ${assigned?'is-assigned':''}" data-edit-shift><span><strong>Turno ${Number(period.period_order)}</strong><small>Horario del local ${accountClockValue(open)}–${accountClockValue(close)}${close>=1440?' · día siguiente':''}</small></span><span class="account-shift-choice-value">${assigned?`${accountClockValue(start)}–${accountClockValue(end)}${end>=1440?' · día siguiente':''}`:'Configurar'} <b>${assigned?'✎':'+'}</b></span></button></article>`;
-    }).join('');
-    return rows?`<section class="account-shift-day"><h4>${esc(label)}</h4><div>${rows}</div></section>`:'';
-  }).join('');
-  return `<div class="account-schedule-columns"><section class="account-schedule-box"><h3>Jornadas disponibles</h3><div class="account-available-list bnwCssSCroll">${byDay}</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-assigned-list bnwCssSCroll" data-assigned-list></div></section></div>`;
+  const availableDays=[...new Set(periods.map(period=>Number(period.weekday)))],firstDay=availableDays[0],dayTabs=availableDays.map(day=>`<button type="button" class="account-shift-day-tab ${day===firstDay?'is-active':''}" data-shift-day="${day}">${esc((accountWeekdayNames.get(day)||'Día').slice(0,3))}</button>`).join('');
+  const dayPanels=availableDays.map(day=>{const rows=periods.filter(p=>Number(p.weekday)===day).map(period=>{const open=Number(String(period.opens_at).slice(0,2))*60+Number(String(period.opens_at).slice(3,5)),close=open+locationShiftMinutes(period),assigned=assignments.get(period.id),start=Number(assigned?.work_start_minute??open),end=start+Number(assigned?.work_minutes??Math.min(480,close-open));return `<article class="account-shift-card ${assigned?'is-selected':''}" data-account-shift-card data-period-open="${open}" data-period-close="${close}" data-period-next-day="${period.ends_next_day?'true':'false'}"><input type="checkbox" data-account-shift-select value="${esc(period.id)}" ${assigned?'checked':''} hidden><input type="hidden" data-work-start value="${accountClockValue(start)}"><input type="hidden" data-work-end value="${accountClockValue(end)}"><button type="button" class="account-shift-choice ${assigned?'is-assigned':''}" data-edit-shift><span class="account-shift-checkbox" aria-hidden="true">${assigned?'✓':''}</span><strong>Turno ${Number(period.period_order)}</strong><span>${accountClockValue(open)} a ${accountClockValue(close)}${close>=1440?' del día siguiente':''}</span></button></article>`}).join('');return `<div class="account-shift-day-panel ${day===firstDay?'is-active':''}" data-shift-day-panel="${day}">${rows}</div>`}).join('');
+  return `<div class="account-schedule-columns"><section class="account-schedule-box"><h3>Jornadas disponibles</h3><div class="account-schedule-location"><strong>${esc(location.name)}</strong><button type="button" data-clear-shift-location aria-label="Quitar sede">×</button></div><div class="account-shift-day-tabs bnwCssSCroll">${dayTabs}</div><div class="account-available-list bnwCssSCroll">${dayPanels}</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-assigned-list bnwCssSCroll" data-assigned-list></div></section></div>`;
 }
 function renderAccountShiftPicker(form, locationId, selected = []) {
   const list = form.querySelector("[data-account-shift-options], #account-shift-options");
@@ -2076,7 +2073,10 @@ function renderAccountShiftPicker(form, locationId, selected = []) {
 function renderAssignedShiftList(form) {
   const out=form.querySelector('[data-assigned-list]'); if(!out)return;
   const location=s.locations.find(l=>l.id===form.querySelector('[data-account-workflow-location]')?.value), selected=[...form.querySelectorAll('[data-account-shift-select]:checked')];
-  out.innerHTML=selected.length?selected.map(cb=>{const card=cb.closest('[data-account-shift-card]'),period=(location?.location_hours||[]).find(p=>p.id===cb.value);if(!period)return '';const start=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-start]').value),end=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-end]').value);return `<div class="account-assigned-row"><strong>${esc(accountWeekdayNames.get(Number(period.weekday)))} · turno ${Number(period.period_order)}</strong><span>${accountClockValue(start)}–${accountClockValue(end)}${end>=1440?' · día siguiente':''}</span></div>`}).join(''):'<div class="account-shifts-empty">No hay ninguna jornada asignada.</div>';
+  if(!selected.length){out.innerHTML='<div class="account-shifts-empty">No hay ninguna jornada asignada.</div>';return;}
+  const rows=selected.map(cb=>{const card=cb.closest('[data-account-shift-card]'),period=(location?.location_hours||[]).find(p=>p.id===cb.value);if(!period)return '';const start=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-start]').value),end=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-end]').value),duration=end-start;return `<tr><td>${esc(accountWeekdayNames.get(Number(period.weekday)))}</td><td>${Number(period.period_order)}</td><td>${accountClockValue(start)}</td><td>${accountClockValue(end)}${end>=1440?' <small>Día siguiente</small>':''}</td><td><button type="button" data-edit-shift="${esc(cb.value)}" aria-label="Editar jornada">✎</button></td></tr>`}).join('');
+  const total=selected.reduce((sum,cb)=>{const card=cb.closest('[data-account-shift-card]'),p=(location?.location_hours||[]).find(x=>x.id===cb.value);return sum+(p?accountShiftAbsoluteMinute(p,card.querySelector('[data-work-end]').value)-accountShiftAbsoluteMinute(p,card.querySelector('[data-work-start]').value):0)},0),rate=form.querySelector('[name="hourly_rate"]')?.value,weeklyPay=rate!==undefined&&rate!==''?Number(rate)*total/60:null;
+  out.innerHTML=`<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total/60)} horas semanales</span><span>${rate?`Tarifa: ${Number(rate).toFixed(2)} soles por hora`:'Tarifa: Sin tarifa definida'}</span><span>${weeklyPay===null?'Pago semanal: Sin tarifa definida':`Pago semanal: ${weeklyPay.toFixed(2)} soles`}</span></div>`;
 }
 function openAccountShiftEditor(form, card, onChange) {
   const cb=card.querySelector('[data-account-shift-select]'), location=s.locations.find(l=>l.id===form.querySelector('[data-account-workflow-location]')?.value), period=(location?.location_hours||[]).find(p=>p.id===cb.value);
@@ -2102,7 +2102,15 @@ function openAccountShiftEditor(form, card, onChange) {
 function bindAccountShiftPicker(form, onChange = () => {}) {
   const location=form.querySelector('[data-account-workflow-location], [name="location_id"]');
   location?.addEventListener('change',()=>{renderAccountShiftPicker(form,location.value,[]);onChange();});
-  form.querySelector('[data-account-shift-options], #account-shift-options')?.addEventListener('click',event=>{const button=event.target.closest('[data-edit-shift]');if(button)openAccountShiftEditor(form,button.closest('[data-account-shift-card]'),onChange);});
+  form.querySelector('[data-account-shift-options], #account-shift-options')?.addEventListener('click',event=>{
+    const day=event.target.closest('[data-shift-day]');
+    if(day){const root=day.closest('[data-account-shift-options]');root.querySelectorAll('[data-shift-day]').forEach(tab=>tab.classList.toggle('is-active',tab===day));root.querySelectorAll('[data-shift-day-panel]').forEach(panel=>panel.classList.toggle('is-active',panel.dataset.shiftDayPanel===day.dataset.shiftDay));return;}
+    const clear=event.target.closest('[data-clear-shift-location]');
+    if(clear){if(location){location.value='';location.dispatchEvent(new Event('change',{bubbles:true}));}return;}
+    const button=event.target.closest('[data-edit-shift]');if(!button)return;
+    const card=button.closest('[data-account-shift-card]')||[...form.querySelectorAll('[data-account-shift-card]')].find(item=>item.querySelector('[data-account-shift-select]')?.value===button.dataset.editShift);
+    if(card)openAccountShiftEditor(form,card,onChange);
+  });
 }
 function collectAccountShiftAssignments(form) {
   const selected = [...form.querySelectorAll("[data-account-shift-select]:checked")];
