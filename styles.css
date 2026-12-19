@@ -2892,6 +2892,7 @@ body.connection-blocked{overflow:hidden}
 .account-password-rules>strong{color:var(--ink);font-size:11px}
 .account-password-rules ul{display:grid;gap:3px;margin:5px 0 0;padding-left:17px}
 .account-password-rules code{color:var(--ink);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:.02em}
+.password-input-wrap{position:relative;display:block}.password-input-wrap>input{width:100%;padding-right:46px}.password-visibility-toggle{position:absolute;top:50%;right:7px;display:grid;width:34px;height:34px;place-items:center;transform:translateY(-50%);border:0;border-radius:9px;background:transparent;color:var(--muted);cursor:pointer}.password-visibility-toggle:hover{background:color-mix(in srgb,var(--ink) 8%,var(--white));color:var(--ink)}.password-visibility-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.account-password-rules [data-password-validation]{display:block;margin-top:8px;color:#c65348;font-weight:700}.account-password-rules [data-password-validation].is-valid{color:#398b62}
 .location-hours-field{margin:0!important;padding:0!important;border:0!important;outline:0!important;box-shadow:none!important}
 .location-hours-field>legend{padding:0!important;font-size:16px;font-weight:800}
 .location-hours-layout{min-width:0}

@@ -53,12 +53,22 @@ Deno.serve(async (req) => {
   };
 
   const { data: actor, error: actorError } = await admin.from("accounts")
-    .select("auth_user_id,restaurant_id,role_ids,location_id,is_active,restaurants!inner(status,available_role_ids)")
+    .select("auth_user_id,restaurant_id,role_ids,location_id,is_active")
     .eq("auth_user_id", user.id).maybeSingle();
-  if (actorError) return reply(500, { error: "account_lookup_failed" });
-  const restaurant = actor?.restaurants as any;
+  if (actorError) {
+    console.error("staff_admin_actor_lookup_failed", actorError.message);
+    return reply(500, { error: "admin_account_lookup_failed" });
+  }
+  if (!actor) return reply(403, { error: "active_restaurant_account_required" });
+  const { data: restaurant, error: restaurantError } = await admin.from("restaurants")
+    .select("status,available_role_ids")
+    .eq("id", actor.restaurant_id).maybeSingle();
+  if (restaurantError) {
+    console.error("staff_admin_restaurant_lookup_failed", restaurantError.message);
+    return reply(500, { error: "admin_restaurant_lookup_failed" });
+  }
   const { data: adminRole } = await admin.from("roles").select("id").eq("key", "admin").maybeSingle();
-  if (!actor?.is_active || restaurant?.status !== "active")
+  if (!actor.is_active || restaurant?.status !== "active")
     return reply(403, { error: "active_restaurant_account_required" });
 
   let body: Record<string, unknown>;

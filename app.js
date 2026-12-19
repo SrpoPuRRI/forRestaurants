@@ -620,7 +620,20 @@ function validAccountPassword(value) {
 }
 const accountPasswordRequirements = "Usa de 6 a 20 caracteres, sin espacios. Se permiten letras, números y solo estos símbolos comunes: ! @ # $ % & * _ - + .";
 function accountPasswordRequirementsMarkup(id) {
-  return `<div class="account-password-rules" id="${esc(id)}"><strong>La contraseña debe cumplir:</strong><ul><li>Entre 6 y 20 caracteres</li><li>Sin espacios</li><li>Letras y números, más estos símbolos opcionales: <code>! @ # $ % &amp; * _ - + .</code></li></ul></div>`;
+  return `<div class="account-password-rules" id="${esc(id)}"><strong>La contraseña debe cumplir:</strong><ul><li>Entre 6 y 20 caracteres</li><li>Sin espacios</li><li>Letras y números, más estos símbolos opcionales: <code>! @ # $ % &amp; * _ - + .</code></li></ul><small data-password-validation aria-live="polite">Aún no cumple los requisitos.</small></div>`;
+}
+function passwordVisibilityButton(inputId) {
+  return `<button type="button" class="password-visibility-toggle" data-password-toggle="${esc(inputId)}" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
+}
+function bindPasswordVisibility(root) {
+  root.querySelectorAll("[data-password-toggle]").forEach((button) => button.addEventListener("click", () => {
+    const input = root.querySelector(`#${CSS.escape(button.dataset.passwordToggle)}`);
+    if (!input) return;
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    button.setAttribute("aria-label", show ? "Ocultar contraseña" : "Mostrar contraseña");
+    button.title = show ? "Ocultar contraseña" : "Mostrar contraseña";
+  }));
 }
 // Construye el correo interno de autenticación a partir del nombre de usuario.
 function authEmailForUsername(username) {
@@ -1661,7 +1674,7 @@ function account() {
     ? `<button class="btn secondary account-quick-action" id="edit-account-date" type="button" aria-label="Elegir fecha" title="Elegir fecha">${actionIcon('<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/>')}<span>Elegir fecha</span></button>`
     : "";
   const accountActions = s.role === "Administrador"
-    ? `<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button>${dateAction}<button class="btn primary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`
+    ? `${dateAction}<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button><button class="btn secondary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`
     : `<button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`;
   return (
     '<section class="page-head account-page-head"><div><div class="eyebrow">Perfil y equipo</div><h1>' +
@@ -2286,7 +2299,8 @@ function renderAssignedShiftList(form) {
   if(!selected.length){out.innerHTML='<div class="account-shifts-empty">No hay ninguna jornada asignada.</div>';return;}
   const rows=selected.map(cb=>{const card=cb.closest('[data-account-shift-card]'),period=(location?.location_hours||[]).find(p=>p.id===cb.value);if(!period)return '';const start=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-start]').value),end=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-end]').value),duration=end-start;return `<tr><td>${esc(accountWeekdayNames.get(Number(period.weekday)))}</td><td>${Number(period.period_order)}</td><td>${accountClockValue(start)}</td><td>${accountClockValue(end)}${end>=1440?' <small>Día siguiente</small>':''}</td><td><button type="button" data-edit-shift="${esc(cb.value)}" aria-label="Editar jornada">✎</button></td></tr>`}).join('');
   const total=selected.reduce((sum,cb)=>{const card=cb.closest('[data-account-shift-card]'),p=(location?.location_hours||[]).find(x=>x.id===cb.value);return sum+(p?accountShiftAbsoluteMinute(p,card.querySelector('[data-work-end]').value)-accountShiftAbsoluteMinute(p,card.querySelector('[data-work-start]').value):0)},0),rate=form.querySelector('[name="hourly_rate"]')?.value,weeklyPay=rate!==undefined&&rate!==''?Number(rate)*total/60:null;
-  out.innerHTML=`<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total/60)} horas semanales</span><span>${rate?`Tarifa: ${Number(rate).toFixed(2)} soles por hora`:'Tarifa: Sin tarifa definida'}</span><span>${weeklyPay===null?'Pago semanal: Sin tarifa definida':`Pago semanal: ${weeklyPay.toFixed(2)} soles`}</span></div>`;
+  const feeLines=s.restaurantSettings?.employee_fee_calculation_enabled?`<span>${rate?`Tarifa: ${Number(rate).toFixed(2)} soles por hora`:'Tarifa: Sin tarifa definida'}</span><span>${weeklyPay===null?'Pago semanal: Sin tarifa definida':`Pago semanal: ${weeklyPay.toFixed(2)} soles`}</span>`:"";
+  out.innerHTML=`<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total/60)} horas semanales</span>${feeLines}</div>`;
 }
 function bnwHourMarkup(selector, value) {
   return `<div class="bnw-hour" data-bnw-hour><button type="button" class="bnw-hour-trigger" aria-haspopup="listbox" aria-expanded="false"><span data-bnw-hour-value>${esc(accountClockValue(value))}</span><span class="bnw-hour-day" data-bnw-hour-day hidden></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button><div class="bnw-hour-menu bnwCssSCroll" role="listbox" hidden></div><input type="hidden" ${selector} value="${esc(accountClockValue(value))}" data-absolute-minute="${Number(value)}"></div>`;
@@ -2339,7 +2353,7 @@ function openAccountShiftEditor(form, card, onChange) {
   dialog.querySelector('[data-duration-minus]').onclick=()=>set(b,abs(b)-10);dialog.querySelector('[data-duration-plus]').onclick=()=>set(b,abs(b)+10);
   const closeDialog=()=>{dialog.close();dialog.remove();};
   dialog.querySelector('[data-shift-cancel]').onclick=closeDialog;
-  dialog.querySelector('[data-shift-save]').onclick=()=>{const x=abs(a),y=abs(b);if(x<open||x>=close||y-x<10||y>close){toast('La salida debe estar al menos 10 minutos después de la entrada y dentro del horario del turno.');return;}startInput.value=accountClockValue(x);endInput.value=accountClockValue(y);cb.checked=true;card.classList.add('is-selected');card.querySelector('[data-edit-shift]').classList.add('is-assigned');renderAssignedShiftList(form);onChange();closeDialog();};
+  dialog.querySelector('[data-shift-save]').onclick=()=>{const x=abs(a),y=abs(b);if(x<open||x>=close||y-x<10||y>close){toast('La salida debe estar al menos 10 minutos después de la entrada y dentro del horario del turno.');return;}startInput.value=accountClockValue(x);endInput.value=accountClockValue(y);cb.checked=true;card.classList.add('is-selected');const choice=card.querySelector('[data-edit-shift]');choice.classList.add('is-assigned');choice.querySelector('.account-shift-checkbox').textContent='✓';renderAssignedShiftList(form);onChange();closeDialog();};
   dialog.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});dialog.showModal();update();
 }
 function bindAccountShiftPicker(form, onChange = () => {}) {
@@ -2381,6 +2395,8 @@ function collectAccountShiftAssignments(form) {
 
 function accountShiftErrorMessage(code) {
   const messages = {
+    admin_account_lookup_failed: "No se pudo validar tu cuenta de administrador. Cierra sesión, vuelve a entrar y prueba otra vez.",
+    admin_restaurant_lookup_failed: "No se pudo validar el restaurante asociado a tu cuenta. Inténtalo de nuevo.",
     employee_requires_valid_work_schedule: "Asigna al menos un horario configurado para esta sede.",
     selected_shift_is_no_longer_available_or_duration_invalid: "Uno de los horarios cambió o ya no está disponible. Revísalo y vuelve a guardar.",
     account_shift_start_outside_period: "La hora de entrada asignada debe estar dentro del horario abierto de la sede.",
@@ -2729,7 +2745,7 @@ async function createAccountDialog() {
 
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" maxlength="20" required autocomplete="new-password" aria-describedby="new-account-password-requirements"></label>${accountPasswordRequirementsMarkup("new-account-password-requirements")}<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" id="configure-account-workflow">Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<span class="password-input-wrap"><input id="new-account-password" name="password" type="password" minlength="6" maxlength="20" required autocomplete="new-password" aria-describedby="new-account-password-requirements">${passwordVisibilityButton("new-account-password")}</span></label>${accountPasswordRequirementsMarkup("new-account-password-requirements")}<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" id="configure-account-workflow">Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
   document.body.appendChild(d);
   const form = d.querySelector("form"),
     workflowButton = form.querySelector("#configure-account-workflow"),
@@ -2737,6 +2753,7 @@ async function createAccountDialog() {
     submit = form.querySelector("#submit-new-account");
   const usernameInput = form.querySelector("#new-account-username"),
     usernameHelp = form.querySelector("#username-availability");
+  bindPasswordVisibility(form);
   let usernameCheckVersion = 0, workflowConfig = null;
   const checkUsernameAvailability = async () => {
     const version = ++usernameCheckVersion,
@@ -2808,6 +2825,11 @@ async function createAccountDialog() {
     }
   });
   form.querySelectorAll('[name="display_name"], [name="password"]').forEach((input) => input.addEventListener("input", syncRole));
+  form.elements.password.addEventListener("input", () => {
+    const valid = validAccountPassword(form.elements.password.value), validation=form.querySelector("[data-password-validation]");
+    validation.textContent=valid?"Contraseña válida.":"La contraseña todavía no cumple los requisitos.";
+    validation.classList.toggle("is-valid",valid);validation.classList.toggle("is-invalid",!valid);
+  });
   adminSwitch.addEventListener("change", syncRole);
   syncRole();
   d.showModal();
