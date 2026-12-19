@@ -2584,7 +2584,10 @@ function editAccountDialog(account) {
     workflowButton.disabled = true;
     try {
       const next = await accountWorkflowDialog({
-        ...(workflowConfig || {}),
+        roleIds: workflowConfig?.role_ids || [],
+        locationId: workflowConfig?.location_id || "",
+        assignments: workflowConfig?.shift_assignments || [],
+        hourlyRate: workflowConfig?.hourly_rate ?? null,
         targetAccount: { ...account, display_name: f.elements.display_name.value },
       });
       if (next) workflowConfig = next;
@@ -2813,7 +2816,10 @@ async function createAccountDialog() {
     workflowButton.disabled = true;
     try {
       const next = await accountWorkflowDialog({
-        ...(workflowConfig || {}),
+        roleIds: workflowConfig?.role_ids || [],
+        locationId: workflowConfig?.location_id || "",
+        assignments: workflowConfig?.shift_assignments || [],
+        hourlyRate: workflowConfig?.hourly_rate ?? null,
         targetAccount: { display_name: form.elements.display_name.value.trim() || "Este colaborador" },
       });
       if (next) workflowConfig = next;
