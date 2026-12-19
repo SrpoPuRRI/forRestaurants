@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "supabase/**"
+      - "assets/sounds/**"
       - ".github/workflows/deploy-supabase.yml"
   workflow_dispatch:
 
@@ -71,6 +72,38 @@ jobs:
           fi
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      - name: Upload shared application sounds to Storage
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: yqrilxnldkzmbhxzagaz
+        run: |
+          set -euo pipefail
+          keys_file="$RUNNER_TEMP/supabase-project-keys.json"
+          keys_status=$(curl --silent --show-error --output "$keys_file" --write-out "%{http_code}" \
+            --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/api-keys?reveal=true")
+          if [[ ! "$keys_status" =~ ^2[0-9][0-9]$ ]]; then
+            echo "Could not retrieve the Supabase Storage upload key (HTTP ${keys_status})."
+            exit 1
+          fi
+          storage_key=$(jq -er '[.[] | select(.name == "service_role" or .type == "secret")][0].api_key // empty' "$keys_file")
+          if [[ -z "$storage_key" ]]; then
+            echo "No server-side Supabase API key was available for Storage upload."
+            exit 1
+          fi
+          echo "::add-mask::${storage_key}"
+          for filename in bw-notificacion.wav bw-pago-completado.wav; do
+            curl --fail --silent --show-error --request POST \
+              "https://${SUPABASE_PROJECT_REF}.supabase.co/storage/v1/object/app-sounds/${filename}" \
+              --header "apikey: ${storage_key}" \
+              --header "Content-Type: audio/wav" \
+              --header "Cache-Control: max-age=31536000" \
+              --header "x-upsert: true" \
+              --data-binary "@assets/sounds/${filename}" \
+              --output /dev/null
+            echo "Uploaded ${filename} to the public app-sounds bucket."
+          done
       - name: Deploy Edge Functions
         run: |
           supabase functions deploy setter-create-restaurant --project-ref "$SUPABASE_PROJECT_REF" --yes
