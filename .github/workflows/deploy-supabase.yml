@@ -89,7 +89,7 @@ jobs:
             echo "::error title=Supabase Storage upload::$message"
             exit 1
           fi
-          storage_key=$(jq -er '[.[] | select(.name == "service_role" or .type == "secret")][0].api_key // empty' "$keys_file")
+          storage_key=$(jq -er '[.[] | select(.name == "service_role")][0].api_key // [.[] | select(.type == "secret")][0].api_key // empty' "$keys_file")
           if [[ -z "$storage_key" ]]; then
             message="No server-side Supabase API key was available for Storage upload."
             echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -102,6 +102,7 @@ jobs:
             upload_status=$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" --request POST \
               "https://${SUPABASE_PROJECT_REF}.supabase.co/storage/v1/object/app-sounds/${filename}" \
               --header "apikey: ${storage_key}" \
+              --header "Authorization: Bearer ${storage_key}" \
               --header "Content-Type: audio/wav" \
               --header "Cache-Control: max-age=31536000" \
               --header "x-upsert: true" \
