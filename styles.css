@@ -323,11 +323,11 @@
   .account-workflow-dialog{width:min(1160px,calc(100% - 36px));max-width:min(1160px,calc(100% - 36px));height:min(90dvh,820px);max-height:90dvh;overflow:hidden;padding:20px 22px}
   .account-workflow-dialog form{height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr) auto}
   .account-workflow-layout{display:grid;min-height:0;grid-template-columns:minmax(360px,.9fr) minmax(0,1.1fr);gap:16px}
-  .account-workflow-controls{min-height:0;overflow:auto;padding:0 8px 4px 1px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 62%,var(--line)) transparent}
+  .account-workflow-controls{min-height:0;margin-bottom:10px;overflow:auto;padding:0 8px 10px 1px;scroll-padding-bottom:10px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 62%,var(--line)) transparent}
   .account-workflow-controls .account-shift-options{max-height:30dvh}
   .account-workflow-week-panel{display:flex;flex-direction:column;padding:11px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--ink) 2%,var(--white))}
   .account-workflow-week-panel>[data-account-workflow-week]{display:flex;min-height:0;flex:1;flex-direction:column}
-  .account-workflow-week-panel .location-week-scroll{min-height:0;max-height:none;flex:1;overflow:auto;overscroll-behavior:contain;scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 58%,var(--line)) transparent}
+  .account-workflow-week-panel .location-week-scroll{min-height:0;max-height:none;flex:1;margin-bottom:10px;overflow:auto;padding-bottom:10px;scroll-padding-bottom:10px;overscroll-behavior:contain;scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 58%,var(--line)) transparent}
   .account-workflow-week-panel .location-week-grid{grid-template-columns:44px repeat(7,minmax(68px,1fr));min-width:560px}
 }
 @keyframes account-workflow-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
@@ -355,11 +355,12 @@
 .account-location-option small{color:var(--muted);font-size:11px}
 .account-shift-editor-fields>label{position:relative;min-width:0;background:color-mix(in srgb,var(--ink) 4%,var(--white));color:var(--ink)}
 .bnw-hour{position:relative;min-width:0}
+.account-shift-editor,.account-shift-editor *,.bnw-hour,.bnw-hour *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .bnw-hour-trigger{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums;cursor:pointer}
 .bnw-hour-trigger:hover,.bnw-hour-trigger[aria-expanded="true"]{border-color:var(--gold,var(--coffee));box-shadow:0 0 0 2px color-mix(in srgb,var(--gold,var(--coffee)) 18%,transparent)}
 .bnw-hour-trigger svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
 .bnw-hour-day{padding:3px 5px;border:1px solid color-mix(in srgb,var(--gold,var(--coffee)) 56%,var(--line));border-radius:5px;background:color-mix(in srgb,var(--gold,var(--coffee)) 22%,var(--white));color:var(--ink);font-size:9px;font-weight:800;white-space:nowrap}
-.bnw-hour-menu{position:absolute;z-index:20;top:calc(100% + 5px);right:0;left:0;display:grid;max-height:min(220px,36dvh);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);box-shadow:0 12px 30px #0003;overscroll-behavior:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--gold,var(--coffee)) 65%,var(--line)) transparent}
+.bnw-hour-menu{position:absolute;z-index:20;top:calc(100% + 5px);right:0;left:0;display:grid;max-height:min(220px,36dvh);overflow:auto;padding:4px 4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);box-shadow:0 12px 30px #0003;overscroll-behavior:auto;scroll-padding-bottom:10px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--gold,var(--coffee)) 65%,var(--line)) transparent}
 .bnw-hour-menu[hidden]{display:none}
 .bnw-hour-option{display:flex;min-height:36px;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border:0;border-radius:6px;background:transparent;color:var(--ink);text-align:left;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer}
 .bnw-hour-option:hover,.bnw-hour-option.is-selected{background:color-mix(in srgb,var(--coffee) 12%,var(--white))}

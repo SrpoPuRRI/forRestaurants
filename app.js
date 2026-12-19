@@ -2112,16 +2112,26 @@ function openAccountShiftEditor(form, card, onChange) {
     startDefault=wasAssigned?accountShiftAbsoluteMinute(period,startInput.value):open,
     endDefault=wasAssigned?accountShiftAbsoluteMinute(period,endInput.value):Math.min(close,open+480);
   const dialog=document.createElement('dialog'); dialog.className='password-dialog account-shift-editor bnwCssSCroll';
-  dialog.innerHTML=`<form method="dialog"><header><div><h3>${esc(accountWeekdayNames.get(Number(period.weekday)))} · Turno ${Number(period.period_order)}</h3><p class="meta">Horario del local: ${accountClockValue(open)}–${accountClockValue(close)}${close>=1440?' · día siguiente':''}</p></div></header><div class="account-shift-editor-fields"><label>Entrada${bnwHourMarkup('data-editor-start',startDefault)}<small data-start-day></small><button type="button" data-align-start>Igualar entrada del turno</button></label><label>Salida${bnwHourMarkup('data-editor-end',endDefault)}<small data-end-day></small><button type="button" data-align-end>Igualar salida del turno</button></label><label class="account-duration-control">Tiempo a trabajar<div><button type="button" data-duration-minus aria-label="Restar una hora">−</button><output data-duration></output><button type="button" data-duration-plus aria-label="Sumar una hora">+</button></div></label></div><footer><button type="button" class="btn secondary" data-shift-cancel>Cancelar</button><button type="button" class="btn primary" data-shift-save>Guardar</button></footer></form>`;
+  dialog.innerHTML=`<form method="dialog"><header><div><h3>${esc(accountWeekdayNames.get(Number(period.weekday)))} · Turno ${Number(period.period_order)}</h3><p class="meta">Horario del local: ${accountClockValue(open)}–${accountClockValue(close)}${close>=1440?' · día siguiente':''}</p></div></header><div class="account-shift-editor-fields"><label>Entrada${bnwHourMarkup('data-editor-start',startDefault)}<small data-start-day></small><button type="button" data-align-start>Igualar entrada del turno</button></label><label>Salida${bnwHourMarkup('data-editor-end',endDefault)}<small data-end-day></small><button type="button" data-align-end>Igualar salida del turno</button></label><label class="account-duration-control">Tiempo a trabajar<div><button type="button" data-duration-minus aria-label="Restar 10 minutos">−</button><output data-duration></output><button type="button" data-duration-plus aria-label="Sumar 10 minutos">+</button></div></label></div><footer><button type="button" class="btn secondary" data-shift-cancel>Cancelar</button><button type="button" class="btn primary" data-shift-save>Guardar</button></footer></form>`;
   document.body.append(dialog);
   const a=dialog.querySelector('[data-editor-start]'),b=dialog.querySelector('[data-editor-end]'),duration=dialog.querySelector('[data-duration]');
   const abs=el=>Number(el.dataset.absoluteMinute), set=(el,n)=>{configureBnwHour(el,el===a?open:abs(a)+10,el===a?close-10:close,n,update);};
-  const update=()=>{const x=abs(a);configureBnwHour(b,x+10,close,abs(b),update);const y=abs(b),mins=y-x;duration.textContent=mins>0?`${Math.floor(mins/60)} h ${mins%60?`${mins%60} min`:''}`:'Rango inválido';dialog.querySelector('[data-start-day]').textContent=x>=1440?'Día siguiente':'';dialog.querySelector('[data-end-day]').textContent=y>=1440?'Día siguiente':'';dialog.querySelector('[data-duration-minus]').disabled=mins<=10;dialog.querySelector('[data-duration-plus]').disabled=y>=close;};
+  const update=()=>{
+    const x=abs(a);
+    // Keep the exit inside the active interval and at least 10 minutes after entry.
+    configureBnwHour(b,x+10,close,abs(b),update);
+    const y=abs(b),mins=y-x;
+    duration.textContent=mins>0?`${Math.floor(mins/60)} h${mins%60?` ${mins%60} min`:''}`:'Rango inválido';
+    dialog.querySelector('[data-start-day]').textContent=x>=1440?'Día siguiente':'';
+    dialog.querySelector('[data-end-day]').textContent=y>=1440?'Día siguiente':'';
+    dialog.querySelector('[data-duration-minus]').disabled=y-10<x+10;
+    dialog.querySelector('[data-duration-plus]').disabled=y+10>close;
+  };
   configureBnwHour(a,open,close-10,Math.max(open,Math.min(close-10,startDefault)),()=>update());
   configureBnwHour(b,abs(a)+10,close,Math.max(abs(a)+10,Math.min(close,endDefault)),update);update();
   dialog.addEventListener('click',event=>{if(!event.target.closest('[data-bnw-hour]'))dialog.querySelectorAll('.bnw-hour-menu:not([hidden])').forEach(menu=>{menu.hidden=true;menu.closest('[data-bnw-hour]').querySelector('.bnw-hour-trigger').setAttribute('aria-expanded','false')})});
   dialog.querySelector('[data-align-start]').onclick=()=>set(a,open);dialog.querySelector('[data-align-end]').onclick=()=>set(b,close);
-  dialog.querySelector('[data-duration-minus]').onclick=()=>set(b,Math.max(abs(a)+10,abs(b)-60));dialog.querySelector('[data-duration-plus]').onclick=()=>set(b,Math.min(close,abs(b)+60));
+  dialog.querySelector('[data-duration-minus]').onclick=()=>set(b,abs(b)-10);dialog.querySelector('[data-duration-plus]').onclick=()=>set(b,abs(b)+10);
   const closeDialog=()=>{dialog.close();dialog.remove();};
   dialog.querySelector('[data-shift-cancel]').onclick=closeDialog;
   dialog.querySelector('[data-shift-save]').onclick=()=>{const x=abs(a),y=abs(b);if(x<open||x>=close||y-x<10||y>close){toast('La salida debe estar al menos 10 minutos después de la entrada y dentro del horario del turno.');return;}startInput.value=accountClockValue(x);endInput.value=accountClockValue(y);cb.checked=true;card.classList.add('is-selected');card.querySelector('[data-edit-shift]').classList.add('is-assigned');renderAssignedShiftList(form);onChange();closeDialog();};
