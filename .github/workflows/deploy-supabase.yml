@@ -94,14 +94,19 @@ jobs:
           fi
           echo "::add-mask::${storage_key}"
           for filename in bw-notificacion.wav bw-pago-completado.wav; do
-            curl --fail --silent --show-error --request POST \
+            response_file="$RUNNER_TEMP/storage-upload-response.json"
+            upload_status=$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" --request POST \
               "https://${SUPABASE_PROJECT_REF}.supabase.co/storage/v1/object/app-sounds/${filename}" \
               --header "apikey: ${storage_key}" \
               --header "Content-Type: audio/wav" \
               --header "Cache-Control: max-age=31536000" \
               --header "x-upsert: true" \
-              --data-binary "@assets/sounds/${filename}" \
-              --output /dev/null
+              --data-binary "@assets/sounds/${filename}")
+            if [[ ! "$upload_status" =~ ^2[0-9][0-9]$ ]]; then
+              upload_error=$(jq -r '.message // .error // .statusCode // "Storage upload rejected"' "$response_file" 2>/dev/null || true)
+              echo "Storage upload failed for ${filename} (HTTP ${upload_status}): ${upload_error}"
+              exit 1
+            fi
             echo "Uploaded ${filename} to the public app-sounds bucket."
           done
       - name: Deploy Edge Functions
