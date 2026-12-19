@@ -160,10 +160,21 @@ Deno.serve(async (req) => {
 
   const validateLocation = async (value: unknown, required: boolean) => {
     if (!value) return required ? null : "";
-    if (typeof value !== "string") return null;
-    const { data, error } = await admin.from("locations").select("id")
-      .eq("id", value).eq("restaurant_id", restaurantId).eq("is_active", true).maybeSingle();
-    return error || !data ? null : data.id;
+    if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) return null;
+    const { data, error } = await admin.from("locations").select("id,restaurant_id,is_active")
+      .eq("id", value).maybeSingle();
+    if (error) {
+      console.error("staff_admin_location_lookup_failed", { message: error.message, locationId: value });
+      return null;
+    }
+    if (!data || data.restaurant_id !== restaurantId || data.is_active !== true) {
+      console.warn("staff_admin_location_rejected", {
+        found: Boolean(data), belongsToRestaurant: data?.restaurant_id === restaurantId,
+        active: data?.is_active === true, locationId: value,
+      });
+      return null;
+    }
+    return data.id;
   };
 
   if (action === "create") {
