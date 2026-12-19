@@ -2127,8 +2127,8 @@ function openAccountShiftEditor(form, card, onChange) {
     const x=abs(a);
     // Keep the exit inside the active interval and at least 10 minutes after entry.
     configureBnwHour(b,x+10,close,abs(b),update);
-    const y=abs(b),mins=y-x;
-    duration.textContent=mins>0?`${Math.floor(mins/60)} H ${mins%60} mins`:'0 H 0 mins';
+    const y=abs(b),mins=Math.max(0,y-x),hours=Math.floor(mins/60),remainingMinutes=mins%60;
+    duration.textContent=`${hours} H ${remainingMinutes} mins`;
     dialog.querySelector('[data-start-day]').textContent=x>=1440?'Día siguiente':'';
     dialog.querySelector('[data-end-day]').textContent=y>=1440?'Día siguiente':'';
     dialog.querySelector('[data-duration-minus]').disabled=y-10<x+10;
