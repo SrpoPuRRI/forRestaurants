@@ -1996,10 +1996,10 @@ function accountWorkflowIsComplete(config) {
   for (const assignment of config.shift_assignments) {
     const period = (location.location_hours || []).find((item) => item.id === assignment.location_hour_id && !item.closed);
     const start = Number(assignment.work_start_minute), duration = Number(assignment.work_minutes);
-    if (!period || !period.opens_at || !period.closes_at || !Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) return false;
+    if (!period || !period.opens_at || !period.closes_at || !Number.isFinite(start) || !Number.isFinite(duration) || duration < 10) return false;
     const open = Number(String(period.opens_at).slice(0, 2)) * 60 + Number(String(period.opens_at).slice(3, 5));
     const close = open + locationShiftMinutes(period);
-    if (start < open || start + duration > close) return false;
+    if (start < open || start + duration > close || close - open < 20) return false;
     weeklyMinutes += duration;
   }
   const rate = config.hourly_rate;
@@ -2089,6 +2089,20 @@ function renderAssignedShiftList(form) {
   const total=selected.reduce((sum,cb)=>{const card=cb.closest('[data-account-shift-card]'),p=(location?.location_hours||[]).find(x=>x.id===cb.value);return sum+(p?accountShiftAbsoluteMinute(p,card.querySelector('[data-work-end]').value)-accountShiftAbsoluteMinute(p,card.querySelector('[data-work-start]').value):0)},0),rate=form.querySelector('[name="hourly_rate"]')?.value,weeklyPay=rate!==undefined&&rate!==''?Number(rate)*total/60:null;
   out.innerHTML=`<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total/60)} horas semanales</span><span>${rate?`Tarifa: ${Number(rate).toFixed(2)} soles por hora`:'Tarifa: Sin tarifa definida'}</span><span>${weeklyPay===null?'Pago semanal: Sin tarifa definida':`Pago semanal: ${weeklyPay.toFixed(2)} soles`}</span></div>`;
 }
+function bnwHourMarkup(selector, value) {
+  return `<div class="bnw-hour" data-bnw-hour><button type="button" class="bnw-hour-trigger" aria-haspopup="listbox" aria-expanded="false"><span data-bnw-hour-value>${esc(accountClockValue(value))}</span><span class="bnw-hour-day" data-bnw-hour-day hidden></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button><div class="bnw-hour-menu bnwCssSCroll" role="listbox" hidden></div><input type="hidden" ${selector} value="${esc(accountClockValue(value))}" data-absolute-minute="${Number(value)}"></div>`;
+}
+function configureBnwHour(input, min, max, selected, onChange) {
+  const root=input?.closest("[data-bnw-hour]"); if(!root)return;
+  const trigger=root.querySelector(".bnw-hour-trigger"),menu=root.querySelector(".bnw-hour-menu"),valueNode=root.querySelector("[data-bnw-hour-value]"),dayNode=root.querySelector("[data-bnw-hour-day]");
+  const points=min<=max?[min]:[];for(let minute=Math.ceil(min/10)*10;minute<=max;minute+=10)if(!points.includes(minute))points.push(minute);if(max>=min&&!points.includes(max))points.push(max);
+  const safe=Math.max(min,Math.min(max,selected));
+  input.value=accountClockValue(safe);input.dataset.absoluteMinute=String(safe);
+  valueNode.textContent=accountClockValue(safe);dayNode.hidden=safe<1440;dayNode.textContent=safe>=1440?"+1 día":"";
+  menu.innerHTML=points.map(minute=>`<button type="button" role="option" aria-selected="${minute===safe}" class="bnw-hour-option ${minute===safe?"is-selected":""} ${minute>=1440?"is-next-day":""}" data-bnw-minute="${minute}"><span>${accountClockValue(minute)}</span>${minute>=1440?'<small>día siguiente</small>':""}</button>`).join("")||'<p class="bnw-hour-empty">No hay horas disponibles.</p>';
+  trigger.onclick=()=>{const opening=menu.hidden;document.querySelectorAll(".bnw-hour-menu:not([hidden])").forEach(other=>{other.hidden=true;other.closest("[data-bnw-hour]")?.querySelector(".bnw-hour-trigger")?.setAttribute("aria-expanded","false")});menu.hidden=!opening;trigger.setAttribute("aria-expanded",String(opening));};
+  menu.onclick=event=>{const option=event.target.closest("[data-bnw-minute]");if(!option)return;const minute=Number(option.dataset.bnwMinute);menu.hidden=true;trigger.setAttribute("aria-expanded","false");onChange(minute);trigger.focus({preventScroll:true});};
+}
 function openAccountShiftEditor(form, card, onChange) {
   const cb=card.querySelector('[data-account-shift-select]'), location=s.locations.find(l=>l.id===form.querySelector('[data-account-workflow-location]')?.value), period=(location?.location_hours||[]).find(p=>p.id===cb.value);
   if(!period)return;
@@ -2096,18 +2110,20 @@ function openAccountShiftEditor(form, card, onChange) {
     startInput=card.querySelector('[data-work-start]'), endInput=card.querySelector('[data-work-end]'),
     startDefault=wasAssigned?accountShiftAbsoluteMinute(period,startInput.value):open,
     endDefault=wasAssigned?accountShiftAbsoluteMinute(period,endInput.value):Math.min(close,open+480);
-  const dialog=document.createElement('dialog'); dialog.className='password-dialog account-shift-editor';
-  dialog.innerHTML=`<form method="dialog"><header><div><h3>${esc(accountWeekdayNames.get(Number(period.weekday)))} · Turno ${Number(period.period_order)}</h3><p class="meta">Horario del local: ${accountClockValue(open)}–${accountClockValue(close)}${close>=1440?' · día siguiente':''}</p></div><button type="button" data-shift-close class="location-editor-icon-close" aria-label="Cerrar">×</button></header><div class="account-shift-editor-fields"><label>Entrada<input type="time" step="60" data-editor-start value="${accountClockValue(startDefault)}"><small data-start-day></small><button type="button" data-align-start>Igualar entrada del turno</button></label><label>Salida<input type="time" step="60" data-editor-end value="${accountClockValue(endDefault)}"><small data-end-day></small><button type="button" data-align-end>Igualar salida del turno</button></label><label class="account-duration-control">Tiempo a trabajar<div><button type="button" data-duration-minus aria-label="Restar una hora">−</button><output data-duration></output><button type="button" data-duration-plus aria-label="Sumar una hora">+</button></div></label></div><footer><button type="button" class="btn secondary" data-shift-cancel>Cancelar</button><button type="button" class="btn primary" data-shift-save>Guardar</button></footer></form>`;
+  const dialog=document.createElement('dialog'); dialog.className='password-dialog account-shift-editor bnwCssSCroll';
+  dialog.innerHTML=`<form method="dialog"><header><div><h3>${esc(accountWeekdayNames.get(Number(period.weekday)))} · Turno ${Number(period.period_order)}</h3><p class="meta">Horario del local: ${accountClockValue(open)}–${accountClockValue(close)}${close>=1440?' · día siguiente':''}</p></div><button type="button" data-shift-close class="location-editor-icon-close" aria-label="Cerrar">×</button></header><div class="account-shift-editor-fields"><label>Entrada${bnwHourMarkup('data-editor-start',startDefault)}<small data-start-day></small><button type="button" data-align-start>Igualar entrada del turno</button></label><label>Salida${bnwHourMarkup('data-editor-end',endDefault)}<small data-end-day></small><button type="button" data-align-end>Igualar salida del turno</button></label><label class="account-duration-control">Tiempo a trabajar<div><button type="button" data-duration-minus aria-label="Restar una hora">−</button><output data-duration></output><button type="button" data-duration-plus aria-label="Sumar una hora">+</button></div></label></div><footer><button type="button" class="btn secondary" data-shift-cancel>Cancelar</button><button type="button" class="btn primary" data-shift-save>Guardar</button></footer></form>`;
   document.body.append(dialog);
   const a=dialog.querySelector('[data-editor-start]'),b=dialog.querySelector('[data-editor-end]'),duration=dialog.querySelector('[data-duration]');
-  const abs=el=>{let n=Number(el.value.slice(0,2))*60+Number(el.value.slice(3,5));if(period.ends_next_day&&n<open%1440)n+=1440;return n;}, set=(el,n)=>el.value=accountClockValue(n);
-  const update=()=>{const x=abs(a),y=abs(b),mins=y-x;duration.textContent=mins>0?`${Math.floor(mins/60)} h ${mins%60?`${mins%60} min`:''}`:'Rango inválido';dialog.querySelector('[data-start-day]').textContent=x>=1440?'Día siguiente':'';dialog.querySelector('[data-end-day]').textContent=y>=1440?'Día siguiente':'';};
-  a.addEventListener('input',update);b.addEventListener('input',update);
-  dialog.querySelector('[data-align-start]').onclick=()=>{set(a,open);update();};dialog.querySelector('[data-align-end]').onclick=()=>{set(b,close);update();};
-  dialog.querySelector('[data-duration-minus]').onclick=()=>{set(b,Math.max(abs(a)+15,abs(b)-60));update();};dialog.querySelector('[data-duration-plus]').onclick=()=>{set(b,Math.min(close,abs(b)+60));update();};
+  const abs=el=>Number(el.dataset.absoluteMinute), set=(el,n)=>{configureBnwHour(el,el===a?open:abs(a)+10,el===a?close-10:close,n,update);};
+  const update=()=>{const x=abs(a),y=abs(b),mins=y-x;duration.textContent=mins>0?`${Math.floor(mins/60)} h ${mins%60?`${mins%60} min`:''}`:'Rango inválido';dialog.querySelector('[data-start-day]').textContent=x>=1440?'Día siguiente':'';dialog.querySelector('[data-end-day]').textContent=y>=1440?'Día siguiente':'';configureBnwHour(b,x+10,close,Math.max(y,x+10),update);};
+  configureBnwHour(a,open,close-10,Math.max(open,Math.min(close-10,startDefault)),()=>update());
+  configureBnwHour(b,abs(a)+10,close,Math.max(abs(a)+10,Math.min(close,endDefault)),update);update();
+  dialog.addEventListener('click',event=>{if(!event.target.closest('[data-bnw-hour]'))dialog.querySelectorAll('.bnw-hour-menu:not([hidden])').forEach(menu=>{menu.hidden=true;menu.closest('[data-bnw-hour]').querySelector('.bnw-hour-trigger').setAttribute('aria-expanded','false')})});
+  dialog.querySelector('[data-align-start]').onclick=()=>set(a,open);dialog.querySelector('[data-align-end]').onclick=()=>set(b,close);
+  dialog.querySelector('[data-duration-minus]').onclick=()=>set(b,Math.max(abs(a)+10,abs(b)-60));dialog.querySelector('[data-duration-plus]').onclick=()=>set(b,Math.min(close,abs(b)+60));
   const closeDialog=()=>{dialog.close();dialog.remove();};
   dialog.querySelector('[data-shift-close]').onclick=closeDialog;dialog.querySelector('[data-shift-cancel]').onclick=closeDialog;
-  dialog.querySelector('[data-shift-save]').onclick=()=>{const x=abs(a),y=abs(b);if(x<open||x>=close||y<=x||y>close){toast('La entrada y salida deben quedar dentro del horario del turno.');return;}startInput.value=accountClockValue(x);endInput.value=accountClockValue(y);cb.checked=true;card.classList.add('is-selected');const value=card.querySelector('.account-shift-choice-value');value.innerHTML=`${accountClockValue(x)}–${accountClockValue(y)}${y>=1440?' · día siguiente':''} <b>✎</b>`;card.querySelector('[data-edit-shift]').classList.add('is-assigned');renderAssignedShiftList(form);onChange();closeDialog();};
+  dialog.querySelector('[data-shift-save]').onclick=()=>{const x=abs(a),y=abs(b);if(x<open||x>=close||y-x<10||y>close){toast('La salida debe estar al menos 10 minutos después de la entrada y dentro del horario del turno.');return;}startInput.value=accountClockValue(x);endInput.value=accountClockValue(y);cb.checked=true;card.classList.add('is-selected');card.querySelector('[data-edit-shift]').classList.add('is-assigned');renderAssignedShiftList(form);onChange();closeDialog();};
   dialog.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});dialog.showModal();update();
 }
 function bindAccountShiftPicker(form, onChange = () => {}) {
@@ -2138,8 +2154,8 @@ function collectAccountShiftAssignments(form) {
     const openMinute = Number(card.dataset.periodOpen), closeMinute = Number(card.dataset.periodClose);
     if (startMinute === null || startMinute < openMinute || startMinute >= closeMinute)
       return { assignments, error: "La hora de entrada debe estar dentro del horario abierto de la sede." };
-    if (endMinute === null || endMinute <= startMinute || endMinute > closeMinute)
-      return { assignments, error: "La salida asignada debe ser posterior a la entrada y no superar el cierre del horario." };
+    if (endMinute === null || endMinute - startMinute < 10 || endMinute > closeMinute)
+      return { assignments, error: "La salida asignada debe estar al menos 10 minutos después de la entrada y no superar el cierre del horario." };
     assignments.push({ location_hour_id: checkbox.value, work_start_minute: startMinute, work_minutes: endMinute - startMinute });
   }
   const weeklyMinutes = assignments.reduce((sum, item) => sum + item.work_minutes, 0);
@@ -2853,6 +2869,8 @@ function collectLocationHours(form) {
     if (periods.some((period) => !period.opens_at || !period.closes_at)) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: cada horario necesita entrada y salida.`);
     for (const period of periods) {
       if (period.startMinute == null || period.endMinute == null) continue;
+      const duration = period.ends_next_day ? 1440 - period.startMinute + period.endMinute : period.endMinute - period.startMinute;
+      if (duration < 20) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: cada turno debe durar al menos 20 minutos.`);
       if (period.startMinute === period.endMinute) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: entrada y salida no pueden ser iguales.`);
       else if (!period.ends_next_day && period.startMinute >= period.endMinute) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: la salida debe ser posterior a la entrada o marcar “termina al día siguiente”.`);
     }
@@ -3153,6 +3171,8 @@ function editLocationDialog(location = null) {
         ? "Ese cambio dejaría la jornada de una cuenta fuera del horario de la sede. Ajusta primero las entradas y salidas asignadas."
         : locationError?.message?.includes("location_daily_shift_limit_exceeded")
         ? "Cada día puede tener hasta seis turnos. Los que cruzan medianoche cuentan también para el día siguiente."
+        : locationError?.message?.includes("location_shift_minimum_duration")
+        ? "Cada turno debe durar al menos 20 minutos."
         : locationError?.message?.includes("location_schedule_invalid")
         ? "Revisa los horarios abiertos: define entrada y salida, evita cruces y marca si terminan al día siguiente."
         : locationError?.code === "23505"

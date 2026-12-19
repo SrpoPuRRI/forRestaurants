@@ -334,8 +334,11 @@
 
 .account-workflow-dialog .location-week-event.account-workflow-week-event{display:grid;align-content:start;justify-items:start;gap:5px;min-width:0;padding:5px 6px;text-align:left;cursor:pointer}
 .account-workflow-controls .account-shift-options{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;max-height:none;overflow:visible;padding:0;scrollbar-width:auto;overscroll-behavior:auto}
+.account-workflow-controls .account-available-list,.account-workflow-controls .account-assigned-list{max-height:none;overflow:visible;padding:2px 0}
+.account-workflow-controls .account-assigned-table-wrap{max-height:none;overflow-x:auto;overflow-y:visible}
+.account-workflow-controls .account-shift-day-tabs,.account-workflow-controls .account-assigned-table-wrap{overscroll-behavior-x:contain;overscroll-behavior-y:auto}
 .account-workflow-controls .account-schedule-box{min-width:0;padding:12px;border:1px solid var(--line);border-radius:13px;background:color-mix(in srgb,var(--ink) 3%,var(--white))}
-.account-workflow-controls .account-shifts-location-prompt{display:flex;width:100%;min-height:64px;align-items:center;justify-content:center;text-align:center;font:inherit;cursor:pointer;transition:border-color .16s,background .16s,color .16s,transform .16s}
+.account-workflow-controls .account-shifts-location-prompt{display:flex;width:100%;min-height:64px;align-items:center;justify-content:center;background:color-mix(in srgb,var(--ink) 4%,var(--white));color:var(--muted);text-align:center;font:inherit;cursor:pointer;transition:border-color .16s,background .16s,color .16s,transform .16s}
 .account-workflow-controls .account-shifts-location-prompt:hover,.account-workflow-controls .account-shifts-location-prompt:focus-visible{border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 9%,var(--white));color:var(--ink);transform:translateY(-1px);outline:none}
 .account-workflow-controls .account-schedule-location{width:100%;min-height:42px;margin:0 0 8px;padding:8px 10px;text-align:left;cursor:pointer;transition:border-color .16s,background .16s}
 .account-workflow-controls .account-schedule-location:hover{border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 8%,var(--white))}
@@ -349,6 +352,19 @@
 .account-location-option{display:grid;gap:3px;min-height:50px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
 .account-location-option:hover,.account-location-option.is-selected{border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 10%,var(--white))}
 .account-location-option small{color:var(--muted);font-size:11px}
+.account-shift-editor-fields>label{position:relative;min-width:0;background:color-mix(in srgb,var(--ink) 4%,var(--white));color:var(--ink)}
+.bnw-hour{position:relative;min-width:0}
+.bnw-hour-trigger{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums;cursor:pointer}
+.bnw-hour-trigger:hover,.bnw-hour-trigger[aria-expanded="true"]{border-color:var(--gold,var(--coffee));box-shadow:0 0 0 2px color-mix(in srgb,var(--gold,var(--coffee)) 18%,transparent)}
+.bnw-hour-trigger svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+.bnw-hour-day{padding:3px 5px;border:1px solid color-mix(in srgb,var(--gold,var(--coffee)) 56%,var(--line));border-radius:5px;background:color-mix(in srgb,var(--gold,var(--coffee)) 22%,var(--white));color:var(--ink);font-size:9px;font-weight:800;white-space:nowrap}
+.bnw-hour-menu{position:absolute;z-index:20;top:calc(100% + 5px);right:0;left:0;display:grid;max-height:min(220px,36dvh);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);box-shadow:0 12px 30px #0003;overscroll-behavior:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--gold,var(--coffee)) 65%,var(--line)) transparent}
+.bnw-hour-menu[hidden]{display:none}
+.bnw-hour-option{display:flex;min-height:36px;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border:0;border-radius:6px;background:transparent;color:var(--ink);text-align:left;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer}
+.bnw-hour-option:hover,.bnw-hour-option.is-selected{background:color-mix(in srgb,var(--coffee) 12%,var(--white))}
+.bnw-hour-option.is-next-day small{padding:3px 5px;border-radius:5px;background:color-mix(in srgb,var(--gold,var(--coffee)) 22%,var(--white));color:var(--ink);font-size:9px;font-weight:800}
+.bnw-hour-empty{margin:0;padding:8px;color:var(--muted);font-size:11px}
+@media(max-width:700px){.account-workflow-controls .account-shift-options{grid-template-columns:minmax(0,1fr)}.account-shift-editor{width:min(420px,calc(100% - 20px));padding:14px}.account-shift-editor-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.account-shift-editor-fields>label{padding:9px}.account-shift-editor-fields>label:last-child{grid-column:1/-1}.bnw-hour-menu{max-height:min(190px,32dvh)}}
 .account-workflow-dialog .location-week-event.account-workflow-week-event.is-selected{z-index:3;border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 20%,var(--white));box-shadow:0 0 0 1px color-mix(in srgb,var(--coffee) 38%,transparent)}
 .account-workflow-dialog .location-week-event.account-workflow-week-event:hover{z-index:4;border-color:var(--coffee);box-shadow:0 2px 9px #0003}
 .account-custom-roles{margin-top:12px;padding:14px;border:1px solid color-mix(in srgb,var(--line) 78%,transparent);border-radius:14px;background:color-mix(in srgb,var(--ink) 5%,var(--white));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--white) 4%,transparent)}
