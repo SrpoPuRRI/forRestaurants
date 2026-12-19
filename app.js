@@ -739,7 +739,7 @@ async function submitLogin() {
     if (s.mustChangePassword) {
       s.page = "account";
       render();
-      changePassword(true);
+      changePasswordForm(true);
       return;
     }
     s.page = "orders";
@@ -781,7 +781,7 @@ async function initializeApp() {
   }
   if (s.user && !s.mustChangePassword && !s.restaurantSuspended) await loadAccounts();
   render();
-  if (s.user && s.mustChangePassword) changePassword(true);
+  if (s.user && s.mustChangePassword) changePasswordForm(true);
   if (s.user) { orderFlow.enter(s.page); if (!s.mustChangePassword) startAttendanceWatchers(); }
   supabase.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_OUT" && s.user) {
@@ -1371,7 +1371,8 @@ function account() {
             "</button>"
           : "",
         editAction =
-          !isHistorical && s.role === "Administrador" && a.is_active
+          !isHistorical && s.role === "Administrador" && a.is_active &&
+          (a.role !== "admin" || self)
             ? '<button class="rowaction" data-edit-account="' +
               a.auth_user_id +
               '">Editar</button>'
@@ -1451,8 +1452,8 @@ function account() {
     ? `<button class="btn secondary account-quick-action" id="edit-account-date" type="button" aria-label="Elegir fecha" title="Elegir fecha">${actionIcon('<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M7.5 13h2m3 0h2m-7 4h2"/>')}<span>Elegir fecha</span></button>`
     : "";
   const accountActions = s.role === "Administrador"
-    ? `<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button>${dateAction}<button class="btn primary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`
-    : `<button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`;
+    ? `<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button>${dateAction}<button class="btn primary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Administrar contraseña" title="Administrar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Administrar contraseña</span></button>`
+    : `<button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Administrar contraseña" title="Administrar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Administrar contraseña</span></button>`;
   return (
     '<section class="page-head account-page-head"><div><div class="eyebrow">Perfil y equipo</div><h1>' +
     (emp ? "Tu cuenta y equipo" : "Cuentas y equipo") +
@@ -1832,6 +1833,10 @@ function accountRoleSelectorMarkup(selectedIds = [], includeAdminToggle = true) 
   return `${includeAdminToggle ? `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin" ${adminSelected ? "checked" : ""}><i aria-hidden="true"></i></label>` : ""}<div class="account-custom-roles" ${adminSelected ? "hidden" : ""}><p class="meta">Elige los roles que necesita esta persona. Puedes combinar varios. Si marcas todos, se asignará el rol Empleado.</p>${customRoles ? `<div class="account-role-options">${customRoles}</div>` : '<p class="account-roles-empty">No hay roles específicos disponibles. Esta cuenta recibirá el rol Empleado, que conserva los permisos base del restaurante.</p>'}<p class="account-role-all-hint" data-role-all-hint hidden>Todos los roles están seleccionados: al guardar se asignará Empleado.</p></div>`;
 }
 
+function accountWorkflowFieldsMarkup({ roleIds = [], locationId = "", schedules = [], hourlyRate = null } = {}) {
+  return `<fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup(roleIds, false)}</fieldset><label class="dialog-label" data-account-workflow-location-wrap>Sede<select name="location_id" data-account-workflow-location><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}" ${location.id === locationId ? "selected" : ""}>${esc(location.name)}</option>`).join("")}</select><span class="meta" data-no-locations-message ${s.locations.length ? "hidden" : ""}>No hay sedes activas disponibles. Crea o activa una sede en “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" data-account-workflow-schedules-wrap><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div data-account-shift-options class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? `<label class="dialog-label" data-account-workflow-hourly-rate-wrap>Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" value="${hourlyRate ?? ""}" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este honorario.</span></label>` : ""}`;
+}
+
 function selectedAccountRoleIds(form) {
   const findRoleId = (key) => (s.availableRoles || []).find((role) => role.key === key)?.id;
   if (form.querySelector('[name="role_admin"]')?.checked) {
@@ -1904,11 +1909,11 @@ function accountShiftPickerMarkup(locationId, selected = []) {
   }).join("");
 }
 function renderAccountShiftPicker(form, locationId, selected = []) {
-  const list = form.querySelector("#account-shift-options");
+  const list = form.querySelector("[data-account-shift-options], #account-shift-options");
   if (list) list.innerHTML = accountShiftPickerMarkup(locationId, selected);
 }
 function bindAccountShiftPicker(form, onChange = () => {}) {
-  const location = form.querySelector('[name="location_id"]');
+  const location = form.querySelector('[data-account-workflow-location], [name="location_id"]');
   location?.addEventListener("change", () => { renderAccountShiftPicker(form, location.value, []); onChange(); });
   const syncCard = (card) => {
     const selected = card.querySelector("[data-account-shift-select]").checked;
@@ -1930,7 +1935,7 @@ function bindAccountShiftPicker(form, onChange = () => {}) {
     card.dataset.validWindow = String(validStart && validEnd && duration > 0);
     return { startMinute, endMinute, duration, valid: validStart && validEnd && duration > 0 };
   };
-  form.querySelector("#account-shift-options")?.addEventListener("change", (event) => {
+  form.querySelector("[data-account-shift-options], #account-shift-options")?.addEventListener("change", (event) => {
     const checkbox = event.target.closest("[data-account-shift-select]");
     const card = event.target.closest("[data-account-shift-card]");
     if (!card) return;
@@ -1941,7 +1946,7 @@ function bindAccountShiftPicker(form, onChange = () => {}) {
     syncCard(card);
     onChange();
   });
-  form.querySelector("#account-shift-options")?.addEventListener("click", (event) => {
+  form.querySelector("[data-account-shift-options], #account-shift-options")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-copy-start],[data-copy-end]");
     if (!button) return;
     const card = button.closest("[data-account-shift-card]");
@@ -1950,7 +1955,7 @@ function bindAccountShiftPicker(form, onChange = () => {}) {
     syncCard(card);
     onChange();
   });
-  form.querySelector("#account-shift-options")?.addEventListener("input", (event) => {
+  form.querySelector("[data-account-shift-options], #account-shift-options")?.addEventListener("input", (event) => {
     const card = event.target.closest("[data-account-shift-card]");
     if (!card) return;
     if (event.target.matches("[data-work-start],[data-work-end]")) { syncCard(card); onChange(); }
@@ -1992,6 +1997,9 @@ function accountShiftErrorMessage(code) {
     employee_hourly_rate_save_failed: "No se pudo guardar el pago por hora. Inténtalo de nuevo.",
     account_shift_assignments_save_failed: "No se pudieron guardar los horarios de la cuenta.",
     account_shift_assignments_clear_failed: "No se pudieron quitar los horarios de la cuenta.",
+    cannot_edit_another_admin: "No puedes editar la cuenta de otro administrador.",
+    admin_account_role_is_immutable: "La cuenta administradora no se puede degradar ni cambiar de rol.",
+    password_reset_for_self_only: "Solo puedes restablecer la contraseña de tu propia cuenta.",
   };
   return messages[code] || code;
 }
@@ -2002,62 +2010,85 @@ function isAdminRoleSelection(form) {
 
 // Abre el formulario para editar una cuenta existente.
 function editAccountDialog(account) {
+  const isAdmin = account.role === "admin",
+    isSelf = account.auth_user_id === s.authUserId;
+  if (s.role !== "Administrador" || (isAdmin && !isSelf) || !account.is_active) return;
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup(account.role_ids || [])}</fieldset><label class="dialog-label" id="edit-account-location-wrap">Sede<select name="location_id" id="edit-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}" ${location.id === account.location_id ? "selected" : ""}>${esc(location.name)}</option>`).join("")}</select></label><fieldset class="dialog-label account-shifts-field" id="edit-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? `<label class="dialog-label" id="edit-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" value="${account.hourly_rate ?? ""}" placeholder="Sin configurar"><span class="meta">Visible solo para el Administrador y la persona a quien corresponde.</span></label>` : ""}<button type="button" class="btn secondary" id="reset-account-password">Restablecer contraseña</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
+  const workflowMarkup = isAdmin ? "" : `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn secondary account-workflow-trigger" data-account-workflow-toggle aria-expanded="false" aria-controls="edit-account-workflow">Configurar flujo de trabajo de este colaborador</button><section class="account-workflow-panel" id="edit-account-workflow" hidden>${accountWorkflowFieldsMarkup({ roleIds: account.role_ids || [], locationId: account.location_id || "", hourlyRate: account.hourly_rate })}</section>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label>${isAdmin ? `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Tu cuenta conserva el acceso administrativo</small></span><input type="checkbox" name="role_admin" checked disabled><i aria-hidden="true"></i></label>` : workflowMarkup}<p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form"),
-    wrap = f.querySelector("#edit-account-location-wrap"),
-    site = f.querySelector("#edit-account-location"),
-    scheduleWrap = f.querySelector("#edit-account-schedules-wrap"),
-    hourlyRateWrap = f.querySelector("#edit-account-hourly-rate-wrap"),
+    site = f.querySelector("[data-account-workflow-location]"),
+    workflowButton = f.querySelector("[data-account-workflow-toggle]"),
+    workflowPanel = f.querySelector("#edit-account-workflow"),
     save = f.querySelector("#save-account");
+  let workflowExpanded = false;
+  workflowButton?.addEventListener("click", () => {
+    workflowExpanded = !workflowExpanded;
+    workflowPanel.hidden = !workflowExpanded || isAdminRoleSelection(f);
+    workflowButton.setAttribute("aria-expanded", String(workflowExpanded));
+    workflowButton.textContent = workflowExpanded ? "Ocultar flujo de trabajo" : "Configurar flujo de trabajo de este colaborador";
+    if (workflowExpanded) workflowPanel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
   const updateFields = () => {
-    const selectedAdmin = isAdminRoleSelection(f);
-    wrap.hidden = selectedAdmin;
-    site.required = !selectedAdmin;
-    scheduleWrap.hidden = selectedAdmin;
-    if (hourlyRateWrap) hourlyRateWrap.hidden = selectedAdmin;
+    const selectedAdmin = isAdmin || isAdminRoleSelection(f),
+      roleIds = isAdmin ? account.role_ids || [] : selectedAccountRoleIds(f),
+      complete = selectedAdmin || Boolean(roleIds.length && site?.value && !collectAccountShiftAssignments(f).error);
+    if (site) site.required = !selectedAdmin;
+    if (workflowButton) {
+      workflowButton.hidden = selectedAdmin;
+      workflowButton.classList.toggle("is-configured", complete);
+      workflowPanel.hidden = selectedAdmin || !workflowExpanded;
+    }
     const weekly = [...f.querySelectorAll("[data-account-shift-select]:checked")].reduce((sum, checkbox) => {
       const card=checkbox.closest("[data-account-shift-card]"), minutes=Number(card.querySelector("[data-account-shift-derived] b")?.textContent || 0);
       return sum + minutes;
     },0);
     const warning=f.querySelector("[data-weekly-warning]"); if(warning) warning.hidden=weekly<=48*60;
-    const mayRemainUnassigned = !account.schedules?.length && Boolean(site.value) && site.value === account.location_id;
-    save.disabled = !selectedAdmin && (!site.value || (!mayRemainUnassigned && collectAccountShiftAssignments(f).error));
+    save.disabled = !f.elements.display_name.value.trim();
   };
-  bindAccountRoleSelector(f, updateFields);
-  bindAccountShiftPicker(f, updateFields);
-  renderAccountShiftPicker(f, account.location_id, account.schedules || []);
+  if (!isAdmin) {
+    bindAccountRoleSelector(f, updateFields);
+    bindAccountShiftPicker(f, updateFields);
+    renderAccountShiftPicker(f, account.location_id, account.schedules || []);
+    site?.addEventListener("change", updateFields);
+  }
   updateFields();
-  f.querySelector("#reset-account-password").addEventListener("click", () =>
-    resetAccountPasswordDialog(account),
-  );
   d.showModal();
   f.addEventListener("submit", async (e) => {
     if (e.submitter?.id !== "save-account") return;
     e.preventDefault();
     const err = f.querySelector(".password-error"),
       name = new FormData(f).get("display_name").trim(),
-      roleIds = selectedAccountRoleIds(f),
-      adminSelected = isAdminRoleSelection(f),
-      shiftResult = collectAccountShiftAssignments(f);
+      roleIds = isAdmin ? account.role_ids || [] : selectedAccountRoleIds(f),
+      adminSelected = isAdmin || isAdminRoleSelection(f),
+      shiftResult = adminSelected ? { assignments: [], error: "" } : collectAccountShiftAssignments(f);
     err.textContent = "";
+    const showIncompleteWorkflow = () => {
+      err.textContent = "No puedes guardar cambios porque el flujo de trabajo no se ha determinado suficientemente. Configúralo completamente.";
+      workflowExpanded = true;
+      if (workflowButton) {
+        workflowButton.setAttribute("aria-expanded", "true");
+        workflowButton.textContent = "Ocultar flujo de trabajo";
+      }
+      updateFields();
+      workflowPanel?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
     if (!name) {
       err.textContent = "Escribe el nombre de la cuenta.";
       return;
     }
     if (!roleIds.length) {
-      err.textContent = "Selecciona al menos un rol de la lista.";
+      showIncompleteWorkflow();
       return;
     }
     if (!adminSelected && !site.value) {
-      err.textContent = "Selecciona una sede para la cuenta.";
+      showIncompleteWorkflow();
       return;
     }
-    const mayRemainUnassigned = !account.schedules?.length && Boolean(site.value) && site.value === account.location_id;
-    if (!adminSelected && shiftResult.error && !mayRemainUnassigned) {
-      err.textContent = shiftResult.error;
+    if (!adminSelected && shiftResult.error) {
+      showIncompleteWorkflow();
       return;
     }
     save.disabled = true;
@@ -2067,12 +2098,14 @@ function editAccountDialog(account) {
           action: "update",
           auth_user_id: account.auth_user_id,
           display_name: name,
+          ...(isAdmin ? {} : {
           role_ids: roleIds,
           location_id: adminSelected ? null : site.value,
           shift_assignments: adminSelected ? [] : shiftResult.assignments,
           hourly_rate: adminSelected ? null : s.restaurantSettings?.employee_fee_calculation_enabled
             ? (new FormData(f).get("hourly_rate") || null)
             : undefined,
+          }),
         },
       });
       if (error || data?.error)
@@ -2090,9 +2123,13 @@ function editAccountDialog(account) {
 }
 
 function resetAccountPasswordDialog(account) {
+  if (!account || account.auth_user_id !== s.authUserId) {
+    toast("Solo puedes restablecer la contraseña de tu propia cuenta.");
+    return;
+  }
   const dialog = document.createElement("dialog");
   dialog.className = "password-dialog";
-  dialog.innerHTML = `<form method="dialog"><div class="panel-title">Restablecer contraseña</div><p class="meta">Al iniciar sesión de nuevo, la persona deberá elegir una contraseña nueva.</p><label class="dialog-label">Contraseña temporal<input name="password" type="password" minlength="6" autocomplete="new-password" required></label><label class="dialog-label">Repite la contraseña<input name="confirm" type="password" minlength="6" autocomplete="new-password" required></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="confirm-reset-password" value="save">Restablecer</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog"><div class="panel-title">Restablecer mi contraseña</div><p class="meta">Elige una contraseña temporal. La próxima vez que inicies sesión, se te pedirá que la cambies.</p><label class="dialog-label">Contraseña temporal<input name="password" type="password" minlength="6" autocomplete="new-password" required></label><label class="dialog-label">Repite la contraseña<input name="confirm" type="password" minlength="6" autocomplete="new-password" required></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="confirm-reset-password" value="save">Restablecer</button></div></form>`;
   document.body.appendChild(dialog);
   const form = dialog.querySelector("form");
   dialog.showModal();
@@ -2129,8 +2166,10 @@ function resetAccountPasswordDialog(account) {
         );
       dialog.close();
       toast(
-        "Contraseña temporal guardada. Debe cambiarla al volver a ingresar.",
+        "Contraseña temporal guardada. Deberás cambiarla al volver a ingresar.",
       );
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) toast("Cierra la sesión para volver a ingresar con la contraseña temporal.");
     } catch (requestError) {
       error.textContent =
         requestError.message || "No se pudo restablecer la contraseña.";
@@ -2239,10 +2278,10 @@ async function createAccountDialog() {
 
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn secondary account-workflow-trigger" id="configure-account-workflow" aria-expanded="false" aria-controls="new-account-workflow">Configurar flujo de trabajo de este colaborador</button><section class="account-workflow-panel" id="new-account-workflow" hidden><fieldset class="dialog-label"><legend>Roles y permisos</legend>${accountRoleSelectorMarkup([], false)}</fieldset><label class="dialog-label" id="new-account-location-wrap">Sede<select name="location_id" id="new-account-location"><option value="">Seleccionar sede</option>${s.locations.map((location) => `<option value="${esc(location.id)}">${esc(location.name)}</option>`).join("")}</select><span class="meta" id="no-locations-message" ${s.locations.length ? "hidden" : ""}>No hay sedes activas disponibles. Crea o activa una sede en “Gestionar sedes”.</span></label><fieldset class="dialog-label account-shifts-field" id="new-account-schedules-wrap"><legend>Horarios de trabajo</legend><p class="meta">Configura la jornada dentro del horario de la sede. La entrada puede coincidir con la apertura o empezar después.</p><div id="account-shift-options" class="account-shift-options"></div><small class="account-hours-warning" data-weekly-warning hidden>Este trabajador está trabajando más de 48 horas.</small></fieldset>${s.restaurantSettings?.employee_fee_calculation_enabled ? '<label class="dialog-label" id="new-account-hourly-rate-wrap">Honorario por hora (S/)<input name="hourly_rate" type="number" min="0" max="100000" step="0.01" placeholder="Opcional"><span class="meta">Solo tú y la persona a quien corresponde podrán consultar este honorario.</span></label>' : ""}</section><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn secondary account-workflow-trigger" id="configure-account-workflow" aria-expanded="false" aria-controls="new-account-workflow">Configurar flujo de trabajo de este colaborador</button><section class="account-workflow-panel" id="new-account-workflow" hidden>${accountWorkflowFieldsMarkup()}</section><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
   document.body.appendChild(d);
   const form = d.querySelector("form"),
-    locationSelect = form.querySelector("#new-account-location"),
+    locationSelect = form.querySelector("[data-account-workflow-location]"),
     workflowButton = form.querySelector("#configure-account-workflow"),
     workflowPanel = form.querySelector("#new-account-workflow"),
     adminSwitch = form.querySelector('[name="role_admin"]'),
@@ -2305,6 +2344,8 @@ async function createAccountDialog() {
       shiftResult = adminSelected ? null : collectAccountShiftAssignments(form);
     workflowButton.hidden = adminSelected;
     workflowPanel.hidden = adminSelected || !workflowExpanded;
+    const completeWorkflow = Boolean(roleIds.length && locationSelect.value && !shiftResult?.error);
+    workflowButton.classList.toggle("is-configured", completeWorkflow);
     locationSelect.required = !adminSelected;
     submit.disabled = !nameValid || !usernameValid || !passwordValid || !roleIds.length ||
       (!adminSelected && (!workflowExpanded || !s.locations.length || !locationSelect.value || shiftResult.error));
@@ -3135,8 +3176,27 @@ function deleteAccountDialog(account) {
   d.addEventListener("close", () => d.remove());
 }
 
+function changePassword() {
+  const dialog = document.createElement("dialog"),
+    ownAccount = s.accounts.find((account) => account.auth_user_id === s.authUserId) || { auth_user_id: s.authUserId };
+  dialog.className = "password-dialog account-password-manager";
+  dialog.innerHTML = `<div class="panel-title">Administrar contraseña</div><p class="meta">Estas opciones solo afectan tu propia cuenta.</p><div class="account-password-actions"><button type="button" class="btn secondary" data-own-password-change>Cambiar contraseña</button><button type="button" class="btn primary" data-own-password-reset>Restablecer contraseña</button></div><div class="dialog-actions"><button type="button" class="btn secondary" data-close-password-manager>Cerrar</button></div>`;
+  document.body.appendChild(dialog);
+  dialog.querySelector("[data-close-password-manager]").addEventListener("click", () => dialog.close());
+  dialog.querySelector("[data-own-password-change]").addEventListener("click", () => {
+    dialog.close();
+    queueMicrotask(() => changePasswordForm(false));
+  });
+  dialog.querySelector("[data-own-password-reset]").addEventListener("click", () => {
+    dialog.close();
+    queueMicrotask(() => resetAccountPasswordDialog(ownAccount));
+  });
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+}
+
 // Procesa el cambio de contraseña de la cuenta actual.
-function changePassword(required = false) {
+function changePasswordForm(required = false) {
   const d = document.createElement("dialog");
   d.className = "password-dialog";
   d.innerHTML = `<form method="dialog"><div class="panel-title">${required ? "Elige una nueva contraseña" : "Cambiar contraseña"}</div><p class="meta">Ingresa tu contraseña actual y define una nueva.</p><label class="dialog-label">Contraseña actual<input name="old" type="password" required autocomplete="current-password"></label><label class="dialog-label">Contraseña nueva<input name="next" type="password" minlength="6" required autocomplete="new-password"></label><label class="dialog-label">Repite la contraseña nueva<input name="confirm" type="password" minlength="6" required autocomplete="new-password"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-password" value="save">Guardar</button></div></form>`;
@@ -3188,8 +3248,6 @@ function changePassword(required = false) {
         if (clearError) throw clearError;
         s.mustChangePassword = false;
       }
-      let toSave = next;
-      await supabase.from("accounts").update({ passwords: toSave }).eq("auth_user_id", s.authUserId); 
       d.close();
       toast("Contraseña actualizada.");
       if (required) {

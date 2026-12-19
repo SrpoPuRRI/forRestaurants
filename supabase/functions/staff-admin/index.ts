@@ -55,12 +55,16 @@ Deno.serve(async (req) => {
   if (actorError) return reply(500, { error: "account_lookup_failed" });
   const restaurant = actor?.restaurants as any;
   const { data: adminRole } = await admin.from("roles").select("id").eq("key", "admin").maybeSingle();
-  if (!actor?.is_active || restaurant?.status !== "active" || !adminRole?.id || !(actor.role_ids || []).includes(adminRole.id))
-    return reply(403, { error: "active_restaurant_admin_required" });
+  if (!actor?.is_active || restaurant?.status !== "active")
+    return reply(403, { error: "active_restaurant_account_required" });
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return reply(400, { error: "invalid_json" }); }
   const action = String(body.action ?? "");
+  const actorIsAdmin = Boolean(adminRole?.id && (actor.role_ids || []).includes(adminRole.id));
+  const isOwnPasswordReset = action === "reset_password" && String(body.auth_user_id ?? "") === user.id;
+  if (!actorIsAdmin && !isOwnPasswordReset)
+    return reply(403, { error: "active_restaurant_admin_required" });
   const restaurantId = actor.restaurant_id;
 
   const { data: roleRows, error: rolesError } = await admin.from("roles")
@@ -214,7 +218,7 @@ Deno.serve(async (req) => {
 
   const targetId = String(body.auth_user_id ?? "");
   const { data: target, error: targetError } = await admin.from("accounts")
-    .select("auth_user_id,restaurant_id,role_ids,location_id,display_name,is_active")
+    .select("auth_user_id,restaurant_id,role_ids,location_id,display_name,is_active,must_change_password")
     .eq("auth_user_id", targetId).eq("restaurant_id", restaurantId).maybeSingle();
   if (targetError) return reply(500, { error: "account_lookup_failed" });
   if (!target) return reply(404, { error: "account_not_found" });
@@ -251,6 +255,7 @@ Deno.serve(async (req) => {
   }
 
   if (action === "reset_password") {
+    if (targetId !== user.id) return reply(403, { error: "password_reset_for_self_only" });
     const password = String(body.password ?? "");
     if (password.length < 6) return reply(400, { error: "password_min_length_6" });
     if (!target.is_active) return reply(400, { error: "inactive_account_cannot_reset_password" });
@@ -258,13 +263,28 @@ Deno.serve(async (req) => {
     if (flagError) return reply(400, { error: flagError.message });
     const { error: passwordError } = await admin.auth.admin.updateUserById(targetId, { password });
     if (passwordError) {
-      await admin.from("accounts").update({ must_change_password: false }).eq("auth_user_id", targetId);
+      await admin.from("accounts").update({ must_change_password: Boolean(target.must_change_password) }).eq("auth_user_id", targetId);
       return reply(400, { error: passwordError.message });
     }
     return reply(200, { success: true });
   }
 
   if (action === "update") {
+    if (hasAdminRole(target.role_ids || [])) {
+      if (targetId !== user.id) return reply(403, { error: "cannot_edit_another_admin" });
+      if (typeof body.role_ids !== "undefined") {
+        const roleIds = parseRoleIds(body.role_ids);
+        if (!roleIds || !hasAdminRole(roleIds) || roleIds.length !== (target.role_ids || []).length ||
+            !(target.role_ids || []).every((id: string) => roleIds.includes(id)))
+          return reply(400, { error: "admin_account_role_is_immutable" });
+      }
+      const displayName = typeof body.display_name === "string" ? body.display_name.trim() : target.display_name;
+      if (!displayName) return reply(400, { error: "display_name_required" });
+      const { error: ownAdminUpdateError } = await admin.from("accounts")
+        .update({ display_name: displayName }).eq("auth_user_id", user.id).eq("restaurant_id", restaurantId);
+      if (ownAdminUpdateError) return reply(400, { error: "account_update_failed" });
+      return reply(200, { success: true });
+    }
     const update: Record<string, unknown> = {};
     if (typeof body.display_name === "string") {
       const displayName = body.display_name.trim();
@@ -274,6 +294,8 @@ Deno.serve(async (req) => {
     if (typeof body.role_ids !== "undefined") {
       const roleIds = parseRoleIds(body.role_ids);
       if (!roleIds) return reply(400, { error: "choose_only_roles_enabled_for_restaurant" });
+      if (targetId === user.id && roleIds.some((id) => rolesById.get(id)?.key === "admin"))
+        return reply(400, { error: "admin_account_cannot_be_promoted_or_changed_through_employee_flow" });
       if (hasAdminRole(target.role_ids || []) && !hasAdminRole(roleIds)) {
         try { if (await countOtherAdmins() < 1) return reply(400, { error: "restaurant_must_keep_one_active_admin" }); }
         catch { return reply(500, { error: "admin_count_failed" }); }
