@@ -9,7 +9,7 @@ import {
 import createOrderFlow from "./order-flow.js?v=20261208-order-header-actions-v2";
 import createStatistics from "./statistics.js?v=20261207-cash-shift-stats-v1";
 import createCashier from "./cashier.js?v=20261216-culqi-observation-v1";
-import createRestaurantSettings from "./restaurant-settings.js?v=20261217-attendance-followup-v1";
+import createRestaurantSettings from "./restaurant-settings.js?v=20261218-account-create-fix";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
@@ -2323,7 +2323,6 @@ async function createAccountDialog() {
     usernameHelp.className = "username-availability";
     syncRole();
   });
-  form.querySelectorAll('[name="display_name"], [name="password"]').forEach((input) => input.addEventListener("input", syncRole));
   usernameInput.addEventListener("blur", async () => { await checkUsernameAvailability(); syncRole(); });
   let workflowExpanded = false;
   workflowButton.addEventListener("click", () => {
@@ -2350,6 +2349,7 @@ async function createAccountDialog() {
     submit.disabled = !nameValid || !usernameValid || !passwordValid || !roleIds.length ||
       (!adminSelected && (!workflowExpanded || !s.locations.length || !locationSelect.value || shiftResult.error));
   };
+  form.querySelectorAll('[name="display_name"], [name="password"]').forEach((input) => input.addEventListener("input", syncRole));
   bindAccountRoleSelector(form, syncRole);
   bindAccountShiftPicker(form, syncRole);
   renderAccountShiftPicker(form, "", []);
@@ -3627,7 +3627,20 @@ function bind() {
         if (a) deleteAccountDialog(a);
       }),
   );
-  $("#create-account")?.addEventListener("click", createAccountDialog);
+  $("#create-account")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    if (button.dataset.opening === "true") return;
+    button.dataset.opening = "true";
+    button.disabled = true;
+    try {
+      await createAccountDialog();
+    } catch (error) {
+      toast(error?.message || "No se pudo abrir la creación de cuenta. Vuelve a intentarlo.");
+    } finally {
+      delete button.dataset.opening;
+      button.disabled = false;
+    }
+  });
   $("#manage-sites")?.addEventListener("click", manageLocationsDialog);
   $("#change-password")?.addEventListener("click", changePassword);
   $("#edit-account-date")?.addEventListener("click", accountDateDialog);

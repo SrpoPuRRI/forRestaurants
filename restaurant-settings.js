@@ -13,7 +13,12 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   const openBankEditors = new Set();
   // Verify credentials through an isolated client so the active app session stays unchanged.
   const passwordVerifier = createClient(supabase.supabaseUrl, supabase.supabaseKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: "bnw-password-verifier",
+    },
   });
   const methods = [
     { key: "cash", label: "Efectivo", manual: true, automatic: false },
