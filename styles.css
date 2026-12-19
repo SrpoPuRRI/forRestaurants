@@ -2866,3 +2866,35 @@ body.connection-blocked{overflow:hidden}
 .account-password-rules>strong{color:var(--ink);font-size:11px}
 .account-password-rules ul{display:grid;gap:3px;margin:5px 0 0;padding-left:17px}
 .account-password-rules code{color:var(--ink);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:.02em}
+.location-hours-field{margin:0!important;padding:0!important;border:0!important;outline:0!important;box-shadow:none!important}
+.location-hours-field>legend{padding:0!important;font-size:16px;font-weight:800}
+.location-hours-layout{min-width:0}
+.location-period{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 38px;align-items:start;gap:9px}
+.location-period-time{min-width:0}
+.location-period-time>span{color:var(--muted);font-size:10px;font-weight:700}
+.location-period .location-next-day-toggle{grid-column:1/3;grid-row:2;display:flex;width:100%;min-height:38px;align-items:center;justify-content:center;gap:8px;padding:7px 10px;border-radius:9px;color:var(--ink);font-size:10px;font-weight:750;white-space:normal;text-align:center}
+.location-period .location-next-day-toggle.is-active{background:color-mix(in srgb,var(--coffee) 18%,var(--white));color:var(--ink);border-color:var(--coffee)}
+.location-period .location-next-day-toggle span{line-height:1.25}
+.location-period .location-period-remove{grid-column:3;grid-row:1;width:36px;height:36px;align-self:end;border-radius:9px;background:var(--white);color:var(--muted);cursor:pointer}
+.location-period .location-next-day-caption{grid-column:1/-1;margin-top:-3px;font-size:10px;line-height:1.35}
+.location-bnw-hour{display:grid;grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr) auto;align-items:center;gap:3px;min-width:0}
+.location-bnw-hour select{width:100%;min-width:0;height:39px;padding:6px 20px 6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);font-family:inherit;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.location-bnw-hour select:focus-visible{outline:2px solid color-mix(in srgb,var(--coffee) 65%,transparent);outline-offset:1px}
+.location-bnw-hour select:disabled{opacity:.48}
+.location-bnw-hour-colon{color:var(--muted);text-align:center}
+.location-bnw-hour-next-day{padding:3px 5px;border:1px solid color-mix(in srgb,var(--gold,var(--coffee)) 48%,var(--line));border-radius:5px;background:color-mix(in srgb,var(--gold,var(--coffee)) 18%,var(--white));color:var(--ink);font-size:9px;font-weight:800;white-space:nowrap}
+.location-hours-list{gap:12px}
+.location-day-card{gap:12px;padding:14px}
+.location-day-head select{background:var(--white);color:var(--ink)}
+.location-add-period:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:560px){
+  .location-hours-list{gap:12px;max-height:54dvh;padding:4px 7px 12px 2px}
+  .location-day-card{gap:12px;padding:14px}
+  .location-day-head{flex-direction:row;align-items:center}
+  .location-day-head select{width:auto;min-width:0;max-width:60%}
+  .location-period{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;padding:12px}
+  .location-period .location-next-day-toggle{grid-column:1;grid-row:2;min-height:42px;padding:7px 8px}
+  .location-period .location-period-remove{grid-column:2;grid-row:2;width:100%;height:42px}
+  .location-period .location-next-day-caption{grid-row:3}
+  .location-bnw-hour select{height:42px;padding-inline:6px}
+}
