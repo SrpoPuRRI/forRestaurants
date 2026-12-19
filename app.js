@@ -1899,12 +1899,11 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog account-workflow-dialog bnwCssSCroll";
-    dialog.innerHTML = `<form method="dialog" novalidate><header class="account-workflow-header"><div><div class="eyebrow">Flujo de trabajo</div><h2>Configurar colaborador</h2><p class="meta">Define los permisos, la sede y los turnos de esta persona.</p></div><button type="button" class="location-editor-icon-close" data-workflow-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div class="account-workflow-layout"><section class="account-workflow-controls">${accountWorkflowFieldsMarkup({ roleIds, locationId, hourlyRate })}</section><aside class="account-workflow-week-panel"><div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista semanal</span></div><div data-account-workflow-week></div></aside></div><p class="account-workflow-guidance" data-workflow-guidance aria-live="polite">Selecciona al menos un rol, una sede y un turno.</p><footer class="account-workflow-actions"><button type="button" class="btn secondary" data-workflow-close>Cancelar</button><button type="submit" class="btn primary" id="save-account-workflow" disabled>Guardar configuración</button></footer></form>`;
+    dialog.innerHTML = `<form method="dialog" novalidate><header class="account-workflow-header"><div><div class="eyebrow">Flujo de trabajo</div><h2>Configurar colaborador</h2><p class="meta">Define los permisos, la sede y los turnos de esta persona.</p></div><button type="button" class="location-editor-icon-close" data-workflow-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div class="account-workflow-layout"><section class="account-workflow-controls">${accountWorkflowFieldsMarkup({ roleIds, locationId, hourlyRate })}</section><aside class="account-workflow-week-panel"><div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista semanal</span></div><div data-account-workflow-week></div></aside></div><footer class="account-workflow-actions"><button type="button" class="btn secondary" data-workflow-close>Cancelar</button><button type="submit" class="btn primary" id="save-account-workflow" disabled>Guardar configuración</button></footer></form>`;
     document.body.appendChild(dialog);
     const form = dialog.querySelector("form"),
       locationSelect = form.querySelector("[data-account-workflow-location]"),
       save = form.querySelector("#save-account-workflow"),
-      guide = form.querySelector("[data-workflow-guidance]"),
       target = { ...targetAccount };
     let finished = false;
     const finish = (value) => {
@@ -1928,12 +1927,6 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
       const weeklyMinutes = shiftResult.assignments.reduce((sum, assignment) => sum + assignment.work_minutes, 0),
         warning = form.querySelector("[data-weekly-warning]");
       if (warning) warning.hidden = !hasLocation || !shiftResult.assignments.length || weeklyMinutes <= 48 * 60;
-      guide.textContent = !roles.length ? "Elige al menos un rol para continuar."
-        : !hasLocation ? "Selecciona la sede donde trabajará."
-        : shiftResult.error ? shiftResult.error
-        : !rateValid ? "Ingresa una tarifa válida o deja el campo vacío para guardar Sin tarifa definida."
-        : "Configuración completa. Puedes guardar y volver al formulario.";
-      guide.classList.toggle("is-ready", complete && rateValid);
       renderAssignedShiftList(form);
       updatePreview();
     };

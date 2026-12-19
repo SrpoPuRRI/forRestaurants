@@ -260,8 +260,6 @@
 .account-workflow-controls>.dialog-label:first-child{margin-top:0}
 .account-workflow-controls .account-shift-options{max-height:min(32dvh,280px)}
 .account-workflow-week-panel{display:none;min-width:0;min-height:0}
-.account-workflow-guidance{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:12px}
-.account-workflow-guidance.is-ready{border-color:color-mix(in srgb,#4b9b70 48%,var(--line));background:color-mix(in srgb,#4b9b70 10%,var(--white));color:var(--ink)}
 .account-workflow-actions{display:flex;justify-content:flex-end;gap:9px}
 .account-workflow-actions button{min-height:42px}
 .account-workflow-week-empty{display:grid;min-height:200px;place-items:center;padding:20px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;text-align:center}
@@ -320,7 +318,7 @@
 .account-assigned-summary{display:grid;gap:3px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--ink) 5%,var(--white));font-size:10px;text-align:center}
 @media(min-width:1024px) and (min-height:620px){
   .account-workflow-dialog{width:min(1160px,calc(100% - 36px));max-width:min(1160px,calc(100% - 36px));height:min(90dvh,820px);max-height:90dvh;overflow:hidden;padding:20px 22px}
-  .account-workflow-dialog form{height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr) auto auto}
+  .account-workflow-dialog form{height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr) auto}
   .account-workflow-layout{display:grid;min-height:0;grid-template-columns:minmax(360px,.9fr) minmax(0,1.1fr);gap:16px}
   .account-workflow-controls{min-height:0;overflow:auto;padding:0 8px 4px 1px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 62%,var(--line)) transparent}
   .account-workflow-controls .account-shift-options{max-height:30dvh}
