@@ -9,7 +9,7 @@ Las notificaciones de esta función se entregan fuera de la interfaz de B&W y pu
 ## Consentimiento y suscripción
 
 - El encabezado del formulario de inicio de sesión tiene un botón circular con campana. Al pulsarlo solicita el permiso nativo desde una acción explícita. El permiso y la suscripción son del navegador/dispositivo y nunca se asocian a una cuenta.
-- Si el navegador tiene permiso en estado predeterminado, B&W también muestra una sola invitación por origen y navegador después de autenticar una cuenta activa. La elección se conserva en `localStorage`.
+- La campana del formulario de inicio de sesión es el único control de B&W que solicita permiso. No se muestra una invitación automática al iniciar sesión. Si el permiso ya está concedido, la app registra o recupera la suscripción del dispositivo al iniciar sesión.
 - **Permitir notificaciones** invoca el permiso nativo del navegador desde una acción explícita de la persona. Si lo concede, al iniciar sesión la app registra `service-worker.js`, crea o recupera la suscripción Push y guarda únicamente los datos de ese dispositivo mediante la Edge Function `push-notifications`.
 - **Ahora no** cierra la invitación y no vuelve a preguntar. Si la persona cambia el permiso desde la configuración del navegador o del dispositivo, B&W detecta el permiso al recuperar el foco y registra la suscripción sin volver a mostrar la invitación.
 - Al iniciar sesión, el ID de la cuenta activa se guarda localmente en IndexedDB del dispositivo. Al cerrar sesión se borra ese ID local, pero la suscripción del navegador se conserva. Al iniciar sesión con otra cuenta, el ID local se reemplaza; no se crea ni se persiste una relación cuenta-dispositivo en el servidor.

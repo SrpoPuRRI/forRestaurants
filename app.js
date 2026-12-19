@@ -207,8 +207,6 @@ let accountsStaticSnapshot = null;
 let accountsLoadSequence = 0;
 let pushSetupPromise = null;
 let pushCleanupPromise = null;
-let pushPromptDialog = null;
-const pushPromptStorageKey = "bw.web-push-consent.v1";
 let attendanceStatusesLoadedAt = 0;
 let attendanceStatusesLoadedFor = "";
 let attendancePollTimer = null,
@@ -676,7 +674,7 @@ function updatePushDeviceAccount(authUserId) {
 }
 async function syncWebPushSubscription() {
   if (!supportsWebPush() || Notification.permission !== "granted" || !supabase || !s.user ||
-      s.mustChangePassword || !s.restaurantId || !s.authUserId) return;
+      s.mustChangePassword || !s.authUserId) return false;
   if (pushSetupPromise) return pushSetupPromise;
   pushSetupPromise = (async () => {
     const registration = await navigator.serviceWorker.register("/service-worker.js", { scope: "/", updateViaCache: "none" });
@@ -700,8 +698,10 @@ async function syncWebPushSubscription() {
       body: { action: "register", subscription: subscription.toJSON() },
     });
     if (saveError) throw saveError;
+    return true;
   })().catch((error) => {
-    console.warn("No se pudo registrar este dispositivo para notificaciones", error?.message || error);
+    console.error("No se pudo registrar este dispositivo para notificaciones", error?.message || error);
+    return false;
   }).finally(() => { pushSetupPromise = null; });
   return pushSetupPromise;
 }
@@ -725,51 +725,6 @@ async function unregisterWebPushDevice() {
   })().finally(() => { pushCleanupPromise = null; });
   return pushCleanupPromise;
 }
-function askForWebPushOnce() {
-  if (!supportsWebPush() || !s.user || s.mustChangePassword || !s.restaurantId) return;
-  if (Notification.permission === "granted") {
-    void syncWebPushSubscription();
-    return;
-  }
-  if (Notification.permission !== "default" || pushPromptDialog?.isConnected) return;
-  let decision = null;
-  try { decision = localStorage.getItem(pushPromptStorageKey); } catch { return; }
-  if (decision !== null) return;
-
-  const dialog = document.createElement("dialog");
-  dialog.className = "password-dialog push-permission-dialog";
-  dialog.setAttribute("aria-labelledby", "push-permission-title");
-  dialog.innerHTML = `<div class="push-permission-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg></div><h2 id="push-permission-title">Recibe avisos de Black&White</h2><p>¿Quieres que te enviemos notificaciones cuando no tengas la app abierta? Puedes permitirlas ahora o elegir “Ahora no”.</p><div class="dialog-actions"><button type="button" class="btn secondary" data-push-decline>Ahora no</button><button type="button" class="btn primary" data-push-allow>Permitir notificaciones</button></div>`;
-  document.body.append(dialog);
-  pushPromptDialog = dialog;
-  const rememberDecision = (value) => {
-    try { localStorage.setItem(pushPromptStorageKey, value); } catch { /* La decisión también queda en memoria hasta cerrar la pestaña. */ }
-  };
-  const decline = () => {
-    rememberDecision("declined");
-    if (dialog.open) dialog.close();
-  };
-  dialog.querySelector("[data-push-decline]").addEventListener("click", decline);
-  dialog.querySelector("[data-push-allow]").addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    rememberDecision("asked");
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted") await syncWebPushSubscription();
-    } catch (error) {
-      console.warn("El navegador no pudo solicitar permiso para notificaciones", error?.message || error);
-    } finally {
-      if (dialog.open) dialog.close();
-    }
-  });
-  dialog.addEventListener("cancel", (event) => { event.preventDefault(); decline(); });
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    if (pushPromptDialog === dialog) pushPromptDialog = null;
-  }, { once: true });
-  dialog.showModal();
-}
 function synchronizeWebPushPermission() {
   if (document.visibilityState === "hidden" || !s.user || s.mustChangePassword) return;
   if (!supportsWebPush()) return;
@@ -791,12 +746,15 @@ async function requestWebPushFromLogin(button) {
     const permission = Notification.permission === "granted"
       ? "granted"
       : await Notification.requestPermission();
-    try { localStorage.setItem(pushPromptStorageKey, "asked"); } catch { /* La decisión también queda en el permiso del navegador. */ }
     if (permission === "granted") {
-      if (s.user) await syncWebPushSubscription();
-      if (status) status.textContent = s.user
-        ? "Permiso activado para este dispositivo. Solo mostrará avisos dirigidos a la cuenta activa."
-        : "Permiso activado para este dispositivo. Se registrará al iniciar sesión.";
+      if (s.user) {
+        const registered = await syncWebPushSubscription();
+        if (!registered) {
+          if (status) status.textContent = "El permiso está activo, pero no se pudo registrar este dispositivo. Revisa tu conexión e inténtalo otra vez.";
+          return;
+        }
+        if (status) status.textContent = "Notificaciones activas para este dispositivo.";
+      } else if (status) status.textContent = "Permiso activado para este dispositivo. Se registrará al iniciar sesión.";
     } else if (status) {
       status.textContent = "No se activaron las notificaciones. Puedes cambiarlo desde los ajustes del navegador o del dispositivo.";
     }
@@ -936,7 +894,7 @@ async function submitLogin() {
     render();
     orderFlow.enter("orders");
     startAttendanceWatchers();
-    askForWebPushOnce();
+    if (supportsWebPush() && Notification.permission === "granted") void syncWebPushSubscription();
   } catch (error) {
     message.textContent = error.message || "No se pudo iniciar sesión.";
     if (supabase) await supabase.auth.signOut();
@@ -976,7 +934,7 @@ async function initializeApp() {
     orderFlow.enter(s.page);
     if (!s.mustChangePassword) {
       startAttendanceWatchers();
-      askForWebPushOnce();
+      if (supportsWebPush() && Notification.permission === "granted") void syncWebPushSubscription();
     }
   }
   window.addEventListener("focus", synchronizeWebPushPermission);
@@ -985,7 +943,6 @@ async function initializeApp() {
     if (event === "SIGNED_OUT") {
       void updatePushDeviceAccount(null);
       if (!s.user) return;
-      pushPromptDialog?.close();
       printingRuntime.stop();
       orderFlow.cleanup();
       workspaces.cleanup();
@@ -3956,7 +3913,7 @@ function changePasswordForm(required = false) {
         render();
         orderFlow.enter("orders");
         startAttendanceWatchers();
-        askForWebPushOnce();
+        if (supportsWebPush() && Notification.permission === "granted") void syncWebPushSubscription();
       }
     } catch (error) {
       d.querySelector(".password-error").textContent =
@@ -4220,7 +4177,6 @@ function bind() {
   });
   $("#logout")?.addEventListener("click", async () => {
     await updatePushDeviceAccount(null);
-    pushPromptDialog?.close();
     printingRuntime.stop();
     orderFlow.cleanup();
     workspaces.cleanup();
