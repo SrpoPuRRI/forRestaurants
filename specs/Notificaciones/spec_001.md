@@ -8,18 +8,19 @@ Las notificaciones de esta función se entregan fuera de la interfaz de B&W y pu
 
 ## Consentimiento y suscripción
 
-- El encabezado del formulario de inicio de sesión tiene un botón circular con campana. Al pulsarlo solicita el permiso nativo desde una acción explícita; si todavía no hay una sesión, la suscripción se asocia a la cuenta cuando inicie sesión.
+- El encabezado del formulario de inicio de sesión tiene un botón circular con campana. Al pulsarlo solicita el permiso nativo desde una acción explícita. El permiso y la suscripción son del navegador/dispositivo y nunca se asocian a una cuenta.
 - Si el navegador tiene permiso en estado predeterminado, B&W también muestra una sola invitación por origen y navegador después de autenticar una cuenta activa. La elección se conserva en `localStorage`.
-- **Permitir notificaciones** invoca el permiso nativo del navegador desde una acción explícita de la persona. Si lo concede, la app registra `service-worker.js`, crea o recupera la suscripción Push y la guarda mediante la Edge Function `push-notifications`.
+- **Permitir notificaciones** invoca el permiso nativo del navegador desde una acción explícita de la persona. Si lo concede, al iniciar sesión la app registra `service-worker.js`, crea o recupera la suscripción Push y guarda únicamente los datos de ese dispositivo mediante la Edge Function `push-notifications`.
 - **Ahora no** cierra la invitación y no vuelve a preguntar. Si la persona cambia el permiso desde la configuración del navegador o del dispositivo, B&W detecta el permiso al recuperar el foco y registra la suscripción sin volver a mostrar la invitación.
-- Al cerrar sesión se elimina la suscripción del servidor y del navegador para que ese dispositivo no siga mostrando avisos de la cuenta que salió. Al volver a iniciar sesión con permiso concedido, se registra de nuevo.
+- Al iniciar sesión, el ID de la cuenta activa se guarda localmente en IndexedDB del dispositivo. Al cerrar sesión se borra ese ID local, pero la suscripción del navegador se conserva. Al iniciar sesión con otra cuenta, el ID local se reemplaza; no se crea ni se persiste una relación cuenta-dispositivo en el servidor.
 - Los permisos se conceden por navegador y origen; la compatibilidad depende también del sistema operativo. Las web apps de iOS/iPadOS requieren añadirse a la pantalla de inicio para recibir Web Push.
 
 ## Datos y seguridad
 
-- `web_push_subscriptions` almacena endpoint, claves de cifrado del navegador, restaurante, usuario activo y agente de usuario. RLS está habilitado y no hay permisos para `anon` ni `authenticated`; solo la Edge Function con `service_role` consulta o modifica estos datos.
+- `web_push_subscriptions` almacena solo endpoint, claves de cifrado del navegador, agente de usuario y fechas de registro. No contiene ID de cuenta ni de restaurante. RLS está habilitado y no hay permisos para `anon` ni `authenticated`; solo la Edge Function con `service_role` consulta o modifica estos datos.
 - `web_push_application_keys` conserva el par VAPID generado una sola vez por el servidor. La función devuelve a la web únicamente la clave pública; la privada nunca sale del servidor.
-- Al desactivar o borrar una cuenta se borran sus suscripciones. El envío también valida que cada destinatario siga activo y pertenezca al restaurante indicado.
+- Cada evento contiene los ID de las cuentas destinatarias. El servidor valida que esos destinatarios sigan activos y pertenezcan al restaurante del evento, y envía el evento a las suscripciones de dispositivo. El Service Worker compara esos ID con el ID de la cuenta activa guardado localmente y solo muestra la notificación si coinciden. Si la sesión se cerró, no hay cuenta activa o no coincide el destinatario, descarta el aviso sin mostrarlo.
+- La suscripción sobrevive a cerrar sesión, cambiar de cuenta, desactivar o borrar una cuenta. La función de envío no usa ni crea asociaciones cuenta-dispositivo.
 - La Edge Function limita los endpoints de suscripción a servicios Web Push HTTPS conocidos. Endpoints expirados se eliminan al recibir respuestas 404/410.
 - La acción `dispatch` solo acepta llamadas de servidor con `service_role`; el navegador no puede enviar mensajes arbitrarios ni elegir destinatarios ajenos.
 
@@ -40,11 +41,11 @@ Las funciones de servidor pueden invocar `push-notifications` con `action: "disp
 }
 ```
 
-La función envía el mismo mensaje a los navegadores suscritos de esas cuentas activas. `url` solo acepta rutas del mismo origen. La lista de eventos, mensajes, destinatarios por rol y enlaces se definirá por separado; ninguna acción del POS envía eventos mediante Push hasta que esa lista se conecte.
+La función valida las cuentas destinatarias y envía el sobre del evento a los dispositivos suscritos. Cada dispositivo lo muestra solo cuando la cuenta activa local coincide con uno de los ID destinatarios. `url` solo acepta rutas del mismo origen. La lista de eventos, mensajes, destinatarios por rol y enlaces se definirá por separado; ninguna acción del POS envía eventos mediante Push hasta que esa lista se conecte.
 
 ## Archivos
 
-- Migración: `202612220001_web_push_notifications.sql`.
+- Migraciones: `202612220001_web_push_notifications.sql` y `202612220002_device_scoped_web_push.sql`.
 - Edge Function: `supabase/functions/push-notifications/index.ts`.
 - Service Worker: `/service-worker.js`; escucha Push y clics de notificaciones, sin interceptar ni cachear las solicitudes del POS.
 - Manifest PWA: `/manifest.webmanifest`.

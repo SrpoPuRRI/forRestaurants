@@ -649,16 +649,40 @@ function bytesToBase64Url(value) {
   for (const byte of new Uint8Array(value)) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
+function updatePushDeviceAccount(authUserId) {
+  if (!("indexedDB" in window)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const request = indexedDB.open("bnw-push-device", 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("device-state")) request.result.createObjectStore("device-state");
+    };
+    request.onerror = () => resolve();
+    request.onsuccess = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains("device-state")) {
+        database.close();
+        resolve();
+        return;
+      }
+      const transaction = database.transaction("device-state", "readwrite");
+      const store = transaction.objectStore("device-state");
+      if (authUserId) store.put(String(authUserId), "active-account-id");
+      else store.delete("active-account-id");
+      transaction.oncomplete = () => { database.close(); resolve(); };
+      transaction.onerror = () => { database.close(); resolve(); };
+      transaction.onabort = () => { database.close(); resolve(); };
+    };
+  });
+}
 async function syncWebPushSubscription() {
   if (!supportsWebPush() || Notification.permission !== "granted" || !supabase || !s.user ||
       s.mustChangePassword || !s.restaurantId || !s.authUserId) return;
   if (pushSetupPromise) return pushSetupPromise;
-  const restaurantId = s.restaurantId;
   pushSetupPromise = (async () => {
-    const registration = await navigator.serviceWorker.register("/service-worker.js", { scope: "/" });
+    const registration = await navigator.serviceWorker.register("/service-worker.js", { scope: "/", updateViaCache: "none" });
     await navigator.serviceWorker.ready;
     const { data: config, error: configError } = await supabase.functions.invoke("push-notifications", {
-      body: { action: "public_key", restaurant_id: restaurantId },
+      body: { action: "public_key" },
     });
     if (configError || !config?.public_key) throw configError || new Error("push_public_key_unavailable");
     const applicationServerKey = base64UrlToBytes(config.public_key);
@@ -673,7 +697,7 @@ async function syncWebPushSubscription() {
       applicationServerKey,
     });
     const { error: saveError } = await supabase.functions.invoke("push-notifications", {
-      body: { action: "register", restaurant_id: restaurantId, subscription: subscription.toJSON() },
+      body: { action: "register", subscription: subscription.toJSON() },
     });
     if (saveError) throw saveError;
   })().catch((error) => {
@@ -689,10 +713,9 @@ async function unregisterWebPushDevice() {
       const registration = await navigator.serviceWorker.getRegistration("/");
       const subscription = await registration?.pushManager.getSubscription();
       if (!subscription) return;
-      const restaurantId = s.restaurantId;
-      if (supabase && s.authUserId && restaurantId) {
+      if (supabase && s.user) {
         await supabase.functions.invoke("push-notifications", {
-          body: { action: "unregister", restaurant_id: restaurantId, endpoint: subscription.endpoint },
+          body: { action: "unregister", endpoint: subscription.endpoint },
         });
       }
       await subscription.unsubscribe();
@@ -771,7 +794,9 @@ async function requestWebPushFromLogin(button) {
     try { localStorage.setItem(pushPromptStorageKey, "asked"); } catch { /* La decisión también queda en el permiso del navegador. */ }
     if (permission === "granted") {
       if (s.user) await syncWebPushSubscription();
-      if (status) status.textContent = "Permiso activado. Se asociará a tu cuenta al iniciar sesión.";
+      if (status) status.textContent = s.user
+        ? "Permiso activado para este dispositivo. Solo mostrará avisos dirigidos a la cuenta activa."
+        : "Permiso activado para este dispositivo. Se registrará al iniciar sesión.";
     } else if (status) {
       status.textContent = "No se activaron las notificaciones. Puedes cambiarlo desde los ajustes del navegador o del dispositivo.";
     }
@@ -864,6 +889,7 @@ async function loadAuthenticatedProfile(user) {
   s.mustChangePassword = profile.must_change_password === true;
   s.site = site;
   s.authUserId = profile.auth_user_id;
+  await updatePushDeviceAccount(s.authUserId);
   s.locationId = profile.location_id;
   await restaurantSettings.load();
   appearance.apply();
@@ -956,8 +982,9 @@ async function initializeApp() {
   window.addEventListener("focus", synchronizeWebPushPermission);
   document.addEventListener("visibilitychange", synchronizeWebPushPermission);
   supabase.auth.onAuthStateChange((event) => {
-    if (event === "SIGNED_OUT" && s.user) {
-      void unregisterWebPushDevice();
+    if (event === "SIGNED_OUT") {
+      void updatePushDeviceAccount(null);
+      if (!s.user) return;
       pushPromptDialog?.close();
       printingRuntime.stop();
       orderFlow.cleanup();
@@ -4192,7 +4219,7 @@ function bind() {
     requestWebPushFromLogin(event.currentTarget);
   });
   $("#logout")?.addEventListener("click", async () => {
-    await unregisterWebPushDevice();
+    await updatePushDeviceAccount(null);
     pushPromptDialog?.close();
     printingRuntime.stop();
     orderFlow.cleanup();

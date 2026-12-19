@@ -60,15 +60,6 @@ async function getVapidKeys(db: PushDatabase) {
   return stored as { public_key: string; private_key: string };
 }
 
-async function authenticatedAccount(db: PushDatabase, userId: string, restaurantId: string) {
-  return db.from("accounts")
-    .select("auth_user_id")
-    .eq("auth_user_id", userId)
-    .eq("restaurant_id", restaurantId)
-    .eq("is_active", true)
-    .maybeSingle();
-}
-
 async function dispatchPush(db: PushDatabase, body: Record<string, unknown>) {
   const restaurantId = String(body.restaurant_id || "");
   const eventKey = String(body.event_key || "");
@@ -95,12 +86,17 @@ async function dispatchPush(db: PushDatabase, body: Record<string, unknown>) {
   const activeIds = (accounts || []).map((row: { auth_user_id: string }) => row.auth_user_id);
   if (!activeIds.length) return reply(200, { sent: 0, failed: 0, removed: 0 });
 
-  const { data: subscriptions, error: subscriptionError } = await db.from("web_push_subscriptions")
-    .select("id,auth_user_id,endpoint,endpoint_hash,p256dh,auth_secret")
-    .eq("restaurant_id", restaurantId)
-    .in("auth_user_id", activeIds)
-    .limit(500);
-  if (subscriptionError) return reply(500, { error: "push_subscription_lookup_failed" });
+  const subscriptions: Record<string, string>[] = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data: page, error: subscriptionError } = await db.from("web_push_subscriptions")
+      .select("id,endpoint,endpoint_hash,p256dh,auth_secret")
+      .order("id")
+      .range(offset, offset + pageSize - 1);
+    if (subscriptionError) return reply(500, { error: "push_subscription_lookup_failed" });
+    subscriptions.push(...(page || []) as Record<string, string>[]);
+    if (!page || page.length < pageSize) break;
+  }
   if (!subscriptions?.length) return reply(200, { sent: 0, failed: 0, removed: 0 });
 
   const keys = await getVapidKeys(db);
@@ -112,6 +108,7 @@ async function dispatchPush(db: PushDatabase, body: Record<string, unknown>) {
     body: message,
     url,
     tag: notificationTag,
+    recipient_auth_user_ids: activeIds,
   });
   let sent = 0;
   let failed = 0;
@@ -170,12 +167,6 @@ Deno.serve(async (req) => {
   const caller = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${token}` } } });
   const { data: { user }, error: userError } = await caller.auth.getUser(token);
   if (userError || !user) return reply(401, { error: "invalid_session" });
-  const restaurantId = String(body.restaurant_id || "");
-  if (!uuidPattern.test(restaurantId)) return reply(400, { error: "restaurant_id_invalid" });
-  const { data: account, error: accountError } = await authenticatedAccount(db, user.id, restaurantId);
-  if (accountError) return reply(500, { error: "account_validation_failed" });
-  if (!account) return reply(403, { error: "active_restaurant_account_required" });
-
   if (action === "public_key") {
     try {
       const keys = await getVapidKeys(db);
@@ -194,8 +185,6 @@ Deno.serve(async (req) => {
   if (action === "unregister") {
     const { error } = await db.from("web_push_subscriptions")
       .delete()
-      .eq("restaurant_id", restaurantId)
-      .eq("auth_user_id", user.id)
       .eq("endpoint_hash", endpointHash);
     if (error) return reply(500, { error: "push_unsubscribe_failed" });
     return reply(200, { success: true });
@@ -206,21 +195,8 @@ Deno.serve(async (req) => {
   const authSecret = typeof keys?.auth === "string" ? keys.auth : "";
   if (!/^[A-Za-z0-9_-]+={0,2}$/.test(p256dh) || !/^[A-Za-z0-9_-]+={0,2}$/.test(authSecret) ||
       p256dh.length > 256 || authSecret.length > 256) return reply(400, { error: "push_subscription_keys_invalid" });
-  const { count, error: countError } = await db.from("web_push_subscriptions")
-    .select("id", { count: "exact", head: true })
-    .eq("restaurant_id", restaurantId)
-    .eq("auth_user_id", user.id);
-  if (countError) return reply(500, { error: "push_subscription_limit_check_failed" });
-  const { data: existingSubscription, error: existingError } = await db.from("web_push_subscriptions")
-    .select("id")
-    .eq("endpoint_hash", endpointHash)
-    .maybeSingle();
-  if (existingError) return reply(500, { error: "push_subscription_lookup_failed" });
-  if (!existingSubscription && (count || 0) >= 25) return reply(429, { error: "push_device_limit_reached" });
   const userAgent = req.headers.get("user-agent")?.slice(0, 300) || null;
   const { error } = await db.from("web_push_subscriptions").upsert({
-    restaurant_id: restaurantId,
-    auth_user_id: user.id,
     endpoint_hash: endpointHash,
     endpoint: endpoint.href,
     p256dh,
