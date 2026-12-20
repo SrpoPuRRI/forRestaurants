@@ -1718,6 +1718,10 @@ function account() {
   const accountActions = s.role === "Administrador"
     ? `${dateAction}<button class="btn secondary account-quick-action" id="manage-sites" type="button" aria-label="Gestionar sedes" title="Gestionar sedes">${actionIcon('<path d="M20 10.1c0 5.1-8 11.2-8 11.2S4 15.2 4 10.1a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>')}<span>Gestionar sedes</span></button><button class="btn secondary account-quick-action" id="create-account" type="button" aria-label="Crear cuenta" title="Crear cuenta">${actionIcon('<path d="M12 5v14M5 12h14"/>')}<span>Crear cuenta</span></button><button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`
     : `<button class="btn secondary account-quick-action" id="change-password" type="button" aria-label="Cambiar contraseña" title="Cambiar contraseña">${actionIcon('<rect x="4" y="10" width="16" height="11" rx="2.2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>')}<span>Cambiar contraseña</span></button>`;
+  const employeeCountForLocation = (locationId) => list.filter((a) => a.is_active && a.role !== "admin" && a.location_id === locationId).length;
+  const attendanceMetric = emp
+    ? `<article class="metric"><div class="metric-label">${presentLabel}</div><div class="metric-value">${list.filter((a) => (isHistorical ? a.attendance_status === "Turno completado" : a.attendance_status === "Trabajando")).length}/${list.length}</div></article>`
+    : `<article class="metric account-location-count-metric"><div class="metric-label">Empleados activos por sede</div><div class="account-location-count-list">${s.locations.length ? s.locations.map((location) => `<div><span>${esc(location.name)}</span><strong>${employeeCountForLocation(location.id)}</strong></div>`).join("") : '<span class="meta">No hay sedes activas.</span>'}</div></article>`;
   return (
     '<section class="page-head account-page-head"><div><div class="eyebrow">Perfil y equipo</div><h1>' +
     (emp ? "Tu cuenta y equipo" : "Cuentas y equipo") +
@@ -1729,14 +1733,9 @@ function account() {
     esc(s.site) +
     '</div></article><article class="metric"><div class="metric-label">Cuentas visibles</div><div class="metric-value">' +
     list.length +
-    '</div></article><article class="metric"><div class="metric-label">' +
-    presentLabel +
-    '</div><div class="metric-value">' +
-    list.filter((a) => (isHistorical ? a.attendance_status === "Turno completado" : a.attendance_status === "Trabajando"))
-      .length +
-    "/" +
-    list.length +
-    '</div></article></div><section class="panel"><div class="panel-head"><div><div class="panel-title">' +
+    '</div></article>' +
+    attendanceMetric +
+    '</div><section class="panel"><div class="panel-head"><div><div class="panel-title">' +
     (emp ? "Mis compañeros de sede" : "Personal y permisos") +
     "</div>" +
     (emp
