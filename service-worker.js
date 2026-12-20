@@ -53,7 +53,10 @@ self.addEventListener("push", (event) => {
     if (!activeAccountId || !recipientIds.includes(activeAccountId)) return;
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const appIsFocused = windows.some((client) => client.visibilityState === "visible" && client.focused);
-    if (appIsFocused) return;
+    if (appIsFocused) {
+      for (const client of windows) client.postMessage({ type: "bnw-push-event", event_key: payload.event_key });
+      return;
+    }
     return self.registration.showNotification(title, {
       body,
       icon: "/assets/black-white-icon.svg",

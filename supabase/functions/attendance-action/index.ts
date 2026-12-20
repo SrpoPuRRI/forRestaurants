@@ -36,6 +36,20 @@ Deno.serve(async (req) => {
     passwordVerified = true;
   }
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const dispatchTurnNotice = async (targetId: string, eventType: "check_in" | "check_out") => {
+    try {
+      await fetch(`${url.replace(/\/$/, "")}/functions/v1/push-notifications`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "dispatch", restaurant_id: (await admin.from("accounts").select("restaurant_id").eq("auth_user_id", targetId).maybeSingle()).data?.restaurant_id,
+          auth_user_ids: [targetId], event_key: eventType === "check_in" ? "attendance.turn_started" : "attendance.turn_completed",
+          event_id: `attendance-${targetId}-${crypto.randomUUID()}`, title: "Black&White",
+          body: eventType === "check_in" ? "¡Buenas! Su turno ha empezado." : "¡Felicidades! Su jornada acaba de ser completada.", url: "/",
+        }),
+      });
+    } catch (error) { console.warn("attendance_push_dispatch_failed", (error as Error)?.message || "unknown_error"); }
+  };
   if (action === "mark") {
     const targetId = String(body.target_id ?? "");
     const eventType = String(body.event_type ?? "");
@@ -47,6 +61,7 @@ Deno.serve(async (req) => {
       p_password_verified: passwordVerified,
     });
     if (error) return reply(400, { error: error.message?.split("\n")[0] || "attendance_mark_failed" });
+    await dispatchTurnNotice(targetId, eventType as "check_in" | "check_out");
     return reply(200, { success: true, record_id: data });
   }
   if (action === "refresh_stay") {

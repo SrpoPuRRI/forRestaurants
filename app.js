@@ -2,6 +2,11 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import "./sound-effects.js?v=20261219-audio-storage-v1";
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (event) => {
+  if (event.data?.type !== "bnw-push-event") return;
+  if (["attendance.turn_started", "attendance.turn_completed"].includes(event.data.event_key))
+    void window.playBnwNotificationSound?.();
+});
 import {
   SUPABASE_URL,
   SUPABASE_ANON_KEY,
