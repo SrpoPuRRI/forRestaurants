@@ -1,6 +1,6 @@
 # Notificaciones Web Push
 
-**Estado:** Infraestructura genérica implementada; los eventos de negocio y sus mensajes todavía no están conectados.
+**Estado:** Infraestructura genérica implementada. `staff-admin` envía avisos al colaborador afectado después de cambios reales de sede/horario o de roles.
 
 ## Alcance
 
@@ -41,11 +41,22 @@ Las funciones de servidor pueden invocar `push-notifications` con `action: "disp
 }
 ```
 
-La función valida las cuentas destinatarias y envía el sobre del evento a los dispositivos suscritos. Cada dispositivo lo muestra solo cuando la cuenta activa local coincide con uno de los ID destinatarios. `url` solo acepta rutas del mismo origen. La lista de eventos, mensajes, destinatarios por rol y enlaces se definirá por separado; ninguna acción del POS envía eventos mediante Push hasta que esa lista se conecte.
+La función valida las cuentas destinatarias y envía el sobre del evento a los dispositivos suscritos. Cada dispositivo lo muestra solo cuando la cuenta activa local coincide con uno de los ID destinatarios. `url` solo acepta rutas del mismo origen.
+
+### Eventos conectados: cambios del colaborador
+
+`staff-admin` compara los datos anteriores con los nuevos y despacha avisos después de que la actualización de base haya terminado correctamente. Si una operación cambia tanto sede/horario como roles, envía ambos avisos. Un fallo temporal del servicio Push no revierte el cambio ya guardado; queda registrado en los logs de la función.
+
+| Evento | Cuándo se envía | Mensaje |
+| --- | --- | --- |
+| `account.work_location_schedule_changed` | Cambió la sede asignada, uno de los turnos o la ventana de trabajo de al menos un turno. | Un administrador hizo cambios en los horarios o espacios en los que trabajas. Para más información consulta a tu administrador. |
+| `account.roles_changed` | Cambió el conjunto de roles guardado para la cuenta. | Un administrador cambió los roles y espacios de trabajo a los que accedes. |
+
+El destinatario es únicamente la cuenta editada. La suscripción sigue siendo del dispositivo: el servidor envía el evento a las suscripciones y el Service Worker lo presenta solo si el ID de cuenta activa en ese dispositivo coincide con el destinatario.
 
 ## Archivos
 
 - Migraciones: `202612220001_web_push_notifications.sql` y `202612220002_device_scoped_web_push.sql`.
-- Edge Function: `supabase/functions/push-notifications/index.ts`.
+- Edge Functions: `supabase/functions/push-notifications/index.ts` y `supabase/functions/staff-admin/index.ts`.
 - Service Worker: `/service-worker.js`; escucha Push y clics de notificaciones, sin interceptar ni cachear las solicitudes del POS.
 - Manifest PWA: `/manifest.webmanifest`.

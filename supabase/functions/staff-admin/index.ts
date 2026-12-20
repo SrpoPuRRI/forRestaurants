@@ -16,6 +16,20 @@ const validAccountPassword = (value: string) => value.length >= 6 && value.lengt
   Array.from(value).every((character) => /^[A-Za-z0-9]$/.test(character) || allowedPasswordSymbols.has(character));
 type ShiftAssignment = { location_hour_id: string; work_start_minute: number; work_minutes: number };
 
+const sameStringSet = (left: unknown, right: unknown) => {
+  const normalize = (value: unknown) => Array.isArray(value) ? [...new Set(value.map(String))].sort() : [];
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+};
+const normalizeShiftAssignments = (value: unknown) => (Array.isArray(value) ? value : [])
+  .map((item: any) => ({
+    location_hour_id: String(item?.location_hour_id || ""),
+    work_start_minute: Number(item?.work_start_minute),
+    work_minutes: Number(item?.work_minutes),
+  }))
+  .sort((a, b) => a.location_hour_id.localeCompare(b.location_hour_id));
+const sameShiftAssignments = (left: unknown, right: unknown) =>
+  JSON.stringify(normalizeShiftAssignments(left)) === JSON.stringify(normalizeShiftAssignments(right));
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return reply(405, { error: "method_not_allowed" });
@@ -143,6 +157,40 @@ Deno.serve(async (req) => {
       p_assignments: assignments,
     });
     return error;
+  };
+
+  const notifyAccountChange = async (eventKey: string, message: string, accountId: string) => {
+    try {
+      const response = await fetch(`${url.replace(/\/$/, "")}/functions/v1/push-notifications`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${serviceKey}`,
+          "apikey": serviceKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "dispatch",
+          restaurant_id: restaurantId,
+          event_key: eventKey,
+          event_id: `${eventKey}-${accountId}-${crypto.randomUUID()}`,
+          title: "Cambios en tu cuenta",
+          body: message,
+          url: "/",
+          auth_user_ids: [accountId],
+        }),
+      });
+      if (!response.ok) {
+        console.warn("staff_account_notification_dispatch_failed", { eventKey, status: response.status });
+        return;
+      }
+      const result = await response.json().catch(() => null);
+      if (Number(result?.failed || 0) > 0)
+        console.warn("staff_account_notification_delivery_failed", { eventKey, failed: Number(result.failed) });
+    } catch (error) {
+      // Push delivery is best effort: a temporary push-service issue must not
+      // roll back an account change that was already committed successfully.
+      console.warn("staff_account_notification_dispatch_failed", { eventKey, message: (error as Error)?.message || "unknown_error" });
+    }
   };
 
   const shiftErrorResponse = (error: any) => {
@@ -392,6 +440,12 @@ Deno.serve(async (req) => {
     const shifts = resultingAdmin ? [] : emptyShiftSelection ? [] : parseShiftAssignments(body.shift_assignments);
     if (!resultingAdmin && shifts === null)
       return reply(400, { error: "employee_requires_valid_work_schedule" });
+    const { data: previousShiftRows, error: previousShiftsError } = await admin.from("account_shift_assignments")
+      .select("location_hour_id,work_start_minute,work_minutes")
+      .eq("auth_user_id", targetId)
+      .eq("restaurant_id", restaurantId);
+    if (previousShiftsError)
+      console.warn("staff_account_previous_schedule_lookup_failed", { accountId: targetId, message: previousShiftsError.message });
     const { error: shiftSaveError } = await admin.rpc("staff_update_account_shift_assignments", {
       p_auth_user_id: targetId,
       p_restaurant_id: restaurantId,
@@ -411,6 +465,23 @@ Deno.serve(async (req) => {
         const { error } = await admin.from("employee_hourly_rates").upsert({ restaurant_id: restaurantId, auth_user_id: targetId, rate: hourlyRate, updated_at: new Date().toISOString() }, { onConflict: "restaurant_id,auth_user_id" });
         if (error) return reply(400, { error: "employee_hourly_rate_save_failed" });
       }
+    }
+    if (target.is_active) {
+      const rolesChanged = !sameStringSet(target.role_ids || [], resultingRoles);
+      const locationChanged = (target.location_id || null) !== (locationId || null);
+      const scheduleChanged = !previousShiftsError && !sameShiftAssignments(previousShiftRows || [], resultingAdmin ? [] : shifts || []);
+      const notifications: Promise<void>[] = [];
+      if (locationChanged || scheduleChanged) notifications.push(notifyAccountChange(
+        "account.work_location_schedule_changed",
+        "Un administrador hizo cambios en los horarios o espacios en los que trabajas. Para más información consulta a tu administrador.",
+        targetId,
+      ));
+      if (rolesChanged) notifications.push(notifyAccountChange(
+        "account.roles_changed",
+        "Un administrador cambió los roles y espacios de trabajo a los que accedes.",
+        targetId,
+      ));
+      await Promise.all(notifications);
     }
     return reply(200, { success: true });
   }
