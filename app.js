@@ -2434,12 +2434,13 @@ async function staffAdminRequest(payload) {
   const headers = new Headers({
     apikey: SUPABASE_ANON_KEY,
     Authorization: `Bearer ${accessToken}`,
+    "x-bnw-session-token": accessToken,
   });
   const body = multipart ? payload : JSON.stringify(payload);
   if (!multipart) headers.set("Content-Type", "application/json");
 
-  // Do not set credentials: "omit" here: Fetch treats Authorization as a
-  // credential and may remove it before the request reaches the Edge gateway.
+  // Forward the signed session in both headers. The function validates this
+  // token itself, including when the Edge gateway does not receive Authorization.
   const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/staff-admin`, {
     method: "POST",
     headers,
