@@ -39,7 +39,7 @@ begin
   if exists(
     select 1 from unnest(target.role_ids) assigned(role_id)
     join public.roles r on r.id=assigned.role_id
-    where r.restaurant_id=actor.restaurant_id and r.key='admin'
+    where r.key='admin'
   ) then raise exception 'attendance_admin_has_no_heatmap'; end if;
   if month_start > date_trunc('month',now() at time zone 'America/Lima')::date
     and not public.current_has_role('admin') then
@@ -124,7 +124,7 @@ begin
   if not found or exists(
     select 1 from unnest(target.role_ids) assigned(role_id)
     join public.roles r on r.id=assigned.role_id
-    where r.restaurant_id=actor.restaurant_id and r.key='admin'
+    where r.key='admin'
   ) then raise exception 'attendance_monthly_note_target_invalid'; end if;
   select employee_note_reset_mode into reset_mode from public.restaurants where id=actor.restaurant_id;
   if reset_mode <> 'manual' then raise exception 'attendance_monthly_note_reset_manual_only'; end if;
