@@ -2637,17 +2637,15 @@ function editAccountDialog(account) {
     save.disabled = true;
     try {
       await staffAdminRequest({
-          action: "update",
-          auth_user_id: account.auth_user_id,
-          display_name: name,
-          ...(isAdmin ? {} : {
-          role_ids: roleIds,
-          location_id: adminSelected ? null : workflowConfig.location_id,
-          shift_assignments: adminSelected ? [] : shiftResult.assignments,
-          hourly_rate: adminSelected ? null : s.restaurantSettings?.employee_fee_calculation_enabled
-            ? workflowConfig?.hourly_rate ?? null
-            : undefined,
-          }),
+        action: "update",
+        auth_user_id: account.auth_user_id,
+        display_name: name,
+        role_ids: roleIds,
+        location_id: adminSelected ? null : workflowConfig.location_id,
+        shift_assignments: adminSelected ? [] : shiftResult.assignments,
+        hourly_rate: adminSelected ? null : s.restaurantSettings?.employee_fee_calculation_enabled
+          ? workflowConfig?.hourly_rate ?? null
+          : undefined,
       });
       d.close();
       await loadAccounts();
