@@ -2426,7 +2426,13 @@ function isAdminRoleSelection(form) {
 async function staffAdminRequest(payload) {
   const multipart = payload instanceof FormData;
   if (!multipart) {
-    const { data, error } = await supabase.functions.invoke("staff-admin", { body: payload });
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    const accessToken = String(sessionData?.session?.access_token || "").replace(/^Bearer\s+/i, "").trim();
+    if (sessionError || !accessToken) throw new Error("Tu sesión no está disponible. Vuelve a iniciar sesión antes de administrar cuentas.");
+    const { data, error } = await supabase.functions.invoke("staff-admin", {
+      body: payload,
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
     if (error) {
       let failure = data;
       if (!failure && error.context?.json) {
