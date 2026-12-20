@@ -2710,7 +2710,6 @@ body{background:var(--app-background,#f4f1ea);color:var(--ink);font-family:var(-
   .location-week-day{position:relative}
   .location-week-timeline{position:relative;min-height:var(--location-hour-height);overflow:hidden;border-right:1px solid color-mix(in srgb,var(--line) 65%,transparent);background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--location-hour-height) - 1px),color-mix(in srgb,var(--line) 70%,transparent) calc(var(--location-hour-height) - 1px),color-mix(in srgb,var(--line) 70%,transparent) var(--location-hour-height))}
   .location-week-event{position:absolute;right:3px;left:3px;z-index:1;display:flex;min-height:31px;flex-direction:column;gap:3px;overflow:hidden;padding:4px 5px;border:1px solid color-mix(in srgb,var(--coffee) 35%,var(--line));border-radius:7px;background:color-mix(in srgb,var(--coffee) 12%,var(--white));color:var(--ink);font-size:9px;line-height:1.2}
-  .location-week-event.has-assignees{border-color:color-mix(in srgb,var(--green) 42%,var(--line));background:color-mix(in srgb,var(--green) 10%,var(--white))}
   .location-week-event>strong{font-size:9px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .location-week-event>div.location-week-avatars{display:flex;flex-wrap:wrap;align-content:flex-start;gap:3px;overflow:visible}
   .location-week-avatar{width:20px;height:20px;flex:none;object-fit:cover;border:1px solid color-mix(in srgb,var(--white) 80%,transparent);border-radius:50%;box-shadow:0 1px 3px #0003}
