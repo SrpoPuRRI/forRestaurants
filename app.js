@@ -1775,14 +1775,11 @@ async function openAccountScheduleDialog(authUserId) {
     return;
   }
   const shifts = (data || []).slice().sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
-  const location = (s.locations || []).find((item) => item.id === target.location_id),
-    cards = shifts.map((shift) => {
+  const cards = shifts.map((shift) => {
       const dayName = (accountWeekdayNames.get(Number(shift.weekday)) || "Día").toLowerCase(),
         weekday = ["sábado", "domingo"].includes(dayName) ? `${dayName}s` : dayName,
         start = Number(shift.work_start_minute), end = start + Number(shift.work_minutes),
-        period = (location?.location_hours || []).find((item) => Number(item.weekday) === Number(shift.weekday) && Number(item.period_order) === Number(shift.period_order) && !item.closed),
-        periodStart = period ? Number(String(period.opens_at).slice(0, 2)) * 60 + Number(String(period.opens_at).slice(3, 5)) : start,
-        periodEnd = period ? periodStart + locationShiftMinutes(period) : end;
+        periodStart = Number(shift.shift_start_minute), periodEnd = Number(shift.shift_end_minute);
       return { shift, weekday, start, end, periodStart, periodEnd };
     });
   content.innerHTML = shifts.length
