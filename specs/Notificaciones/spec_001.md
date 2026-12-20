@@ -16,6 +16,12 @@ El cuadro de consentimiento inicial solo solicita permiso y no es un aviso de ev
 - Los destinatarios se filtran por la cuenta activa local del dispositivo. Las suscripciones siguen perteneciendo al navegador/dispositivo y no se vinculan a una cuenta en el servidor.
 - Una operación puede emitir más de un evento si afecta a más de un espacio de trabajo. Cada evento se deduplica con su propio identificador.
 
+### Eventos definidos por espacio
+
+| Espacio de trabajo | `eventoNoti` definido | Estado |
+| --- | --- | --- |
+| Flujo de pedidos | Publicación de un pedido abierto. | Es el único evento de este espacio por ahora; falta conectarlo al envío y al sonido. |
+
 ## Consentimiento y suscripción
 
 - El encabezado del formulario de inicio de sesión tiene un botón circular con campana. Al pulsarlo solicita el permiso nativo desde una acción explícita. El permiso y la suscripción son del navegador/dispositivo y nunca se asocian a una cuenta.
