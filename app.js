@@ -1323,8 +1323,9 @@ async function loadAccounts({ refreshData = true } = {}) {
   if (s.role === "Administrador" && !s.accountDate) s.accountDate = today;
   const statusDate = s.role === "Administrador" ? (s.accountDate || today) : today;
   const cacheKey = `${s.restaurantId}:${s.authUserId}:${s.role}:${s.locationId || "all"}:fees-${s.restaurantSettings?.employee_fee_calculation_enabled ? "on" : "off"}`;
-  const cached = accountsStaticSnapshot?.key === cacheKey &&
-    Date.now() - accountsStaticSnapshot.savedAt < 300000;
+  const staticSnapshot = accountsStaticSnapshot;
+  const cached = staticSnapshot?.key === cacheKey &&
+    Date.now() - staticSnapshot.savedAt < 300000;
   if (!refreshData && cached) {
     const shouldRestoreCachedAccounts = s.accountsLoadedKey === cacheKey && Boolean(s.accountsError);
     s.accountsError = "";
@@ -1339,6 +1340,10 @@ async function loadAccounts({ refreshData = true } = {}) {
       return;
     }
     if (requestId !== accountsLoadSequence) return;
+    if (accountsStaticSnapshot !== staticSnapshot) {
+      await loadAccounts({ refreshData: true });
+      return;
+    }
     if (error) {
       s.accountsError = loadErrorMessage;
       render();
@@ -1346,7 +1351,7 @@ async function loadAccounts({ refreshData = true } = {}) {
     }
     const nextAttendanceStatuses = data || [];
     const statuses = new Map(nextAttendanceStatuses.map((item) => [item.auth_user_id, item]));
-    const nextAccounts = accountsStaticSnapshot.accounts.map((account) => {
+    const nextAccounts = staticSnapshot.accounts.map((account) => {
       const status = statuses.get(account.auth_user_id) || {};
       return {
         ...account,
@@ -1357,13 +1362,13 @@ async function loadAccounts({ refreshData = true } = {}) {
         attendance_can_check_out: Boolean(status.can_check_out),
         attendance_occurrence_id: status.occurrence_id || null,
         attendance_prompt_at: status.prompt_at || null,
-        attendance_location: accountsStaticSnapshot.locations.find((location) => location.id === status.location_id)?.name || "",
+        attendance_location: staticSnapshot.locations.find((location) => location.id === status.location_id)?.name || "",
       };
     });
     s.accounts = nextAccounts;
-    s.locations = accountsStaticSnapshot.locations;
-    s.availableRoles = accountsStaticSnapshot.availableRoles;
-    s.accountDataDates = accountsStaticSnapshot.accountDataDates;
+    s.locations = staticSnapshot.locations;
+    s.availableRoles = staticSnapshot.availableRoles;
+    s.accountDataDates = staticSnapshot.accountDataDates;
     s.attendanceStatuses = nextAttendanceStatuses;
     s.ownAttendance = nextAttendanceStatuses.find((item) => item.auth_user_id === s.authUserId) || null;
     s.accountsError = "";
@@ -2744,8 +2749,6 @@ async function createAccountDialog() {
     : [];
   const allowedRoleIds = new Set(s.availableRoleIds);
   s.availableRoles = (rolesResult.data || []).filter((role) => allowedRoleIds.has(role.id));
-  if (accountsStaticSnapshot) accountsStaticSnapshot = null;
-
   const d = document.createElement("dialog");
   d.className = "password-dialog account-dialog";
   d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">Crear cuenta</div><p class="meta">La persona iniciará sesión con el usuario y la contraseña que asignes.</p><label class="dialog-label">Nombre completo<input name="display_name" maxlength="100" required autocomplete="name" placeholder="Ej. Ana Morales"></label><label class="dialog-label">Nombre de usuario<input name="username" id="new-account-username" maxlength="49" required autocomplete="off" placeholder="Ej. ana.morales"><span class="meta">Sin espacios; se guardará en minúsculas y sin tildes.</span><span class="username-availability" id="username-availability" aria-live="polite"></span></label><label class="dialog-label">Contraseña inicial<span class="password-input-wrap"><input id="new-account-password" name="password" type="password" minlength="6" maxlength="20" required autocomplete="new-password" aria-describedby="new-account-password-requirements">${passwordVisibilityButton("new-account-password")}</span></label>${accountPasswordRequirementsMarkup("new-account-password-requirements")}<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" id="configure-account-workflow">Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="submit-new-account" value="save" disabled>Crear cuenta</button></div></form>`;
@@ -2893,25 +2896,23 @@ async function createAccountDialog() {
           ? workflowConfig?.hourly_rate ?? null
           : null,
       };
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+      const { data: result, error: invokeError } = await supabase.functions.invoke("staff-admin", {
         method: "POST",
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${accessToken}`,
-          "x-bnw-session-token": accessToken,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(createPayload),
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: createPayload,
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || result?.error) {
-        if (result?.error === "username_taken") {
+      let failure = result?.error;
+      if (invokeError) {
+        try { failure = (await invokeError.context?.json?.())?.error || failure; } catch {}
+      }
+      if (invokeError || failure) {
+        if (failure === "username_taken") {
           usernameHelp.textContent = "Este nombre ya está tomado.";
           usernameHelp.classList.add("error");
           usernameInput.focus();
           return;
         }
-        throw new Error(accountShiftErrorMessage(result?.error || `http_${response.status}`));
+        throw new Error(accountShiftErrorMessage(failure || invokeError.message || "No se pudo crear la cuenta."));
       }
       d.close();
       await loadAccounts();
