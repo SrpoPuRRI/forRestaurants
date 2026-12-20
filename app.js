@@ -203,6 +203,7 @@ const s = {
   cashSession: null,
 };
 let accountsStaticSnapshot = null;
+let offShiftNoticeDialog = null;
 let accountsLoadSequence = 0;
 let pushSetupPromise = null;
 let pushCleanupPromise = null;
@@ -424,6 +425,11 @@ function synchronizeAttendanceGuard() {
     status = state.status || "Sin turno",
     prompt = state.prompt_at,
     guardKind = prompt ? "prompt" : status === "Pendiente" ? "pending" : ["Sin turno", "Turno completado"].includes(status) ? "off-shift" : "none";
+  if (guardKind === "off-shift") {
+    if (attendanceGuardDialog?.open) attendanceGuardDialog.close();
+    attendanceGuardDialog?.remove(); attendanceGuardDialog = null;
+    return;
+  }
   if (guardKind === "none") {
     if (attendanceGuardDialog?.open) attendanceGuardDialog.close();
     attendanceGuardDialog?.remove(); attendanceGuardDialog = null;
@@ -447,9 +453,6 @@ function synchronizeAttendanceGuard() {
           if (self) markAttendanceDialog(self, "check_in");
         } else toast("Pide a un compañero autorizado que marque tu entrada.");
       };
-    } else if (guardKind === "off-shift") {
-      attendanceGuardDialog.innerHTML = `<div class="attendance-guard-content"><span class="attendance-guard-icon">i</span><h2>${esc(state.notice || "No puedes interactuar puesto que no estás en turno")}</h2><p>${state.notice ? "El estado de la cuenta ahora es Sin turno." : "Podrás volver a usar la aplicación cuando comience un turno que tengas asignado."}</p><button class="attendance-guard-logout" type="button" data-attendance-guard-logout>Cerrar sesión</button></div>`;
-      attendanceGuardDialog.querySelector("[data-attendance-guard-logout]").onclick = () => document.querySelector("#logout")?.click();
     } else {
       attendanceGuardDialog.innerHTML = `<div class="attendance-guard-content"><span class="attendance-guard-icon">⏱</span><h2>El tiempo considerado para este turno para ti ha acabado</h2><p>Marcaremos salida en <strong data-attendance-countdown>60</strong> s. Refresca tu tiempo o marca salida. El tiempo extra que trabajes se contará en la app, pero no asegura que se te pague más; conversa con tu empleador para declarar la decisión que has tomado.</p><div class="dialog-actions"><button class="btn secondary" type="button" data-refresh-stay>Refrescar estadía</button><button class="btn primary" type="button" data-mark-own-checkout>Marcar salida</button></div></div>`;
       attendanceGuardDialog.querySelector("[data-refresh-stay]").onclick = async () => {
@@ -469,6 +472,23 @@ function synchronizeAttendanceGuard() {
       elapsed = Math.max(0, (Date.now() - new Date(prompt).getTime()) / 1000);
     if (label) label.textContent = String(Math.max(0, Math.ceil(60 - elapsed)));
   }
+}
+
+function employeeIsOffShift() {
+  return s.role === "Empleado" && s.attendanceStatusLoaded &&
+    ["Sin turno", "Turno completado"].includes(s.ownAttendance?.status || "Sin turno");
+}
+
+function showOffShiftWorkspaceNotice() {
+  if (offShiftNoticeDialog?.open) return;
+  const dialog = document.createElement("dialog");
+  offShiftNoticeDialog = dialog;
+  dialog.className = "attendance-guard-dialog attendance-guard-notice-dialog";
+  dialog.innerHTML = '<div class="attendance-guard-content"><span class="attendance-guard-icon">i</span><h2>No puedes interactuar puesto que no estás en turno</h2><p>Podrás usar este espacio cuando comience un turno que tengas asignado.</p><button class="btn primary" type="button" data-off-shift-accept>Aceptar</button></div>';
+  dialog.querySelector("[data-off-shift-accept]").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => { dialog.remove(); if (offShiftNoticeDialog === dialog) offShiftNoticeDialog = null; });
+  document.body.appendChild(dialog);
+  dialog.showModal();
 }
 
 function startAttendanceWatchers() {
@@ -1029,6 +1049,7 @@ function canOpenWorkspace(page) {
 // Genera los botones de navegación según los permisos de los roles asignados.
 function nav(m) {
   const needs = s.restaurantNeeds || [];
+  const offShift = employeeIsOffShift();
   const list = [["account", "", "Cuenta"]];
   if (needs.includes("crm") && hasWorkspaceAccess("crm"))
     list.push(["crm", "", "CRM"]);
@@ -1075,7 +1096,7 @@ function nav(m) {
         '<button data-page="' +
         x[0] +
         '" class="' +
-        (s.page === x[0] ? "active" : "") +
+        [s.page === x[0] ? "active" : "", offShift && !["account", "stats"].includes(x[0]) ? "off-shift-locked" : ""].filter(Boolean).join(" ") +
         '"><span class="nav-icon ' +
         "nav-icon-art" +
         '">' +
@@ -3953,6 +3974,7 @@ function render() {
   }
   if (s.user && !canOpenWorkspace(s.page))
     s.page = defaultWorkspaceForAccount();
+  if (employeeIsOffShift() && !["account", "stats"].includes(s.page)) s.page = "account";
   applyDeviceClasses();
   let root = $("#app");
   const workspaceNav = root.querySelector(".sidebar .nav");
@@ -4170,6 +4192,10 @@ function bind() {
   document.querySelectorAll("[data-page]").forEach(
     (b) =>
       (b.onclick = () => {
+        if (employeeIsOffShift() && !["account", "stats"].includes(b.dataset.page)) {
+          showOffShiftWorkspaceNotice();
+          return;
+        }
         s.page = b.dataset.page;
         render();
         orderFlow.enter(s.page);
@@ -4181,6 +4207,7 @@ function bind() {
       }),
   );
   $("#cash-nav")?.addEventListener("click", () => {
+    if (employeeIsOffShift()) { showOffShiftWorkspaceNotice(); return; }
     const nextPage = s.page === "cash" ? "orders" : "cash";
     if (nextPage === "cash") cashier.prepareLocation();
     s.page = nextPage;
