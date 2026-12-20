@@ -189,7 +189,6 @@ const s = {
   roleKeys: [],
   availableRoleIds: [],
   availableRoles: [],
-  mustChangePassword: false,
   attendanceRecords: [],
   restaurantSettings: null,
   restaurantNeeds: [],
@@ -686,8 +685,7 @@ function updatePushDeviceAccount(authUserId) {
   });
 }
 async function syncWebPushSubscription() {
-  if (!supportsWebPush() || Notification.permission !== "granted" || !supabase || !s.user ||
-      s.mustChangePassword || !s.authUserId) return false;
+  if (!supportsWebPush() || Notification.permission !== "granted" || !supabase || !s.user || !s.authUserId) return false;
   if (pushSetupPromise) return pushSetupPromise;
   pushSetupPromise = (async () => {
     const registration = await navigator.serviceWorker.register("/service-worker.js", { scope: "/", updateViaCache: "none" });
@@ -739,7 +737,7 @@ async function unregisterWebPushDevice() {
   return pushCleanupPromise;
 }
 function synchronizeWebPushPermission() {
-  if (document.visibilityState === "hidden" || !s.user || s.mustChangePassword) return;
+  if (document.visibilityState === "hidden" || !s.user) return;
   if (!supportsWebPush()) return;
   if (Notification.permission === "granted") void syncWebPushSubscription();
   else if (Notification.permission === "denied") void unregisterWebPushDevice();
@@ -784,7 +782,7 @@ async function loadAuthenticatedProfile(user) {
   const { data: profile, error } = await supabase
     .from("accounts")
     .select(
-      "auth_user_id,restaurant_id,role_ids,assistance_id,username,display_name,avatar_path,location_id,is_active,must_change_password",
+      "auth_user_id,restaurant_id,role_ids,assistance_id,username,display_name,avatar_path,location_id,is_active",
     )
     .eq("auth_user_id", user.id)
     .single();
@@ -857,11 +855,6 @@ async function loadAuthenticatedProfile(user) {
   s.roleKeys = roleKeys;
   s.roleId = roleIds[0] || null;
   s.roleLabel = roles.map((role) => role.name).join(" · ") || s.role;
-  // Admins receive their initial credentials directly from another admin and
-  // are never blocked from using the workspace to rotate them. The database
-  // also clears this flag when an employee is promoted, but ignore stale rows
-  // here so an upgraded account cannot get trapped on the password screen.
-  s.mustChangePassword = !isAdmin && profile.must_change_password === true;
   s.site = site;
   s.authUserId = profile.auth_user_id;
   await updatePushDeviceAccount(s.authUserId);
@@ -900,12 +893,6 @@ async function submitLogin() {
       render();
       return;
     }
-    if (s.mustChangePassword) {
-      s.page = "account";
-      render();
-      changePasswordForm(true);
-      return;
-    }
     s.page = "orders";
     await loadAccounts();
     render();
@@ -939,20 +926,16 @@ async function initializeApp() {
     try {
       await loadAuthenticatedProfile(session.user);
       if (s.restaurantSuspended) await supabase.auth.signOut();
-      else if (s.mustChangePassword) s.page = "account";
     } catch {
       await supabase.auth.signOut();
     }
   }
-  if (s.user && !s.mustChangePassword && !s.restaurantSuspended) await loadAccounts();
+  if (s.user && !s.restaurantSuspended) await loadAccounts();
   render();
-  if (s.user && s.mustChangePassword) changePasswordForm(true);
   if (s.user) {
     orderFlow.enter(s.page);
-    if (!s.mustChangePassword) {
-      startAttendanceWatchers();
-      if (supportsWebPush() && Notification.permission === "granted") void syncWebPushSubscription();
-    }
+    startAttendanceWatchers();
+    if (supportsWebPush() && Notification.permission === "granted") void syncWebPushSubscription();
   }
   window.addEventListener("focus", synchronizeWebPushPermission);
   document.addEventListener("visibilitychange", synchronizeWebPushPermission);
@@ -3869,10 +3852,10 @@ function changePassword() {
 }
 
 // Procesa el cambio de contraseña de la cuenta actual.
-function changePasswordForm(required = false) {
+function changePasswordForm() {
   const d = document.createElement("dialog");
   d.className = "password-dialog";
-  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${required ? "Elige una nueva contraseña" : "Cambiar contraseña"}</div><p class="meta">Ingresa tu contraseña actual y define una nueva.</p><label class="dialog-label">Contraseña actual<input name="old" type="password" required autocomplete="current-password"></label><label class="dialog-label">Contraseña nueva<input name="next" type="password" minlength="6" maxlength="20" required autocomplete="new-password" aria-describedby="account-password-requirements"></label>${accountPasswordRequirementsMarkup("account-password-requirements")}<label class="dialog-label">Repite la contraseña nueva<input name="confirm" type="password" minlength="6" maxlength="20" required autocomplete="new-password"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-password" value="save" disabled>Guardar</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">Cambiar contraseña</div><p class="meta">Ingresa tu contraseña actual y define una nueva. Cambiarla es opcional.</p><label class="dialog-label">Contraseña actual<input name="old" type="password" required autocomplete="current-password"></label><label class="dialog-label">Contraseña nueva<input name="next" type="password" minlength="6" maxlength="20" required autocomplete="new-password" aria-describedby="account-password-requirements"></label>${accountPasswordRequirementsMarkup("account-password-requirements")}<label class="dialog-label">Repite la contraseña nueva<input name="confirm" type="password" minlength="6" maxlength="20" required autocomplete="new-password"></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-password" value="save" disabled>Guardar</button></div></form>`;
   document.body.appendChild(d);
   d.showModal();
   const form = d.querySelector("form"),
@@ -3933,23 +3916,8 @@ function changePasswordForm(required = false) {
         password: next,
       });
       if (updateError) throw updateError;
-      if (required) {
-        const { error: clearError } = await supabase.rpc(
-          "clear_own_password_change_requirement",
-        );
-        if (clearError) throw clearError;
-        s.mustChangePassword = false;
-      }
       d.close();
       toast("Contraseña actualizada.");
-      if (required) {
-        s.page = "orders";
-        await loadAccounts();
-        render();
-        orderFlow.enter("orders");
-        startAttendanceWatchers();
-        if (supportsWebPush() && Notification.permission === "granted") void syncWebPushSubscription();
-      }
     } catch (error) {
       d.querySelector(".password-error").textContent =
         error.message || "No se pudo cambiar la contraseña.";
