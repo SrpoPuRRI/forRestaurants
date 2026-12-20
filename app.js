@@ -1786,8 +1786,15 @@ async function openAccountScheduleDialog(authUserId) {
       return { shift, weekday, start, end, periodStart, periodEnd };
     });
   content.innerHTML = shifts.length
-    ? `<div class="account-schedule-layout"><ul class="account-schedule-list">${cards.map(({ shift, weekday, start, end, periodStart, periodEnd }) => `<li><strong>Los ${esc(weekday)}, turno ${Number(shift.period_order)} · ${esc(accountClockValue(periodStart))} hasta ${esc(accountClockValue(periodEnd))}${periodEnd >= 1440 ? " del día siguiente" : ""}</strong><span>Tu lapso de trabajo es ${esc(accountClockValue(start))} hasta ${esc(accountClockValue(end))}${end >= 1440 ? " del día siguiente" : ""}</span></li>`).join("")}</ul><aside class="account-schedule-week-panel"><strong>Vista semanal</strong><div class="account-schedule-week">${[...accountWeekdayNames].map(([day, label]) => `<section><strong>${esc(label.slice(0, 3))}</strong>${cards.filter((item) => Number(item.shift.weekday) === Number(day)).map((item) => `<div class="account-schedule-week-shift"><span>Turno ${Number(item.shift.period_order)}</span><b>${esc(accountClockValue(item.periodStart))}–${esc(accountClockValue(item.periodEnd))}${item.periodEnd >= 1440 ? " +1" : ""}</b><small>Tu lapso ${esc(accountClockValue(item.start))}–${esc(accountClockValue(item.end))}${item.end >= 1440 ? " +1" : ""}</small></div>`).join("")}</section>`).join("")}</div></aside></div>`
+    ? `<div class="account-schedule-layout"><ul class="account-schedule-list">${cards.map(({ shift, weekday, start, end, periodStart, periodEnd }) => `<li data-schedule-key="${Number(shift.weekday)}-${Number(shift.period_order)}"><strong>Los ${esc(weekday)}, turno ${Number(shift.period_order)} · ${esc(accountClockValue(periodStart))} hasta ${esc(accountClockValue(periodEnd))}${periodEnd >= 1440 ? " del día siguiente" : ""}</strong><span>Tu lapso de trabajo es ${esc(accountClockValue(start))} hasta ${esc(accountClockValue(end))}${end >= 1440 ? " del día siguiente" : ""}</span></li>`).join("")}</ul><aside class="account-schedule-week-panel"><strong>Vista semanal</strong><div class="account-schedule-week">${[...accountWeekdayNames].map(([day, label]) => `<section><strong>${esc(label.slice(0, 3))}</strong>${cards.filter((item) => Number(item.shift.weekday) === Number(day)).map((item) => `<button type="button" class="account-schedule-week-shift" data-schedule-jump="${Number(item.shift.weekday)}-${Number(item.shift.period_order)}">Turno ${Number(item.shift.period_order)}</button>`).join("")}</section>`).join("")}</div></aside></div>`
     : '<div class="account-schedule-empty">No tiene horarios asignados.</div>';
+  content.querySelectorAll("[data-schedule-jump]").forEach((button) => button.addEventListener("click", () => {
+    const row = content.querySelector(`[data-schedule-key="${button.dataset.scheduleJump}"]`);
+    if (!row) return;
+    content.querySelectorAll(".account-schedule-list li.is-highlighted").forEach((item) => item.classList.remove("is-highlighted"));
+    row.classList.add("is-highlighted");
+    row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }));
 }
 // Abre el diálogo para seleccionar la fecha de asistencia.
 function accountDateDialog() {
