@@ -2144,7 +2144,25 @@ function accountWorkflowWeekMarkup(locationId, root, targetAccount) {
   return `<div class="location-week-scroll bnwCssSCroll"><div class="location-week-grid" style="--location-timeline-height:${height}px;--location-hour-height:${pixelsPerHour}px"><div class="location-week-time"><strong>Hora</strong><div>${axis.join("")}</div></div>${columns}</div></div>`;
 }
 
-function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = [], hourlyRate = null, targetAccount = null } = {}) {
+function accountWorkflowComparable(config, includeHourlyRate = true) {
+  if (!config) return null;
+  const assignments = (Array.isArray(config.shift_assignments) ? config.shift_assignments : [])
+    .map((item) => ({
+      location_hour_id: String(item.location_hour_id || ""),
+      work_start_minute: Number(item.work_start_minute),
+      work_minutes: Number(item.work_minutes),
+    }))
+    .sort((a, b) => a.location_hour_id.localeCompare(b.location_hour_id));
+  const rawRate = config.hourly_rate;
+  return JSON.stringify({
+    role_ids: (Array.isArray(config.role_ids) ? config.role_ids : []).map(String).sort(),
+    location_id: String(config.location_id || ""),
+    shift_assignments: assignments,
+    hourly_rate: includeHourlyRate && rawRate != null && rawRate !== "" ? Number(rawRate) : null,
+  });
+}
+
+function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = [], hourlyRate = null, targetAccount = null, baselineConfig = null } = {}) {
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog account-workflow-dialog bnwCssSCroll";
@@ -2171,8 +2189,15 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
         hasLocation = Boolean(locationInput.value),
         complete = Boolean(roles.length && hasLocation && !shiftResult.error),
         rate = form.querySelector('[name="hourly_rate"]'),
-        rateValid = !rate || rate.value === "" || (Number.isFinite(Number(rate.value)) && Number(rate.value) >= 0 && Number(rate.value) <= 100000);
-      save.disabled = !complete || !rateValid;
+        rateValid = !rate || rate.value === "" || (Number.isFinite(Number(rate.value)) && Number(rate.value) >= 0 && Number(rate.value) <= 100000),
+        currentConfig = {
+          role_ids: roles,
+          location_id: locationInput.value,
+          shift_assignments: shiftResult.assignments,
+          hourly_rate: rate?.value === "" || !rate ? null : Number(rate.value),
+        },
+        changed = baselineConfig == null || accountWorkflowComparable(currentConfig, Boolean(rate)) !== accountWorkflowComparable(baselineConfig, Boolean(rate));
+      save.disabled = !complete || !rateValid || !changed;
       const weeklyMinutes = shiftResult.assignments.reduce((sum, assignment) => sum + assignment.work_minutes, 0),
         warning = form.querySelector("[data-weekly-warning]");
       if (warning) warning.hidden = !hasLocation || !shiftResult.assignments.length || weeklyMinutes <= 48 * 60;
@@ -2625,9 +2650,16 @@ function editAccountDialog(account) {
     workflowButton = f.querySelector("[data-account-workflow-toggle]"),
     save = f.querySelector("#save-account");
   let workflowConfig = initialWorkflow;
+  const accountEditSnapshot = (name, admin, config) => JSON.stringify({
+    display_name: String(name || "").trim(),
+    is_admin: Boolean(admin),
+    workflow: admin ? null : accountWorkflowComparable(config, Boolean(s.restaurantSettings?.employee_fee_calculation_enabled)),
+  });
+  const originalSnapshot = accountEditSnapshot(account.display_name, isAdmin, initialWorkflow);
   const updateFields = () => {
     const selectedAdmin = isAdminRoleSelection(f),
-      complete = selectedAdmin || accountWorkflowIsComplete(workflowConfig);
+      complete = selectedAdmin || accountWorkflowIsComplete(workflowConfig),
+      changed = accountEditSnapshot(f.elements.display_name.value, selectedAdmin, workflowConfig) !== originalSnapshot;
     if (workflowButton) {
       workflowButton.hidden = selectedAdmin;
       workflowButton.classList.toggle("is-configured", complete && !selectedAdmin);
@@ -2635,7 +2667,7 @@ function editAccountDialog(account) {
         ? "Editar flujo de trabajo de este colaborador"
         : "Configurar flujo de trabajo de este colaborador";
     }
-    save.disabled = !f.elements.display_name.value.trim() || (!selectedAdmin && !complete);
+    save.disabled = !f.elements.display_name.value.trim() || (!selectedAdmin && !complete) || !changed;
   };
   f.querySelector("[data-edit-account-photo]").addEventListener("click", () => accountPhotoDialog(account));
   workflowButton?.addEventListener("click", async () => {
@@ -2646,6 +2678,7 @@ function editAccountDialog(account) {
         locationId: workflowConfig?.location_id || "",
         assignments: workflowConfig?.shift_assignments || [],
         hourlyRate: workflowConfig?.hourly_rate ?? null,
+        baselineConfig: workflowConfig,
         targetAccount: { ...account, display_name: f.elements.display_name.value },
       });
       if (next) workflowConfig = next;
@@ -2677,6 +2710,7 @@ function editAccountDialog(account) {
       err.textContent = "Completa el flujo de trabajo antes de guardar la cuenta.";
       return;
     }
+    if (accountEditSnapshot(name, adminSelected, workflowConfig) === originalSnapshot) return;
     save.disabled = true;
     try {
       await staffAdminRequest({
@@ -2713,7 +2747,7 @@ function editAccountDialog(account) {
     } catch (error) {
       err.textContent = error.message || "No se pudo actualizar la cuenta.";
     } finally {
-      if (save.isConnected) save.disabled = false;
+      if (save.isConnected) updateFields();
     }
   });
   d.addEventListener("close", () => d.remove());
@@ -2887,6 +2921,7 @@ async function createAccountDialog() {
         locationId: workflowConfig?.location_id || "",
         assignments: workflowConfig?.shift_assignments || [],
         hourlyRate: workflowConfig?.hourly_rate ?? null,
+        baselineConfig: workflowConfig,
         targetAccount: { display_name: form.elements.display_name.value.trim() || "Este colaborador" },
       });
       if (next) workflowConfig = next;
@@ -3266,6 +3301,7 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
   document.body.appendChild(d);
   const f = d.querySelector("form");
   const startInput = f.querySelector("[data-editor-start]"), endInput = f.querySelector("[data-editor-end]"), durationOutput = f.querySelector("[data-duration]");
+  const saveWindowButton = f.querySelector("[data-save-window]");
   const startMinute = () => Number(startInput.dataset.absoluteMinute), endMinute = () => Number(endInput.dataset.absoluteMinute);
   const update = () => {
     configureBnwHour(endInput, startMinute() + 10, close, endMinute(), update);
@@ -3273,6 +3309,7 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
     durationOutput.textContent = `${Math.floor(duration / 60)} H ${duration % 60} mins`;
     f.querySelector("[data-duration-minus]").disabled = endMinute() - 10 < startMinute() + 10;
     f.querySelector("[data-duration-plus]").disabled = endMinute() + 10 > close;
+    saveWindowButton.disabled = startMinute() === startDefault && endMinute() === endDefault;
   };
   configureBnwHour(startInput, open, close - 10, Math.max(open, Math.min(close - 10, startDefault)), update);
   configureBnwHour(endInput, startMinute() + 10, close, Math.max(startMinute() + 10, Math.min(close, endDefault)), update);
@@ -3291,6 +3328,7 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
     f.querySelector('[name="work_end"]').value = String(period.closes_at).slice(0,5);
   });
   const saveAssignment = async (remove) => {
+    if (!remove && startMinute() === startDefault && endMinute() === endDefault) return;
     const errorNode = f.querySelector(".password-error");
     const assignments = (account.schedules || []).map((item) => ({
       location_hour_id: item.location_hour_id,
@@ -3580,7 +3618,7 @@ function editLocationDialog(location = null) {
       })),
     })),
   });
-  let savedSnapshot = snapshot();
+  let savedSnapshot = null;
   const saveButton = f.querySelector("#save-location");
   const refreshDirtyState = () => {
     const dirty = snapshot() !== savedSnapshot;
@@ -3701,6 +3739,10 @@ function editLocationDialog(location = null) {
   });
   locationScheduleObserver.observe(hoursList, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "hidden"] });
   refreshLocationBnwHours(f);
+  // Establish the baseline only after the initial weekday/overnight rules and
+  // hour controls have normalized the form. Opening an unchanged location
+  // must never look like an edit.
+  savedSnapshot = snapshot();
   f.addEventListener("input", updateWeekPreview);
   f.addEventListener("change", updateWeekPreview);
   f.addEventListener("input", refreshDirtyState);
