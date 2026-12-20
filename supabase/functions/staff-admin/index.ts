@@ -221,7 +221,7 @@ Deno.serve(async (req) => {
       username,
       display_name: displayName,
       location_id: locationId || null,
-      must_change_password: true,
+      must_change_password: !isAdmin,
     });
     if (insertError) {
       await admin.auth.admin.deleteUser(created.user.id);

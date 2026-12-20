@@ -857,7 +857,11 @@ async function loadAuthenticatedProfile(user) {
   s.roleKeys = roleKeys;
   s.roleId = roleIds[0] || null;
   s.roleLabel = roles.map((role) => role.name).join(" · ") || s.role;
-  s.mustChangePassword = profile.must_change_password === true;
+  // Admins receive their initial credentials directly from another admin and
+  // are never blocked from using the workspace to rotate them. The database
+  // also clears this flag when an employee is promoted, but ignore stale rows
+  // here so an upgraded account cannot get trapped on the password screen.
+  s.mustChangePassword = !isAdmin && profile.must_change_password === true;
   s.site = site;
   s.authUserId = profile.auth_user_id;
   await updatePushDeviceAccount(s.authUserId);
