@@ -2424,44 +2424,32 @@ function isAdminRoleSelection(form) {
 }
 
 async function staffAdminRequest(payload) {
-  const multipart = payload instanceof FormData;
-  if (!multipart) {
-    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-    const accessToken = String(sessionData?.session?.access_token || "").replace(/^Bearer\s+/i, "").trim();
-    if (sessionError || !accessToken) throw new Error("Tu sesión no está disponible. Vuelve a iniciar sesión antes de administrar cuentas.");
-    const { data, error } = await supabase.functions.invoke("staff-admin", {
-      body: payload,
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (error) {
-      let failure = data;
-      if (!failure && error.context?.json) {
-        try { failure = await error.context.json(); } catch {}
-      }
-      throw new Error(failure?.error || failure?.code || failure?.message || error.message || "staff_admin_request_failed");
-    }
-    if (data?.error || data?.code) throw new Error(data.error || data.code);
-    return data;
-  }
-
-  // Multipart uploads keep their native FormData body; use the same session
-  // Authorization header as the JSON path without a second custom token header.
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  const accessToken = sessionData?.session?.access_token;
-  if (sessionError || !accessToken) throw new Error("Tu sesión venció. Inicia sesión de nuevo antes de administrar cuentas.");
+  const accessToken = String(sessionData?.session?.access_token || "").replace(/^Bearer\s+/i, "").trim();
+  if (sessionError || !accessToken) throw new Error("Tu sesión no está disponible. Vuelve a iniciar sesión antes de administrar cuentas.");
+
+  // Send both Supabase credentials directly so the Edge gateway receives the
+  // signed-in user's JWT and the project's publishable key on every staff call.
+  const multipart = payload instanceof FormData;
+  const headers = new Headers({
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${accessToken}`,
+  });
+  const body = multipart ? payload : JSON.stringify(payload);
+  if (!multipart) headers.set("Content-Type", "application/json");
   const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/staff-admin`, {
     method: "POST",
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: payload,
+    headers,
+    body,
     cache: "no-store",
+    mode: "cors",
+    credentials: "omit",
   });
   let data = {};
   try { data = await response.json(); } catch {}
   if (!response.ok || data?.error || data?.code) {
-    throw new Error(data?.error || data?.code || data?.message || `staff_admin_http_${response.status}`);
+    const gatewayError = response.headers.get("sb-error-code");
+    throw new Error(data?.error || data?.code || data?.message || gatewayError || `staff_admin_http_${response.status}`);
   }
   return data;
 }
