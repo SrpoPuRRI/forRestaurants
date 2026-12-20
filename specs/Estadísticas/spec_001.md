@@ -11,6 +11,8 @@ Dar al restaurante una lectura clara de ventas, operación y desempeño dentro d
 
 Estadísticas siempre está disponible. Qué datos aparecen y qué filtros o comportamientos se ofrecen puede configurarse desde Configuración y depender de las necesidades activas.
 
+La lectura de Estadísticas está autorizada para cualquier cuenta activa, sin importar el rol y sin depender de que tenga un turno en curso. En empleados, las consultas operativas que incluyen sede se limitan a su sede asignada. Esta autorización es de lectura y no concede permisos para operar pedidos, pagos ni Caja. La migración 202612230001_statistics_read_access_all_roles.sql alinea las políticas y RPC de lectura con esta regla.
+
 ## Métricas principales
 
 La vista principal sigue las cuatro métricas de Kffe’to:
