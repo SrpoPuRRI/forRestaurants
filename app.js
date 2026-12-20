@@ -2897,8 +2897,6 @@ async function createAccountDialog() {
           : null,
       };
       const { data: result, error: invokeError } = await supabase.functions.invoke("staff-admin", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}` },
         body: createPayload,
       });
       let failure = result?.error;
