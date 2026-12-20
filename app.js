@@ -2424,20 +2424,32 @@ function isAdminRoleSelection(form) {
 }
 
 async function staffAdminRequest(payload) {
+  const multipart = payload instanceof FormData;
+  if (!multipart) {
+    const { data, error } = await supabase.functions.invoke("staff-admin", { body: payload });
+    if (error) {
+      let failure = data;
+      if (!failure && error.context?.json) {
+        try { failure = await error.context.json(); } catch {}
+      }
+      throw new Error(failure?.error || failure?.code || failure?.message || error.message || "staff_admin_request_failed");
+    }
+    if (data?.error || data?.code) throw new Error(data.error || data.code);
+    return data;
+  }
+
+  // Multipart uploads keep their native FormData body; use the same session
+  // Authorization header as the JSON path without a second custom token header.
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   const accessToken = sessionData?.session?.access_token;
   if (sessionError || !accessToken) throw new Error("Tu sesión venció. Inicia sesión de nuevo antes de administrar cuentas.");
-  const multipart = payload instanceof FormData;
-  const headers = {
-    apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${accessToken}`,
-    "x-bnw-session-token": accessToken,
-  };
-  if (!multipart) headers["Content-Type"] = "application/json";
   const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/staff-admin`, {
     method: "POST",
-    headers,
-    body: multipart ? payload : JSON.stringify(payload),
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: payload,
     cache: "no-store",
   });
   let data = {};
