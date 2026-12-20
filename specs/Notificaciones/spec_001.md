@@ -1,10 +1,20 @@
 # Notificaciones Web Push
 
-**Estado:** Infraestructura genérica implementada. `staff-admin` envía avisos al colaborador afectado después de cambios reales de sede/horario o de roles.
+**Estado:** Infraestructura genérica implementada. `staff-admin` envía avisos al colaborador afectado después de cambios reales de sede/horario o de roles. Las transiciones de asistencia envían avisos de inicio y fin de jornada. El contrato genérico `eventoNoti` queda definido para los espacios de trabajo; falta conectar los eventos propios de cada espacio.
 
 ## Alcance
 
-Las notificaciones de esta función se entregan fuera de la interfaz de B&W y pueden llegar cuando la pestaña está en segundo plano o cerrada. El Service Worker suprime el aviso del sistema si encuentra B&W visible y enfocada. No se muestran avisos de eventos dentro de la app abierta. El cuadro de consentimiento inicial solo solicita permiso y no es un aviso de evento.
+Cada espacio de trabajo define eventos `eventoNoti`. Cuando ocurre uno, si B&W está abierta y enfocada, la app reproduce el sonido de notificación. Si está en segundo plano o cerrada, el Service Worker muestra una notificación del sistema con el mensaje genérico **«Han habido movimientos y sucesos en {Espacio de trabajo}. Échale un vistazo.»** Los eventos que ya tienen un mensaje específico conservan ese texto cuando la app está en segundo plano o cerrada; con B&W enfocada reproducen el sonido.
+
+El cuadro de consentimiento inicial solo solicita permiso y no es un aviso de evento.
+
+### Contrato `eventoNoti` por espacio de trabajo
+
+- Cada espacio de trabajo mantiene sus propios `eventoNoti`; el conjunto accesible depende de los roles asignados, y Administrador conserva acceso general.
+- Un evento se emite después de que la operación que lo provoca se confirma correctamente. No se emite por intentos fallidos ni por refrescos que solo vuelven a leer datos.
+- El evento incluye el espacio de trabajo y las cuentas destinatarias. La app abierta usa esos datos para reproducir el sonido; el Push fuera de la app usa el nombre del espacio en el mensaje genérico.
+- Los destinatarios se filtran por la cuenta activa local del dispositivo. Las suscripciones siguen perteneciendo al navegador/dispositivo y no se vinculan a una cuenta en el servidor.
+- Una operación puede emitir más de un evento si afecta a más de un espacio de trabajo. Cada evento se deduplica con su propio identificador.
 
 ## Consentimiento y suscripción
 
@@ -51,6 +61,10 @@ La función valida las cuentas destinatarias y envía el sobre del evento a los 
 | --- | --- | --- |
 | `account.work_location_schedule_changed` | Cambió la sede asignada, uno de los turnos o la ventana de trabajo de al menos un turno. | Un administrador hizo cambios en los horarios o espacios en los que trabajas. Para más información consulta a tu administrador. |
 | `account.roles_changed` | Cambió el conjunto de roles guardado para la cuenta. | Un administrador cambió los roles y espacios de trabajo a los que accedes. |
+| `attendance.turn_started` | Se confirmó una marca de entrada. | ¡Buenas! Su turno ha empezado. |
+| `attendance.turn_completed` | Se confirmó una marca de salida. | ¡Felicidades! Su jornada acaba de ser completada. |
+
+Los dos eventos de asistencia reproducen el sonido si la app está enfocada; en segundo plano o cerrada muestran su mensaje específico.
 
 El destinatario es únicamente la cuenta editada. La suscripción sigue siendo del dispositivo: el servidor envía el evento a las suscripciones y el Service Worker lo presenta solo si el ID de cuenta activa en ese dispositivo coincide con el destinatario.
 
