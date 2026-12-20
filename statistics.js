@@ -346,9 +346,11 @@ export default function createStatistics({
     try {
       await refreshStatisticsConfiguration();
       const [locations, orders] = await Promise.all([
+        // Platform operators can read across restaurants through RLS; scope statistics to this restaurant.
         supabase
           .from("locations")
           .select("id,name")
+          .eq("restaurant_id", state.restaurantId)
           .order("name")
           .then(({ data: rows, error }) => {
             if (error) throw error;

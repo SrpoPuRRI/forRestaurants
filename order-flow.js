@@ -304,7 +304,8 @@ export default function createOrderFlow({
     data.error = "";
     render();
     const results = await Promise.all([
-      supabase.from("locations").select("id,name").eq("is_active", true).order("name"),
+      // Platform operators can read across restaurants through RLS; keep the location picker tenant-scoped.
+      supabase.from("locations").select("id,name").eq("restaurant_id", state.restaurantId).eq("is_active", true).order("name"),
       supabase
         .from("products")
         .select("id,name,description,category_id,product_kind,is_active")

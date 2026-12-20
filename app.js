@@ -7,8 +7,8 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261208-order-header-actions-v2";
-import createStatistics from "./statistics.js?v=20261207-cash-shift-stats-v1";
+import createOrderFlow from "./order-flow.js?v=20261222-location-scope-v3";
+import createStatistics from "./statistics.js?v=20261222-location-scope-v3";
 import createCashier from "./cashier.js?v=20261216-culqi-observation-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261218-account-create-fix";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
@@ -1394,11 +1394,13 @@ async function loadAccounts({ refreshData = true } = {}) {
         )
         .eq("restaurant_id", s.restaurantId)
         .order("display_name"),
+      // Platform operators can read across restaurants through RLS; keep this UI query tenant-scoped.
       supabase
         .from("locations")
         .select(
           "id,name,address,location_hours(id,weekday,period_order,opens_at,closes_at,closed,ends_next_day)",
         )
+        .eq("restaurant_id", s.restaurantId)
         .eq("is_active", true)
         .order("name"),
       supabase
