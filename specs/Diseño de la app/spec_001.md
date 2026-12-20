@@ -56,10 +56,10 @@ Las únicas necesidades opcionales son CRM, Cocina, Salón, Delivery y Sistemas 
 
 ## Desplazamiento oficial
 
-- El patrón oficial de barra de desplazamiento se llama **bnwCssSCroll**. Se aplica a paneles desplazables mediante esa clase CSS.
+- El patrón oficial de barra de desplazamiento se llama **bnwScroll** y se aplica a todos los contenedores desplazables de la app. `bnwCssSCroll` se conserva como alias de compatibilidad en componentes existentes.
 - La barra es delgada, usa un carril discreto y un indicador redondeado en el tono café del tema. El contenido mantiene desplazamiento suave y evita que el gesto se propague al panel exterior cuando se llega al inicio o al final.
 - En navegadores compatibles, el indicador se estiliza con los selectores WebKit de scrollbar; en Firefox se usan scrollbar-width: thin y scrollbar-color. El panel debe seguir siendo desplazable con rueda, trackpad, teclado y tacto; el estilo nunca reemplaza la funcionalidad nativa.
-- El editor de horarios de sede es la referencia visual inicial de bnwCssSCroll y lo usa en el diálogo, la lista de horarios y la vista semanal.
+- El editor de horarios de sede es la referencia visual inicial de bnwScroll y lo usa en el diálogo, la lista de horarios y la vista semanal. Los contenedores añadidos dinámicamente reciben el patrón al aparecer.
 
 ## Editor de horarios de sede
 

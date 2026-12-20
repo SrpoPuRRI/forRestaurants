@@ -479,6 +479,32 @@ function employeeIsOffShift() {
     ["Sin turno", "Turno completado"].includes(s.ownAttendance?.status || "Sin turno");
 }
 
+function applyBnwScroll(root = document.body) {
+  if (!root) return;
+  const elements = [root, ...root.querySelectorAll("*")];
+  for (const element of elements) {
+    const style = getComputedStyle(element);
+    const scrolls = [style.overflowX, style.overflowY].some((value) => value === "auto" || value === "scroll");
+    if (scrolls && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1))
+      element.classList.add("bnwScroll");
+  }
+}
+
+let bnwScrollObserver = null;
+function observeBnwScrolls() {
+  if (!document.body || bnwScrollObserver) return;
+  applyBnwScroll();
+  bnwScrollObserver = new MutationObserver(() => {
+    if (bnwScrollObserver.queued) return;
+    bnwScrollObserver.queued = true;
+    requestAnimationFrame(() => {
+      bnwScrollObserver.queued = false;
+      applyBnwScroll();
+    });
+  });
+  bnwScrollObserver.observe(document.body, { childList: true, subtree: true });
+}
+
 function showOffShiftWorkspaceNotice() {
   if (offShiftNoticeDialog?.open) return;
   const dialog = document.createElement("dialog");
@@ -935,6 +961,7 @@ function login() {
 }
 // Inicializa la sesión, los datos iniciales y los listeners de autenticación.
 async function initializeApp() {
+  observeBnwScrolls();
   if (!supabase) {
     render();
     return;
@@ -1717,11 +1744,7 @@ function account() {
       : "") +
     "</div></div>" +
     body +
-    `</section>${
-      emp
-        ? `<section class="panel personal-note-panel"><div class="panel-head"><div><div class="panel-title">Seguimiento y comunicación</div><div class="meta">Revisa tus asistencias y administra tus notas del mes y del turno actual.</div></div><div class="account-row-actions"><button class="btn secondary" data-attendance-heatmap="${esc(s.authUserId)}">Seguimiento</button></div></div></section>`
-        : ""
-    }`
+    `</section>`
   );
 }
 async function openAccountScheduleDialog(authUserId) {
@@ -4025,6 +4048,7 @@ function render() {
   }
   appearance.apply();
   bind();
+  applyBnwScroll();
   synchronizeAttendanceGuard();
   requestAnimationFrame(adaptNewOrderButton);
 }
