@@ -1775,14 +1775,18 @@ async function openAccountScheduleDialog(authUserId) {
     return;
   }
   const shifts = (data || []).slice().sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
+  const location = (s.locations || []).find((item) => item.id === target.location_id),
+    cards = shifts.map((shift) => {
+      const dayName = (accountWeekdayNames.get(Number(shift.weekday)) || "Día").toLowerCase(),
+        weekday = ["sábado", "domingo"].includes(dayName) ? `${dayName}s` : dayName,
+        start = Number(shift.work_start_minute), end = start + Number(shift.work_minutes),
+        period = (location?.location_hours || []).find((item) => Number(item.weekday) === Number(shift.weekday) && Number(item.period_order) === Number(shift.period_order) && !item.closed),
+        periodStart = period ? Number(String(period.opens_at).slice(0, 2)) * 60 + Number(String(period.opens_at).slice(3, 5)) : start,
+        periodEnd = period ? periodStart + locationShiftMinutes(period) : end;
+      return { shift, weekday, start, end, periodStart, periodEnd };
+    });
   content.innerHTML = shifts.length
-    ? `<ul class="account-schedule-list">${shifts.map((shift) => {
-        const dayName = (accountWeekdayNames.get(Number(shift.weekday)) || "Día").toLowerCase(),
-          weekday = ["sábado", "domingo"].includes(dayName) ? `${dayName}s` : dayName,
-          start = Number(shift.work_start_minute),
-          end = start + Number(shift.work_minutes);
-        return `<li><strong>Los ${esc(weekday)}, turno ${Number(shift.period_order)}</strong><span>${esc(accountClockValue(start))} hasta ${esc(accountClockValue(end))}${end >= 1440 ? " del día siguiente" : ""}</span></li>`;
-      }).join("")}</ul>`
+    ? `<div class="account-schedule-week">${[...accountWeekdayNames].map(([day, label]) => `<section><strong>${esc(label.slice(0, 3))}</strong>${cards.filter((item) => Number(item.shift.weekday) === Number(day)).map((item) => `<div class="account-schedule-week-shift"><b>${esc(accountClockValue(item.periodStart))}–${esc(accountClockValue(item.periodEnd))}</b><small>Tu lapso ${esc(accountClockValue(item.start))}–${esc(accountClockValue(item.end))}</small></div>`).join("")}</section>`).join("")}</div><ul class="account-schedule-list">${cards.map(({ shift, weekday, start, end, periodStart, periodEnd }) => `<li><strong>Los ${esc(weekday)}, turno ${Number(shift.period_order)} · ${esc(accountClockValue(periodStart))} hasta ${esc(accountClockValue(periodEnd))}${periodEnd >= 1440 ? " del día siguiente" : ""}</strong><span>Tu lapso de trabajo es ${esc(accountClockValue(start))} hasta ${esc(accountClockValue(end))}${end >= 1440 ? " del día siguiente" : ""}</span></li>`).join("")}</ul>`
     : '<div class="account-schedule-empty">No tiene horarios asignados.</div>';
 }
 // Abre el diálogo para seleccionar la fecha de asistencia.
