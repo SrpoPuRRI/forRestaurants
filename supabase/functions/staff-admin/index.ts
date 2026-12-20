@@ -2,7 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-bnw-session-token, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, PUT, PATCH, DELETE, GET, OPTIONS",
   "Content-Type": "application/json",
 };
@@ -25,7 +25,9 @@ Deno.serve(async (req) => {
   const baseEmail = Deno.env.get("AUTH_EMAIL_BASE")?.toLowerCase();
   if (!baseEmail || !baseEmail.includes("@")) return reply(500, { error: "server_auth_email_not_configured" });
 
-  const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
+  const authorization = req.headers.get("Authorization") || "";
+  const token = authorization.replace(/^Bearer\s+/i, "").trim() ||
+    req.headers.get("x-bnw-session-token")?.trim();
   if (!token) return reply(401, { error: "authentication_required" });
   const caller = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${token}` } } });
   const { data: { user }, error: userError } = await caller.auth.getUser(token);
