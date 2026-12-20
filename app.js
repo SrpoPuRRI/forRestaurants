@@ -2648,7 +2648,24 @@ function editAccountDialog(account) {
           : undefined,
       });
       d.close();
+      const downgradedSelf = isAdmin && isSelf && !adminSelected;
+      if (downgradedSelf) {
+        // Apply the new permissions and attendance guard immediately. The
+        // staff-admin request changes the database, but the current JS session
+        // otherwise keeps its cached admin role until a page reload.
+        s.accountDate = "";
+        accountsStaticSnapshot = null;
+        s.accountsLoadedKey = null;
+        await loadAuthenticatedProfile({ id: s.authUserId });
+        if (!canOpenWorkspace(s.page)) s.page = defaultWorkspaceForAccount();
+      }
       await loadAccounts();
+      if (downgradedSelf) {
+        render();
+        orderFlow.enter(s.page);
+        workspaces.enter(s.page);
+        startAttendanceWatchers();
+      }
       toast("Cuenta actualizada.");
     } catch (error) {
       err.textContent = error.message || "No se pudo actualizar la cuenta.";
