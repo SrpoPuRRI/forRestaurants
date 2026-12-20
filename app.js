@@ -2898,6 +2898,7 @@ async function createAccountDialog() {
         headers: {
           apikey: SUPABASE_ANON_KEY,
           Authorization: `Bearer ${accessToken}`,
+          "x-bnw-session-token": accessToken,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(createPayload),
