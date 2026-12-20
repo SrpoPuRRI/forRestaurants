@@ -2421,19 +2421,33 @@ function isAdminRoleSelection(form) {
   return form.querySelector('[name="role_admin"]')?.checked === true;
 }
 
-async function uploadAccountPhotoRequest(payload) {
+async function staffAdminRequest(payload) {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   const accessToken = sessionData?.session?.access_token;
-  if (sessionError || !accessToken) throw new Error("Tu sesión venció. Inicia sesión de nuevo.");
+  if (sessionError || !accessToken) throw new Error("Tu sesión venció. Inicia sesión de nuevo antes de administrar cuentas.");
+  const multipart = payload instanceof FormData;
+  const headers = {
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${accessToken}`,
+    "x-bnw-session-token": accessToken,
+  };
+  if (!multipart) headers["Content-Type"] = "application/json";
   const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/staff-admin`, {
     method: "POST",
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${accessToken}` },
-    body: payload,
+    headers,
+    body: multipart ? payload : JSON.stringify(payload),
+    cache: "no-store",
   });
   let data = {};
   try { data = await response.json(); } catch {}
-  if (!response.ok || data?.error) throw new Error(data?.error || "No se pudo guardar la foto.");
+  if (!response.ok || data?.error || data?.code) {
+    throw new Error(data?.error || data?.code || data?.message || `staff_admin_http_${response.status}`);
+  }
   return data;
+}
+
+async function uploadAccountPhotoRequest(payload) {
+  return staffAdminRequest(payload);
 }
 
 function accountPhotoErrorMessage(value) {
@@ -2529,10 +2543,7 @@ function accountPhotoDialog(account) {
     errorNode.textContent = "";
     setBusy(true, "Subir foto");
     try {
-      const { data, error } = await supabase.functions.invoke("staff-admin", {
-        body: { action: "delete_account_photo", auth_user_id: account.auth_user_id },
-      });
-      if (error || data?.error) throw new Error(data?.error || "account_photo_clear_failed");
+      await staffAdminRequest({ action: "delete_account_photo", auth_user_id: account.auth_user_id });
       account.avatar_path = null;
       account.avatar_url = "";
       if (isSelf) s.userAvatarUrl = null;
@@ -2626,8 +2637,7 @@ function editAccountDialog(account) {
     }
     save.disabled = true;
     try {
-      const { data, error } = await supabase.functions.invoke("staff-admin", {
-        body: {
+      await staffAdminRequest({
           action: "update",
           auth_user_id: account.auth_user_id,
           display_name: name,
@@ -2639,10 +2649,7 @@ function editAccountDialog(account) {
             ? workflowConfig?.hourly_rate ?? null
             : undefined,
           }),
-        },
       });
-      if (error || data?.error)
-        throw new Error(accountShiftErrorMessage(data?.error || "No se pudo actualizar la cuenta."));
       d.close();
       await loadAccounts();
       toast("Cuenta actualizada.");
@@ -2881,9 +2888,6 @@ async function createAccountDialog() {
       return;
     }
     try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      if (sessionError || !accessToken) throw new Error("Tu sesión expiró. Inicia sesión de nuevo antes de crear la cuenta.");
       const createPayload = {
         action: "create",
         display_name: data.get("display_name"),
@@ -2896,27 +2900,17 @@ async function createAccountDialog() {
           ? workflowConfig?.hourly_rate ?? null
           : null,
       };
-      const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/staff-admin`, {
-        method: "POST",
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${accessToken}`,
-          "x-bnw-session-token": accessToken,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(createPayload),
-      });
-      let result = {};
-      try { result = await response.json(); } catch {}
-      const failure = result?.error || result?.code || (!response.ok ? `staff_admin_http_${response.status}` : "");
-      if (!response.ok || failure) {
+      try {
+        await staffAdminRequest(createPayload);
+      } catch (requestError) {
+        const failure = requestError.message || "No se pudo crear la cuenta.";
         if (failure === "username_taken") {
           usernameHelp.textContent = "Este nombre ya está tomado.";
           usernameHelp.classList.add("error");
           usernameInput.focus();
           return;
         }
-        throw new Error(accountShiftErrorMessage(failure || "No se pudo crear la cuenta."));
+        throw new Error(accountShiftErrorMessage(failure));
       }
       d.close();
       await loadAccounts();
@@ -3173,8 +3167,7 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
         shifts.push({ location_hour_id: locationHourId, work_start_minute: open, work_minutes: locationShiftMinutes(period) });
       }
       try {
-        const { data, error } = await supabase.functions.invoke("staff-admin", {
-          body: {
+        await staffAdminRequest({
             action: "update",
             auth_user_id: account.auth_user_id,
             display_name: account.display_name,
@@ -3182,9 +3175,7 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
             location_id: locationId,
             shift_assignments: shifts,
             hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
-          },
         });
-        if (error || data?.error) throw new Error(accountShiftErrorMessage(data?.error || "account_shift_assignments_save_failed"));
         completed++;
       } catch (error) {
         if (completed) {
@@ -3273,8 +3264,7 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
     const buttons = f.querySelectorAll("button");
     buttons.forEach((button) => button.disabled = true);
     try {
-      const { data, error } = await supabase.functions.invoke("staff-admin", {
-        body: {
+      await staffAdminRequest({
           action: "update",
           auth_user_id: account.auth_user_id,
           display_name: account.display_name,
@@ -3282,9 +3272,7 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
           location_id: account.location_id,
           shift_assignments: assignments,
           hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
-        },
       });
-      if (error || data?.error) throw new Error(accountShiftErrorMessage(data?.error || "account_shift_assignments_save_failed"));
       d.close();
       await onSaved({ removed: remove });
     } catch (error) {
@@ -3834,17 +3822,14 @@ function deleteAccountDialog(account) {
     const error = form.querySelector(".password-error"),
       button = form.querySelector("#confirm-delete-account");
     button.disabled = true;
-    const { data: result, error: invokeError } =
-      await supabase.functions.invoke("staff-admin", {
-        body: { action: "delete", auth_user_id: account.auth_user_id },
-      });
-    button.disabled = false;
-    if (invokeError || result?.error) {
-      error.textContent =
-        result?.error ||
-        "No se pudo eliminar la cuenta. Comprueba que la Edge Function esté desplegada.";
+    try {
+      await staffAdminRequest({ action: "delete", auth_user_id: account.auth_user_id });
+    } catch (requestError) {
+      error.textContent = requestError.message || "No se pudo eliminar la cuenta.";
+      button.disabled = false;
       return;
     }
+    button.disabled = false;
     d.close();
     if (self) {
       await supabase.auth.signOut();
