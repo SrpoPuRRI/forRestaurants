@@ -337,18 +337,31 @@ Deno.serve(async (req) => {
   if (action === "update") {
     if (hasAdminRole(target.role_ids || [])) {
       if (targetId !== user.id) return reply(403, { error: "cannot_edit_another_admin" });
-      if (typeof body.role_ids !== "undefined") {
-        const roleIds = parseRoleIds(body.role_ids);
-        if (!roleIds || !hasAdminRole(roleIds) || roleIds.length !== (target.role_ids || []).length ||
-            !(target.role_ids || []).every((id: string) => roleIds.includes(id)))
-          return reply(400, { error: "admin_account_role_is_immutable" });
+      if (typeof body.role_ids === "undefined") {
+        const displayName = typeof body.display_name === "string" ? body.display_name.trim() : target.display_name;
+        if (!displayName) return reply(400, { error: "display_name_required" });
+        const { error: ownAdminUpdateError } = await admin.from("accounts")
+          .update({ display_name: displayName }).eq("auth_user_id", user.id).eq("restaurant_id", restaurantId);
+        if (ownAdminUpdateError) return reply(400, { error: "account_update_failed" });
+        return reply(200, { success: true });
       }
-      const displayName = typeof body.display_name === "string" ? body.display_name.trim() : target.display_name;
-      if (!displayName) return reply(400, { error: "display_name_required" });
-      const { error: ownAdminUpdateError } = await admin.from("accounts")
-        .update({ display_name: displayName }).eq("auth_user_id", user.id).eq("restaurant_id", restaurantId);
-      if (ownAdminUpdateError) return reply(400, { error: "account_update_failed" });
-      return reply(200, { success: true });
+      {
+        const roleIds = parseRoleIds(body.role_ids);
+        if (!roleIds) return reply(400, { error: "choose_only_roles_enabled_for_restaurant" });
+        if (hasAdminRole(roleIds)) {
+          if (roleIds.length !== (target.role_ids || []).length ||
+              !(target.role_ids || []).every((id: string) => roleIds.includes(id)))
+            return reply(400, { error: "admin_account_role_is_immutable" });
+          const displayName = typeof body.display_name === "string" ? body.display_name.trim() : target.display_name;
+          if (!displayName) return reply(400, { error: "display_name_required" });
+          const { error: ownAdminUpdateError } = await admin.from("accounts")
+            .update({ display_name: displayName }).eq("auth_user_id", user.id).eq("restaurant_id", restaurantId);
+          if (ownAdminUpdateError) return reply(400, { error: "account_update_failed" });
+          return reply(200, { success: true });
+        }
+        try { if (await countOtherAdmins() < 1) return reply(400, { error: "restaurant_must_keep_one_active_admin" }); }
+        catch { return reply(500, { error: "admin_count_failed" }); }
+      }
     }
     const update: Record<string, unknown> = {};
     if (typeof body.display_name === "string") {

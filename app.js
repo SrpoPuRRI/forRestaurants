@@ -2402,6 +2402,7 @@ function accountShiftErrorMessage(code) {
     account_shift_assignments_clear_failed: "No se pudieron quitar los horarios de la cuenta.",
     cannot_edit_another_admin: "No puedes editar la cuenta de otro administrador.",
     admin_account_role_is_immutable: "La cuenta administradora no se puede degradar ni cambiar de rol.",
+    restaurant_must_keep_one_active_admin: "No puedes quitarte el acceso de administrador porque eres el único administrador activo del restaurante.",
   };
   return messages[code] || code;
 }
@@ -2575,14 +2576,14 @@ function editAccountDialog(account) {
     shift_assignments: account.schedules || [],
     hourly_rate: account.hourly_rate,
   };
-  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label>${isAdmin ? `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Tu cuenta conserva el acceso administrativo</small></span><input type="checkbox" name="role_admin" checked disabled><i aria-hidden="true"></i></label>` : `<label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin"><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" data-account-workflow-toggle>Configurar flujo de trabajo de este colaborador</button>`}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-edit-account-photo>Foto</button><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="panel-title">Editar cuenta</div><label class="dialog-label">Nombre visible<input name="display_name" maxlength="100" required value="${esc(account.display_name)}"></label><label class="account-admin-toggle"><span><strong>Administrador</strong><small>Acceso administrativo del restaurante</small></span><input type="checkbox" name="role_admin" ${isAdmin ? "checked" : ""}><i aria-hidden="true"></i></label><button type="button" class="btn account-workflow-trigger" data-account-workflow-toggle>Configurar flujo de trabajo de este colaborador</button><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-edit-account-photo>Foto</button><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-account" value="save">Guardar cambios</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form"),
     workflowButton = f.querySelector("[data-account-workflow-toggle]"),
     save = f.querySelector("#save-account");
   let workflowConfig = initialWorkflow;
   const updateFields = () => {
-    const selectedAdmin = isAdmin || isAdminRoleSelection(f),
+    const selectedAdmin = isAdminRoleSelection(f),
       complete = selectedAdmin || accountWorkflowIsComplete(workflowConfig);
     if (workflowButton) {
       workflowButton.hidden = selectedAdmin;
@@ -2621,7 +2622,7 @@ function editAccountDialog(account) {
     e.preventDefault();
     const err = f.querySelector(".password-error"),
       name = new FormData(f).get("display_name").trim(),
-      adminSelected = isAdmin || isAdminRoleSelection(f),
+      adminSelected = isAdminRoleSelection(f),
       roleIds = adminSelected ? selectedAccountRoleIds(f) : workflowConfig?.role_ids || [],
       shiftResult = adminSelected ? { assignments: [], error: "" } : { assignments: workflowConfig?.shift_assignments || [], error: accountWorkflowIsComplete(workflowConfig) ? "" : "Completa el flujo de trabajo del colaborador." };
     err.textContent = "";
