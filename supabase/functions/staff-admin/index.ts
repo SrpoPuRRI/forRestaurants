@@ -184,12 +184,14 @@ Deno.serve(async (req) => {
     const password = String(body.password ?? "");
     const roleIds = parseRoleIds(body.role_ids);
     const isAdmin = Boolean(roleIds?.some((id) => rolesById.get(id)?.key === "admin"));
+    // The selected role is authoritative. Ignore employee-only fields on an
+    // admin payload so stale location/shift/rate values cannot reject it.
     const shifts = isAdmin ? [] : parseShiftAssignments(body.shift_assignments);
-    const locationId = await validateLocation(body.location_id, !isAdmin);
+    const locationId = isAdmin ? "" : await validateLocation(body.location_id, true);
     if (!validUsername(username) || !displayName || !validAccountPassword(password))
       return reply(400, { error: "valid_username_display_name_and_password_required_valid_password" });
     if (!roleIds) return reply(400, { error: "choose_only_roles_enabled_for_restaurant" });
-    const hourlyRate = parseHourlyRate(body.hourly_rate);
+    const hourlyRate = isAdmin ? null : parseHourlyRate(body.hourly_rate);
     if (hourlyRate === "invalid") return reply(400, { error: "hourly_rate_invalid" });
     const { data: usernameMatch, error: usernameLookupError } = await admin.from("accounts").select("auth_user_id")
       .eq("username", username).eq("is_active", true).maybeSingle();
