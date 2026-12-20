@@ -2654,11 +2654,11 @@ body{background:var(--app-background,#f4f1ea);color:var(--ink);font-family:var(-
 .account-schedule-list li{display:grid;gap:5px;padding:12px 13px;border:1px solid color-mix(in srgb,var(--line) 82%,transparent);border-radius:11px;background:color-mix(in srgb,var(--ink) 5%,var(--white))}
 .account-schedule-list li strong{font-size:12px}.account-schedule-list li span{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .account-schedule-week{display:none}
-.account-schedule-week section{display:grid;align-content:start;gap:8px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 4%,var(--white))}
-.account-schedule-week section>strong{text-align:center;font-size:11px}
-.account-schedule-week-shift{display:grid;gap:4px;padding:8px;border-radius:9px;background:color-mix(in srgb,var(--coffee) 14%,var(--white));font-size:10px;font-variant-numeric:tabular-nums}
-.account-schedule-week-shift small{color:var(--muted)}
-@media(min-width:1024px){.account-schedule-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin-bottom:12px}}
+.account-schedule-week section{display:grid;align-content:start;gap:8px;min-width:0;min-height:100px;padding:9px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 4%,var(--white))}
+.account-schedule-week section>strong{text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.account-schedule-week-shift{display:grid;gap:4px;min-width:0;padding:8px;border:1px solid color-mix(in srgb,var(--coffee) 28%,var(--line));border-radius:9px;background:color-mix(in srgb,var(--coffee) 14%,var(--white));font-size:10px;font-variant-numeric:tabular-nums}
+.account-schedule-week-shift span{color:var(--muted);font-size:9px}.account-schedule-week-shift b,.account-schedule-week-shift small{white-space:nowrap}.account-schedule-week-shift b{font-size:10px}.account-schedule-week-shift small{color:var(--muted);font-size:9px}
+@media(min-width:1024px){.account-schedule-dialog{width:min(920px,calc(100% - 48px))}.account-schedule-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin-bottom:12px}}
 .account-schedule-empty{padding:16px;border:1px dashed var(--line);border-radius:11px;color:var(--muted);font-size:12px;text-align:center}
 .attendance-map-summary:not(:has(>span:nth-child(3))){grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:599px){.account-table-scroll{max-height:54vh}}
