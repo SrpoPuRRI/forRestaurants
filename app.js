@@ -2896,21 +2896,26 @@ async function createAccountDialog() {
           ? workflowConfig?.hourly_rate ?? null
           : null,
       };
-      const { data: result, error: invokeError } = await supabase.functions.invoke("staff-admin", {
-        body: createPayload,
+      const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/staff-admin`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(createPayload),
       });
-      let failure = result?.error;
-      if (invokeError) {
-        try { failure = (await invokeError.context?.json?.())?.error || failure; } catch {}
-      }
-      if (invokeError || failure) {
+      let result = {};
+      try { result = await response.json(); } catch {}
+      const failure = result?.error || result?.code || (!response.ok ? `staff_admin_http_${response.status}` : "");
+      if (!response.ok || failure) {
         if (failure === "username_taken") {
           usernameHelp.textContent = "Este nombre ya está tomado.";
           usernameHelp.classList.add("error");
           usernameInput.focus();
           return;
         }
-        throw new Error(accountShiftErrorMessage(failure || invokeError.message || "No se pudo crear la cuenta."));
+        throw new Error(accountShiftErrorMessage(failure || "No se pudo crear la cuenta."));
       }
       d.close();
       await loadAccounts();
