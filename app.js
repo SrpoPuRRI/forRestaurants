@@ -1834,7 +1834,7 @@ function accountDateDialog() {
         .or("checked_in_at.not.is.null,checked_out_at.not.is.null"),
       supabase.from("attendance_records").select("occurred_at")
         .eq("restaurant_id", s.restaurantId).gte("occurred_at", from).lt("occurred_at", to),
-      supabase.from("restaurants").select("original_admin_auth_user_id").eq("id", s.restaurantId).maybeSingle(),
+      supabase.from("restaurants").select("original_account_auth_user_id").eq("id", s.restaurantId).maybeSingle(),
     ]);
     if (month !== requestedMonth) return;
     if (occurrencesResult.error || legacyResult.error || restaurantResult.error || !restaurantResult.data) {
@@ -1842,9 +1842,9 @@ function accountDateDialog() {
     } else {
       for (const row of occurrencesResult.data || []) if (row.work_date) availableDates.add(row.work_date);
       for (const row of legacyResult.data || []) if (row.occurred_at) availableDates.add(limaDateOf(row.occurred_at));
-      const originalAdminId = restaurantResult.data.original_admin_auth_user_id;
+      const originalAccountId = restaurantResult.data.original_account_auth_user_id;
       for (const account of s.accounts || []) {
-        if (account.role !== "admin" || !account.auth_user_id || account.auth_user_id === originalAdminId || !account.created_at) continue;
+        if (!account.auth_user_id || account.auth_user_id === originalAccountId || !account.created_at) continue;
         const firstDate = limaDateOf(account.created_at);
         for (let day = firstDate > `${requestedMonth}-01` ? firstDate : `${requestedMonth}-01`; day < `${nextMonth}-01` && day <= limaToday(); day = nextIsoDay(day)) availableDates.add(day);
       }
