@@ -1109,6 +1109,28 @@
     flex-wrap:wrap
 }
 
+.catalog-variant-stock-list{
+    display:grid;
+    gap:5px;
+    margin-top:7px
+}
+
+.catalog-variant-stock-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:5px 7px;
+    border:1px solid var(--line);
+    border-radius:8px;
+    color:var(--muted);
+    font-size:10px
+}
+
+.catalog-variant-stock-row .rowaction{
+    flex:0 0 auto
+}
+
 .editor-section{
     margin-top:18px
 }

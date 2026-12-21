@@ -1,6 +1,6 @@
 # Black&White POS — Cuentas 001
 
-**Estado:** El flujo existente usa las migraciones `202612130001_account_location_shift_assignments.sql`, `202612130002_attendance_shift_workflow.sql` y `202612130003_fix_attendance_status_account_ambiguity.sql`, las funciones Edge `attendance-action` y `staff-admin` y la interfaz de Cuentas. Las migraciones y funciones enumeradas aquí ya estaban aplicadas/desplegadas en Supabase producción. La migración `202612170004_read_account_work_schedule.sql` también fue aplicada y desplegada junto con el botón **Horarios**. Los cambios actuales en la interfaz de alta/edición y `staff-admin` para el panel de flujo de trabajo y las restricciones de administración de contraseñas aún requieren publicación/despliegue. La tercera migración corrige el 400 de `attendance_account_statuses` causado por una referencia ambigua a `auth_user_id`. Falta completar la verificación funcional integrada.
+**Estado:** La interfaz de Cuentas, el configurador de jornadas y Seguimiento están implementados. Las migraciones y funciones de asistencia descritas en esta especificación constan como desplegadas en Supabase producción. Quedan dos verificaciones de uso real por hacer: una jornada que cruza medianoche y el flujo de notas mensuales. La existencia de este documento no sustituye la comprobación del estado remoto si una publicación posterior depende de una migración concreta.
 **Tipo:** Sección fija para todos los restaurantes. La autenticación es infraestructura base.
 
 ## Propósito
@@ -87,7 +87,7 @@ Configuración admite modo manual o automático. El modo automático ofrece **Ca
 
 ## Asistencia, turnos y mapa de calor
 
-**Estado:** El flujo usa ocurrencias diarias, marcas vinculadas, bloqueo de acceso por turno, notas, seguimiento de asistencia y consulta mensual acotada. Las migraciones y funciones de seguimiento están desplegadas; la verificación funcional integrada sigue pendiente.
+**Estado:** El flujo usa ocurrencias diarias, marcas vinculadas, bloqueo de acceso por turno, notas, seguimiento de asistencia y consulta mensual acotada. Las interfaces están implementadas y las migraciones/funciones constan como desplegadas; quedan las dos pruebas reales enumeradas en **Verificación y dependencias pendientes**.
 
 ### Configuración modular de marcas
 
@@ -183,13 +183,12 @@ El modelo anterior `account_schedules` y `accounts.schedule_ids` queda como lega
 
 ### Verificación y dependencias pendientes
 
-- Confirmar en el historial real de Supabase cuáles migraciones `202612170001_admin_cannot_be_attendance_target.sql`, `202612170002_employee_fee_calculation_setting.sql` y `202612170003_attendance_followup_notes.sql` están aplicadas; el repositorio por sí solo no acredita su estado de producción.
-- Confirmar que la instancia Supabase ejecuta `pg_cron` con intervalos sub-minuto. La migración programa `attendance_reconcile` cada 10 segundos; el cierre se guarda con la hora efectiva de vencimiento aunque el estado puede actualizarse hasta el siguiente ciclo.
-- Verificar en entorno integrado entradas/salidas propias y por compañero, contraseña inválida, doble solicitud concurrente, turnos nocturnos, múltiples turnos por día, turnos sin marcas, ausencia requerida, salida anticipada, aviso/renovación de 60 segundos, inactividad de 10 minutos, cierre por siguiente turno y cierre automático.
-- Revisar el flujo cuando una cuenta se desactiva durante una ocurrencia activa; las ocurrencias futuras solo se generan para cuentas activas.
-- Aplicar `202612170003_attendance_followup_notes.sql` y verificar en base real la consulta móvil/escritorio, la carga de notas, el aviso persistente de reinicio, el reset manual, la tarea automática y el aislamiento entre restaurantes.
-- Verificar RLS y roles de Admin/Empleado: Admin no tiene seguimiento propio ni puede ser objetivo de mapa o notas; el empleado solo consulta y edita sus notas; el botón manual solo funciona con reinicio automático apagado.
-- No se corrigen turnos: una equivocación se explica en la nota mensual. Las marcas históricas anteriores a esta migración aparecen como **Marca histórica sin turno vinculado** y no se asignan a un turno por inferencia.
+Las interfaces de Cuentas, Seguimiento, notas y calendario están implementadas. Las migraciones pendientes se aplicaron y el despliegue de las funciones quedó confirmado. El usuario aún no ha probado estos dos flujos reales:
+
+- Un turno que cruza medianoche, desde la asignación y entrada hasta su cierre, verificando fecha laboral, estado y horas comparadas.
+- La nota mensual del empleado: editar, guardar, recargar y confirmar su persistencia y el aviso de reinicio, si existe.
+
+La ejecución programada de `attendance_reconcile` usa `pg_cron` cada 10 segundos y está confirmada en producción. No se permiten correcciones de marcas; un error se explica en la nota mensual. Las marcas históricas anteriores a las ocurrencias permanecen como **Marca histórica sin turno vinculado**.
 
 ### Acceso a Caja y pedidos
 
@@ -212,7 +211,7 @@ Las marcas nuevas se relacionan con su ocurrencia, sede, turno y fecha laboral; 
 
 ## Pendientes
 
-Queda probar en la app la creación y edición de cuentas con varios periodos, ventanas parciales que empiezan más tarde, turnos nocturnos, cambio de sede, conflictos al modificar un horario asignado, turnos no asistidos y borrado de un periodo. El modelo aún no conserva historial de asignaciones de sede/horarios. Delivery requiere definir la configuración que habilita Repartidor en la interfaz. Falta validar en producción el aviso de reinicio manual y la ejecución automática semanal/quincenal/mensual. La capacidad heredada de correcciones de asistencia debe quedar deshabilitada: la regla vigente no permite corregir marcas de turno.
+Para la verificación del flujo de asistencia y seguimiento quedan pendientes únicamente las dos pruebas reales enumeradas arriba. El modelo conserva snapshots de ocurrencias ya creadas, pero no mantiene un historial separado de cambios a las asignaciones recurrentes de sede/horario. La configuración que habilita Repartidor se documenta en Configuración.
 ## Fotos de perfil y auditoría de contraseñas
 
 Un administrador del restaurante puede cargar, reemplazar o quitar una foto PNG, JPG o WebP de hasta 5 MB para su propia cuenta o la de un empleado. No puede cambiar fotos de otras cuentas administradoras. En **Editar cuenta**, el botón **Foto** abre una interfaz independiente: subir o quitar se aplica inmediatamente y no depende de guardar o cancelar los demás cambios del formulario. Al crear una cuenta, la foto se agrega después desde **Editar cuenta**.

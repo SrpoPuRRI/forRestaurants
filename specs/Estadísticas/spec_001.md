@@ -58,6 +58,8 @@ La purga mensual elimina pedidos por fecha de pago y transacciones por su fecha 
 
 ## Rankings
 
+**Estado:** esta sección conserva el diseño de destino, pero su implementación/configuración queda pospuesta a **Estadísticas 3.0**. No describe una capacidad que deba darse por terminada en la versión actual.
+
 Inspirados en Kffe’to, los rankings cuentan **unidades**, no importe de venta, y muestran hasta diez resultados:
 
 - Productos más vendidos.
@@ -76,6 +78,8 @@ La sección visible se llama **Pedidos pagados** y muestra los pedidos del perio
 Los pedidos marcados erróneos se conservan en Pedidos pagados en vez de eliminarse. B&W muestra quién confirmó el cambio y cuándo; corregir un pago no exige motivo. El contexto del empleado va en sus notas.
 
 ## Rankings y acceso por rol
+
+Las reglas siguientes son el alcance previsto para Estadísticas 3.0; no son requisito del motor de promociones ni de la siguiente prueba del flujo de pedidos.
 
 Desde Configuración, el administrador puede activar o desactivar Rankings. Si están activos, elige qué rankings se muestran:
 
@@ -108,4 +112,4 @@ La reapertura excepcional de un turno cerrado y el arqueo siguen pendientes. Los
 
 Las devoluciones se registran como transacciones aparte y no se confunden con corregir el estado de un pedido pagado. El tipo y concepto de devolución lo determina el procedimiento del restaurante.
 
-La configuración actual de base de datos solo guarda `rankings_categories`; falta migrar los ajustes para guardar qué tipo de clasificación se eligió (categorías, grupos o etiquetas) y los permisos por rol correspondientes.
+Los cambios para persistir el tipo de ranking elegido (categorías, grupos o etiquetas) y sus permisos por rol quedan pospuestos a **Estadísticas 3.0**. No forman parte de la versión actual ni del trabajo inmediato del motor de promociones.

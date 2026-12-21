@@ -1,6 +1,6 @@
 # Black&White POS — Catálogo 001
 
-**Estado:** Base de datos e interfaz inicial implementadas en desarrollo; falta aplicar migraciones al proyecto Supabase.
+**Estado:** Interfaz inicial de catálogo y consulta de promociones documentadas. La aplicación efectiva de promociones dentro del pedido es el siguiente foco de trabajo. El estado de migraciones de este módulo debe confirmarse en Supabase antes de afirmar que la versión desplegada está sincronizada.
 **Tipo:** Sección fija para todos los restaurantes.
 
 ## Propósito
@@ -19,6 +19,17 @@ Catálogo siempre está disponible. Las necesidades opcionales pueden cambiar di
 - Importación, cambios masivos y archivo de productos.
 - Relación con ingredientes e inventario si esos módulos están activos.
 
+## Permisos por rol
+
+El acceso de **Cocinero** incluye Catálogo. Los permisos dentro de Catálogo se separan por tipo de objeto y operación:
+
+- **Promociones:** solo Admin puede crearlas, añadirlas al catálogo y deshabilitarlas. Cocinero puede abrir la sección y consultar sus datos, pero no cambiar su estado ni administrarlas. La lectura de promociones no concede permiso para modificarlas.
+- **Clasificación:** Cocinero y cualquier otra cuenta de personal que tenga acceso efectivo a Catálogo pueden crear, editar y eliminar categorías, etiquetas y sus relaciones de clasificación. Esto incluye clasificar los productos de comida. Admin conserva estas facultades.
+- **Productos y precios:** el personal no puede crear ni eliminar productos, ni editar precios de productos, variantes, agregados o promociones. El personal tampoco obtiene permiso de gestión de productos por poder clasificar o cambiar stock. Los demás campos editables de producto no quedan autorizados por esta regla.
+- **Disponibilidad de stock:** el personal con acceso a Catálogo puede marcar como fuera de stock y volver a marcar disponible cualquier elemento que el POS exponga como vendible (producto, variante o agregado). Admin conserva la administración completa.
+
+La autorización debe comprobarse en el servidor/base de datos además de ocultar o deshabilitar acciones en la interfaz. La regla existente que limita todas las escrituras de Catálogo a Admin debe sustituirse por permisos específicos para clasificación y disponibilidad; no debe abrir escritura de precios o de datos de producto al personal.
+
 ## Opciones habilitables desde Configuración
 
 El administrador puede habilitar o deshabilitar estas capacidades del Catálogo:
@@ -33,17 +44,23 @@ Estas opciones no convierten Catálogo en una necesidad opcional. Si **Agregados
 
 El Catálogo no administra impresoras ni formatos de tickets. Esos ajustes vivirán en Configuración.
 
-## Modelo y disponibilidad implementados
+## Modelo y disponibilidad
 
-La migración `202611100001_restaurant_catalog.sql` crea un catálogo aislado por `restaurant_id`: `categories`, `tags`, `products`, `variants`, `addons`, `product_categories`, `product_tags`, `product_addons` y `variant_locations`. Las tablas aplican RLS por restaurante; las escrituras quedan limitadas al administrador. Las variantes pertenecen a un producto y pueden ofrecerse por sede. Un producto activo debe conservar al menos una variante.
+La migración `202611100001_restaurant_catalog.sql` crea un catálogo aislado por `restaurant_id`: `categories`, `tags`, `products`, `variants`, `addons`, `product_categories`, `product_tags`, `product_addons` y `variant_locations`. Las tablas aplican RLS por restaurante. La migración `202612230004_catalog_role_permissions.sql` añade el permiso de clasificación del rol Cocinero, limita su alcance a categorías/etiquetas y sus relaciones, y conserva productos, variantes, agregados y promociones bajo permisos administrativos, salvo los cambios específicos de disponibilidad. Las variantes pertenecen a un producto y pueden ofrecerse por sede. Un producto activo debe conservar al menos una variante.
 
-En B&W, `is_active` expresa disponibilidad para vender, no visibilidad del catálogo. Un producto, variante o agregado marcado fuera de stock sigue apareciendo; al intentar elegirlo, la interfaz muestra un diálogo propio con **Aceptar** y no lo agrega al pedido. Volver a marcarlo disponible restaura su venta. Administrador puede administrar estos estados en Catálogo; Empleado puede marcar productos fuera de stock o disponibles desde el menú de pedidos mediante una operación de servidor limitada a disponibilidad. **Eliminar** sigue siendo una acción distinta que borra el registro cuando sus referencias lo permiten. No hay inventario ni conteo de existencias.
+En B&W, `is_active` expresa disponibilidad para vender, no visibilidad del catálogo. Un producto, variante o agregado marcado fuera de stock sigue apareciendo; al intentar elegirlo, la interfaz muestra un diálogo propio con **Aceptar** y no lo agrega al pedido. Volver a marcarlo disponible restaura su venta. Admin y el personal con acceso a Catálogo pueden cambiar la disponibilidad desde las acciones permitidas mediante una operación de servidor limitada a stock. **Eliminar** una categoría o etiqueta es distinto de cambiar disponibilidad; eliminar productos queda reservado a Admin y sujeto a sus referencias. No hay inventario ni conteo de existencias.
 
 El formato de comprobante se guarda por restaurante en `printing_ticket_templates`. Su sección está en Configuración y solo se muestra si `restaurants.needs` incluye `printing_systems`; no es una pestaña ni una acción del Catálogo. La configuración no se duplica en catálogo.
 
 ## Pendientes
 
-Definir esquema de modificadores, combos, precios por canal, impuestos y compatibilidad entre productos y sedes.
+### Siguiente foco: motor de promociones
+
+Implementar la aplicación efectiva de una promoción en el pedido y definir cómo se calculan sus importes. Quedan por resolver las condiciones por cantidad/selección, si se combinan promociones, acumulación y límites por pedido, y cómo se reflejan los impuestos. La interfaz actual permite consultar promociones; esa consulta no implica que ya se apliquen al pedido.
+
+### Catálogo
+
+Definir aparte los modificadores, combos, precios por canal/sede, impuestos y compatibilidad entre productos y sedes. Falta concretar cómo se manejan referencias existentes cuando se elimina una categoría o etiqueta.
 
 ## Promociones
 

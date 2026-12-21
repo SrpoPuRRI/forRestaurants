@@ -178,4 +178,6 @@ La capacidad histórica admite hasta diez espacios de importe. En adelante, el l
 
 ## Pendientes
 
-Definir el ciclo completo de borradores, estados de cocina/salón/delivery, anulaciones y comportamiento cuando falte conexión. En pagos siguen pendientes la recepción de pagos automáticos, arqueo y decidir cómo reflejar correcciones/reversiones de proveedores. Las correcciones de pedidos no piden motivo. Si un restaurante registra una devolución, usa una transacción separada con el tipo/concepto correspondiente.
+Completar y probar el ciclo real del pedido en estas rutas: Delivery con y sin Cocina; Cocina con y sin Salón; eventos imprimibles; pedidos para llevar; reservas y consulta de sus listas; anulaciones/cambios cuando el pedido ya avanzó; y pérdida de conexión. Verificar que los registros que se inmortalizan sigan apareciendo en la interfaz mientras su información todavía sea útil para consulta, relación o resolución de la operación. Probar también el apagado y reactivación de necesidades opcionales desde Configuración: debe cambiar el acceso, conservar datos y permitir volver al módulo al reactivarlo. Los módulos deben integrarse mediante contratos claros; no se requiere una capa especial de coordinación global.
+
+En pagos siguen pendientes la recepción de pagos automáticos, arqueo/reapertura y decidir cómo reflejar correcciones o reversiones de proveedores. Las correcciones de pedidos no piden motivo. Si un restaurante registra una devolución, usa una transacción separada con el tipo/concepto correspondiente.

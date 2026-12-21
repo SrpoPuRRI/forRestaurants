@@ -110,6 +110,9 @@ export default function createOrderFlow({
 
   // Indica si el usuario actual tiene permisos de administrador.
   const isAdmin = () => state.role === "Administrador";
+  // Catálogo solo es accesible a Admin, Cocinero y Empleado con ese módulo habilitado.
+  const canManageCatalogClassification = () => isAdmin()
+    || (state.roleKeys || []).some((key) => key === "cook" || key === "employee");
   // Busca un elemento por su identificador.
   const byId = (list, id) => list.find((item) => item.id === id);
   // Obtiene las categorías asociadas a un producto.
@@ -1940,26 +1943,26 @@ export default function createOrderFlow({
         data.products.filter((p) => p.product_kind === "standard"),
         data.productQuery,
       );
-      body = `<div class="panel-head"><div class="panel-title">Productos</div><input class="search catalog-search" id="product-admin-search" placeholder="Buscar producto" value="${esc(data.productQuery)}"><button class="btn primary" data-new-product>＋ Crear producto</button></div><div class="catalog-list">${products.map((p) => `<div class="catalog-row"><div><strong>${esc(p.name)}</strong><div class="meta">${p.is_active ? "Disponible" : "Fuera de stock"} · ${variantsForEditor(p.id).length} variantes</div></div><div class="catalog-actions"><button class="rowaction" data-edit-product="${esc(p.id)}">Editar</button><button class="rowaction danger-action" data-toggle-product="${esc(p.id)}">${p.is_active ? "Marcar fuera de stock" : "Marcar disponible"}</button><button class="rowaction danger-action" data-delete-product="${esc(p.id)}">Eliminar</button></div></div>`).join("") || '<div class="empty">No hay productos.</div>'}</div>`;
+      body = `<div class="panel-head"><div class="panel-title">Productos</div><input class="search catalog-search" id="product-admin-search" placeholder="Buscar producto" value="${esc(data.productQuery)}">${isAdmin() ? '<button class="btn primary" data-new-product>＋ Crear producto</button>' : ""}</div><div class="catalog-list">${products.map((p) => { const variants = variantsForEditor(p.id); return `<div class="catalog-row"><div><strong>${esc(p.name)}</strong><div class="meta">${p.is_active ? "Disponible" : "Fuera de stock"} · ${variants.length} variantes</div>${!isAdmin() ? `<div class="catalog-variant-stock-list">${variants.map((variant) => `<div class="catalog-variant-stock-row"><span>${esc(variant.name)} · ${money(variant.price)} · ${variant.is_active ? "Disponible" : "Fuera de stock"}</span><button class="rowaction danger-action" data-toggle-variant="${esc(variant.id)}">${variant.is_active ? "Marcar fuera de stock" : "Marcar disponible"}</button></div>`).join("")}</div>` : ""}</div><div class="catalog-actions">${isAdmin() ? `<button class="rowaction" data-edit-product="${esc(p.id)}">Editar</button>` : `<button class="rowaction" data-classify-product="${esc(p.id)}">Clasificar</button>`}<button class="rowaction danger-action" data-toggle-product="${esc(p.id)}">${p.is_active ? "Marcar fuera de stock" : "Marcar disponible"}</button>${isAdmin() ? `<button class="rowaction danger-action" data-delete-product="${esc(p.id)}">Eliminar</button>` : ""}</div></div>`; }).join("") || '<div class="empty">No hay productos.</div>'}</div>`;
     } else if (data.catalogTab === "categories") {
       const list = ranked(data.categories, data.categoryQuery);
-      body = `<div class="panel-head"><div class="panel-title">Categorías</div><input class="search catalog-search" id="category-admin-search" placeholder="Buscar categoría" value="${esc(data.categoryQuery)}"><button class="btn primary" data-new-category>＋ Crear categoría</button></div><div class="catalog-list">${list.map((x) => `<div class="catalog-row"><div><strong>${esc(x.name)}</strong><div class="meta">${data.groups.includes(x.id) ? "Grupo de categorías" : "Categoría"} · ${productCatsByCategory(x.id).length} productos</div></div><div class="catalog-actions"><button class="rowaction" data-edit-category="${esc(x.id)}">Editar</button><button class="rowaction danger-action" data-delete-category="${esc(x.id)}">Eliminar</button></div></div>`).join("") || '<div class="empty">No hay categorías.</div>'}</div>`;
+      body = `<div class="panel-head"><div class="panel-title">Categorías</div><input class="search catalog-search" id="category-admin-search" placeholder="Buscar categoría" value="${esc(data.categoryQuery)}">${canManageCatalogClassification() ? '<button class="btn primary" data-new-category>＋ Crear categoría</button>' : ""}</div><div class="catalog-list">${list.map((x) => `<div class="catalog-row"><div><strong>${esc(x.name)}</strong><div class="meta">${data.groups.includes(x.id) ? "Grupo de categorías" : "Categoría"} · ${productCatsByCategory(x.id).length} productos</div></div>${canManageCatalogClassification() ? `<div class="catalog-actions"><button class="rowaction" data-edit-category="${esc(x.id)}">Editar</button><button class="rowaction danger-action" data-delete-category="${esc(x.id)}">Eliminar</button></div>` : ""}</div>`).join("") || '<div class="empty">No hay categorías.</div>'}</div>`;
     } else if (data.catalogTab === "tags") {
       const list = ranked(data.tags, data.tagQuery);
-      body = `<div class="panel-head"><div class="panel-title">Etiquetas</div><input class="search catalog-search" id="tag-admin-search" placeholder="Buscar etiqueta" value="${esc(data.tagQuery)}"><button class="btn primary" data-new-tag>＋ Crear etiqueta</button></div><div class="catalog-list">${list.map((x) => `<div class="catalog-row"><div><strong>${esc(x.name)}</strong><div class="meta">${data.productTags.filter((p) => p.tag_id === x.id).length} productos</div></div><div class="catalog-actions"><button class="rowaction" data-edit-tag="${esc(x.id)}">Editar</button><button class="rowaction danger-action" data-delete-tag="${esc(x.id)}">Eliminar</button></div></div>`).join("") || '<div class="empty">No hay etiquetas.</div>'}</div>`;
+      body = `<div class="panel-head"><div class="panel-title">Etiquetas</div><input class="search catalog-search" id="tag-admin-search" placeholder="Buscar etiqueta" value="${esc(data.tagQuery)}">${canManageCatalogClassification() ? '<button class="btn primary" data-new-tag>＋ Crear etiqueta</button>' : ""}</div><div class="catalog-list">${list.map((x) => `<div class="catalog-row"><div><strong>${esc(x.name)}</strong><div class="meta">${data.productTags.filter((p) => p.tag_id === x.id).length} productos</div></div>${canManageCatalogClassification() ? `<div class="catalog-actions"><button class="rowaction" data-edit-tag="${esc(x.id)}">Editar</button><button class="rowaction danger-action" data-delete-tag="${esc(x.id)}">Eliminar</button></div>` : ""}</div>`).join("") || '<div class="empty">No hay etiquetas.</div>'}</div>`;
     } else if (data.catalogTab === "addons") {
       const list = ranked(data.addons, data.addonQuery);
-      body = `<div class="panel-head"><div class="panel-title">Agregados</div><input class="search catalog-search" id="addon-admin-search" placeholder="Buscar agregado" value="${esc(data.addonQuery)}"><button class="btn primary" data-new-addon-global>＋ Crear agregado</button></div><div class="catalog-list">${list.map((x) => `<div class="catalog-row"><div><strong>${esc(x.name)}</strong><div class="meta">${money(x.price)} · ${x.is_active ? "Disponible" : "Fuera de stock"} · ${data.productAddons.filter((p) => p.addon_id === x.id).length} productos</div></div><div class="catalog-actions"><button class="rowaction" data-edit-addon="${esc(x.id)}">Editar</button><button class="rowaction danger-action" data-toggle-addon="${esc(x.id)}">${x.is_active ? "Marcar fuera de stock" : "Marcar disponible"}</button><button class="rowaction danger-action" data-delete-addon="${esc(x.id)}">Eliminar</button></div></div>`).join("") || '<div class="empty">No hay agregados.</div>'}</div>`;
+      body = `<div class="panel-head"><div class="panel-title">Agregados</div><input class="search catalog-search" id="addon-admin-search" placeholder="Buscar agregado" value="${esc(data.addonQuery)}">${isAdmin() ? '<button class="btn primary" data-new-addon-global>＋ Crear agregado</button>' : ""}</div><div class="catalog-list">${list.map((x) => `<div class="catalog-row"><div><strong>${esc(x.name)}</strong><div class="meta">${money(x.price)} · ${x.is_active ? "Disponible" : "Fuera de stock"} · ${data.productAddons.filter((p) => p.addon_id === x.id).length} productos</div></div><div class="catalog-actions">${isAdmin() ? `<button class="rowaction" data-edit-addon="${esc(x.id)}">Editar</button>` : ""}<button class="rowaction danger-action" data-toggle-addon="${esc(x.id)}">${x.is_active ? "Marcar fuera de stock" : "Marcar disponible"}</button>${isAdmin() ? `<button class="rowaction danger-action" data-delete-addon="${esc(x.id)}">Eliminar</button>` : ""}</div></div>`).join("") || '<div class="empty">No hay agregados.</div>'}</div>`;
     } else if (data.catalogTab === "promotions") {
       const now = Date.now();
       const promos = [...data.promotions].sort((a, b) => a.name.localeCompare(b.name, "es"));
-      body = `<div class="panel-head"><div><div class="panel-title">Promociones</div><div class="meta">Precios promocionales por variante. La vigencia se valida al registrar el pago.</div></div><button class="btn primary" data-new-promotion>＋ Crear promoción</button></div><div class="catalog-list">${promos.map((promo) => { const base = byId(data.variants, promo.base_variant_id); const sale = byId(data.variants, promo.promotional_variant_id); const product = base && byId(data.products, base.product_id); const activeNow = promo.enabled && (!promo.starts_at || Date.parse(promo.starts_at) <= now) && (!promo.ends_at || Date.parse(promo.ends_at) > now); return `<div class="catalog-row"><div><strong>${esc(promo.name)}</strong><div class="meta">${esc(product?.name || "Producto")}${base ? ` · ${esc(base.name)}` : ""} · ${money(base?.price || 0)} → <strong>${money(sale?.price || 0)}</strong></div><div class="meta">${promo.starts_at ? `Desde ${esc(new Date(promo.starts_at).toLocaleString("es-PE"))}` : "Sin inicio programado"}${promo.ends_at ? ` · Hasta ${esc(new Date(promo.ends_at).toLocaleString("es-PE"))}` : " · Sin vencimiento"} · ${activeNow ? "Disponible" : promo.enabled ? "Fuera de vigencia" : "Pausada"}</div></div><div class="catalog-actions"><button class="rowaction" data-toggle-promotion="${esc(promo.id)}" data-enabled="${promo.enabled}">${promo.enabled ? "Pausar" : "Activar"}</button></div></div>`; }).join("") || '<div class="empty">Todavía no hay promociones.</div>'}</div>`;
+      body = `<div class="panel-head"><div><div class="panel-title">Promociones</div><div class="meta">Precios promocionales por variante. La vigencia se valida al registrar el pago.</div></div>${isAdmin() ? '<button class="btn primary" data-new-promotion>＋ Crear promoción</button>' : '<span class="meta">Solo lectura</span>'}</div><div class="catalog-list">${promos.map((promo) => { const base = byId(data.variants, promo.base_variant_id); const sale = byId(data.variants, promo.promotional_variant_id); const product = base && byId(data.products, base.product_id); const activeNow = promo.enabled && (!promo.starts_at || Date.parse(promo.starts_at) <= now) && (!promo.ends_at || Date.parse(promo.ends_at) > now); return `<div class="catalog-row"><div><strong>${esc(promo.name)}</strong><div class="meta">${esc(product?.name || "Producto")}${base ? ` · ${esc(base.name)}` : ""} · ${money(base?.price || 0)} → <strong>${money(sale?.price || 0)}</strong></div><div class="meta">${promo.starts_at ? `Desde ${esc(new Date(promo.starts_at).toLocaleString("es-PE"))}` : "Sin inicio programado"}${promo.ends_at ? ` · Hasta ${esc(new Date(promo.ends_at).toLocaleString("es-PE"))}` : " · Sin vencimiento"} · ${activeNow ? "Disponible" : promo.enabled ? "Fuera de vigencia" : "Pausada"}</div></div>${isAdmin() ? `<div class="catalog-actions"><button class="rowaction" data-toggle-promotion="${esc(promo.id)}" data-enabled="${promo.enabled}">${promo.enabled ? "Pausar" : "Activar"}</button></div>` : ""}</div>`; }).join("") || '<div class="empty">Todavía no hay promociones.</div>'}</div>`;
     }
     return `<section class="page-head"><div><div class="eyebrow">Administración</div><h1>Administrar catálogo</h1></div></section><div class="catalog-tabs">${tabs.map(([id, label]) => `<button class="catalog-tab ${data.catalogTab === id ? "active" : ""}" data-catalog-tab="${id}">${label}</button>`).join("")}</div><section class="panel catalog-panel">${body}</section>`;
   }
 
   function openPromotionEditor() {
-    if (!catalogFeatureEnabled("catalog_promotions_enabled")) return;
+    if (!isAdmin() || !catalogFeatureEnabled("catalog_promotions_enabled")) return;
     const promoVariantIds = new Set(data.promotions.map((x) => x.promotional_variant_id));
     const bases = data.variants.filter((v) => v.is_active && !promoVariantIds.has(v.id)
       && byId(data.products, v.product_id)?.product_kind === "standard"
@@ -2004,6 +2007,42 @@ export default function createOrderFlow({
       await loadCatalog();
       toast("Promoción creada.");
     };
+    document.body.appendChild(d);
+    d.showModal();
+    d.addEventListener("close", () => d.remove());
+  }
+
+  // Permite clasificar un producto sin abrir sus datos, variantes ni precios.
+  function openProductClassificationEditor(product) {
+    if (!product || product.product_kind !== "standard" || !canManageCatalogClassification()) return;
+    const selectedCategories = new Set(productCats(product.id));
+    const selectedTags = new Set(productTags(product.id));
+    const d = document.createElement("dialog");
+    d.className = "password-dialog entity-dialog catalog-classification-dialog";
+    const draw = () => {
+      d.innerHTML = `<form method="dialog"><div class="panel-title">Clasificar producto</div><p class="meta">${esc(product.name)}. Puedes cambiar sus categorías y etiquetas; los datos y precios del producto no se modifican.</p><label class="dialog-label">Categorías<div class="check-list">${data.categories.map((category) => `<label><input type="checkbox" name="category" value="${esc(category.id)}" ${selectedCategories.has(category.id) ? "checked" : ""}> ${esc(category.name)}</label>`).join("") || '<span class="meta">Aún no hay categorías.</span>'}</div></label><label class="dialog-label">Etiquetas<div class="check-list">${data.tags.map((tag) => `<label><input type="checkbox" name="tag" value="${esc(tag.id)}" ${selectedTags.has(tag.id) ? "checked" : ""}> ${esc(tag.name)}</label>`).join("") || '<span class="meta">Aún no hay etiquetas.</span>'}</div></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-classification>Cancelar</button><button type="submit" class="btn primary">Guardar clasificación</button></div></form>`;
+      d.querySelector("[data-cancel-classification]").onclick = () => d.close();
+      d.querySelector("form").onsubmit = async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const submit = d.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        const { error } = await supabase.rpc("save_catalog_product_classification", {
+          p_product_id: product.id,
+          p_category_ids: form.getAll("category"),
+          p_tag_ids: form.getAll("tag"),
+        });
+        if (error) {
+          submit.disabled = false;
+          d.querySelector(".password-error").textContent = error.message || "No se pudo guardar la clasificación.";
+          return;
+        }
+        d.close();
+        await loadCatalog();
+        toast("Clasificación guardada.");
+      };
+    };
+    draw();
     document.body.appendChild(d);
     d.showModal();
     d.addEventListener("close", () => d.remove());
@@ -3106,6 +3145,25 @@ export default function createOrderFlow({
           if (p?.product_kind === "standard") openProductEditor(p);
         }),
     );
+    document.querySelectorAll("[data-classify-product]").forEach((button) => {
+      button.onclick = () => openProductClassificationEditor(byId(data.products, button.dataset.classifyProduct));
+    });
+    document.querySelectorAll("[data-toggle-variant]").forEach((button) => {
+      button.onclick = async () => {
+        const variant = byId(data.variants, button.dataset.toggleVariant);
+        if (!variant) return;
+        const { error } = await supabase.rpc("set_catalog_stock_availability", {
+          p_entity: "variant",
+          p_entity_id: variant.id,
+          p_is_available: !variant.is_active,
+        });
+        if (error) toast(error.message || "No se pudo cambiar la disponibilidad.");
+        else {
+          await loadCatalog();
+          toast(variant.is_active ? "Variante marcada fuera de stock." : "Variante disponible.");
+        }
+      };
+    });
     document.querySelectorAll("[data-toggle-product]").forEach(
       (b) =>
         (b.onclick = async () => {
@@ -3119,10 +3177,11 @@ export default function createOrderFlow({
             ))
           )
             return;
-          const { error } = await supabase
-            .from("products")
-            .update({ is_active: !p.is_active })
-            .eq("id", p.id);
+          const { error } = await supabase.rpc("set_catalog_stock_availability", {
+            p_entity: "product",
+            p_entity_id: p.id,
+            p_is_available: !p.is_active,
+          });
           if (error)
             toast(
               error.message || "No se pudo cambiar el estado del producto.",
@@ -3162,7 +3221,11 @@ export default function createOrderFlow({
       b.onclick = async () => {
         const addon = byId(data.addons, b.dataset.toggleAddon);
         if (!addon) return;
-        const { error } = await supabase.from("addons").update({ is_active: !addon.is_active }).eq("id", addon.id);
+        const { error } = await supabase.rpc("set_catalog_stock_availability", {
+          p_entity: "addon",
+          p_entity_id: addon.id,
+          p_is_available: !addon.is_active,
+        });
         if (error) toast(error.message || "No se pudo cambiar la disponibilidad.");
         else { await loadCatalog(); toast(addon.is_active ? "Agregado marcado fuera de stock." : "Agregado disponible."); }
       };

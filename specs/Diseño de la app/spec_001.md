@@ -77,8 +77,6 @@ Las únicas necesidades opcionales son CRM, Cocina, Salón, Delivery y Sistemas 
 
 ## Pendientes
 
-- Definir variantes responsive y la composición exacta de la navegación móvil.
-- Definir estados visuales, accesibilidad, iconografía y reglas completas de contraste.
-- Aprobar arte final del logotipo y el ícono de Black&White antes de producción.
-- Revisar las medidas iniciales del marco cuadrado de marca (88 px en escritorio y 56 px en móvil) en dispositivos reales y ajustarlas si el logo continúa viéndose pequeño.
-- Definir cómo las necesidades opcionales condicionan el comportamiento de las secciones fijas y qué ajustes ofrece Configuración.
+La actualización visual integral se reserva para **Diseño 3.0**, después de completar los flujos funcionales principales. Se enfocará en la estética y presentación en PC, celular y tablet: responsive, navegación, accesibilidad, contraste, iconografía y recursos finales de marca. Hasta entonces se corrigen defectos concretos de interfaz cuando bloqueen el uso o contradigan una decisión ya documentada; Diseño 3.0 no reemplaza esas correcciones funcionales.
+
+Las necesidades opcionales y sus efectos sobre acceso/configuración están definidos en las especificaciones de Cuentas y Configuración. Su apagado y reactivación se verifica como parte de la prueba integral del flujo, no como una decisión de rediseño visual.
