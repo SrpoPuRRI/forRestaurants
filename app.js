@@ -1112,16 +1112,14 @@ function nav(m) {
     crm: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16a3.5 3.5 0 0 1 7 0m2-5h3.5m-3.5 3h3.5"/>',
     stats: '<path d="M3 20.5h18"/><rect x="5" y="12" width="2.8" height="7" rx=".8"/><rect x="10.5" y="8.5" width="2.8" height="10.5" rx=".8"/><rect x="16" y="4" width="2.8" height="15" rx=".8"/>',
     delivery: '<circle cx="6.5" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M8.7 18h5.1l2.2-5.5h3l1.3 2.7M4.3 18H3m6-8h5.1l2.3 2.5M10.5 7.5h5.1v3h-5.1zM3.5 13h4.2"/>',
-    orders: '<path d="M4 5.5h16v13H4zM8 9.5h8M8 14h5"/><path d="m15.5 15.5 1.5 1.5 3-3"/>',
+    orders: '<path d="M12 5v14M5 12h14"/>',
     kitchen: '<path d="M5 10h14l-1 10H6L5 10Zm-1 0h16M8 6c0-1.4 1.1-1.6 1.1-3m3.1 3c0-1.4 1.1-1.6 1.1-3m3.1 3c0-1.4 1.1-1.6 1.1-3M8 14h8"/>',
     bar: '<path d="M5 4h14l-5.5 7v8.5h-3V11L5 4Zm4.4 3h5.2m-3.1 4h3.1M8 21h8"/>',
     salon: '<path d="M4 8h16v2H4zM6 10v9m12-9v9M3 19h18"/><circle cx="12" cy="9" r="1.25"/>',
     catalog: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
     settings: '<path d="M10 2h4l.5 2.5c.6.15 1.2.4 1.7.7l2.2-1.2 2.8 2.8-1.2 2.2c.3.5.55 1.1.7 1.7l2.5.5v4l-2.5.5c-.15.6-.4 1.2-.7 1.7l1.2 2.2-2.8 2.8-2.2-1.2c-.5.3-1.1.55-1.7.7L14 22h-4l-.5-2.5c-.6-.15-1.2-.4-1.7-.7l-2.2 1.2-2.8-2.8 1.2-2.2c-.3-.5-.55-1.1-.7-1.7L.8 12.8v-4l2.5-.5c.15-.6.4-1.2.7-1.7L2.8 4.4l2.8-2.8 2.2 1.2c.5-.3 1.1-.55 1.7-.7z"/><circle cx="12" cy="12" r="3.1"/>',
   };
-  const icon = (key) => m && key === "orders"
-    ? '<span class="nav-plus-icon" aria-hidden="true">+</span>'
-    : `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[key] || icons.orders}</svg>`;
+  const icon = (key) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[key] || icons.orders}</svg>`;
   return list
     .map(
       (x) =>
@@ -1538,6 +1536,7 @@ async function loadAccounts({ refreshData = true } = {}) {
       avatar_url: avatarUrlsByPath.get(a.avatar_path) || "",
       role_ids: roleIds,
       role_keys: accountRoles.map((role) => role.key),
+      role_names: accountRoles.map((role) => role.name),
       role: accountRoles.some((role) => role.key === "admin")
         ? "admin"
         : accountRoles.some((role) => role.key === "employee")
@@ -1608,6 +1607,13 @@ function account() {
       const self = a.auth_user_id === s.authUserId,
         role =
           a.role_name || (a.role === "admin" ? "Administrador" : "Empleado"),
+        roleBadges = (a.role_names?.length ? a.role_names : [role]).map((name, index) => {
+          const roleKey = a.role_keys?.[index] || (a.role === "admin" ? "admin" : "employee"),
+            colorKey = ["admin", "employee", "cashier", "cook", "waiter", "host", "social_manager", "courier", "barista", "bartender"].includes(roleKey)
+              ? roleKey
+              : "default";
+          return `<span class="roletag role-${colorKey}">${esc(name)}</span>`;
+        }).join(""),
         sameLocation = Boolean(s.locationId && a.location_id === s.locationId),
         canViewSchedule = !s.roleKeys?.includes("admin") && a.role !== "admin" &&
           (self || ((s.roleKeys?.includes("cashier") || s.roleKeys?.includes("employee")) && sameLocation)),
@@ -1670,7 +1676,10 @@ function account() {
           .toUpperCase(),
         attendanceText = a.attendance_status || "Sin turno",
         weeklyWarning = s.role === "Administrador" && a.weekly_minutes > 48 * 60
-          ? '<small class="account-hours-warning">Este trabajador está trabajando más de 48 horas.</small>' : "";
+          ? '<small class="account-hours-warning">Este trabajador está trabajando más de 48 horas.</small>' : "",
+        attendanceCell = a.role === "admin"
+          ? '<td class="account-attendance-not-applicable"></td>'
+          : '<td><span class="badge ' + ((isHistorical ? a.attendance_ever : a.attendance) ? "present-badge" : "") + '">' + esc(attendanceText) + weeklyWarning + '</span></td>';
       return (
         '<tr><td><div class="personcell">' +
         (a.avatar_url
@@ -1682,19 +1691,11 @@ function account() {
         (self ? ' <span class="meta">(tú)</span>' : "") +
         '</strong><br><span class="meta">@' +
         esc(a.username) +
-        '</span></span></div></td><td><span class="roletag ' +
-        (a.role !== "admin" ? "employeetag" : "") +
-        '">' +
-        role +
-        "</span></td>" +
+        '</span></span></div></td><td><div class="account-role-tags">' +
+        roleBadges +
+        "</div></td>" +
         (s.role === "Administrador" ? '<td>' + esc(a.site) + "</td>" : "") +
-        '<td><span class="badge ' +
-        ((isHistorical ? a.attendance_ever : a.attendance)
-          ? "present-badge"
-          : "") +
-        '">' +
-        esc(attendanceText) + weeklyWarning +
-        '</span></td><td><div class="account-row-actions">' +
+        attendanceCell + '<td><div class="account-row-actions">' +
         attendanceAction +
         scheduleAction +
         heatmapAction +

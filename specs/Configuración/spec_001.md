@@ -194,6 +194,7 @@ Los controles por rol solo pueden referirse a roles disponibles y habilitados pa
 - La app incluye tema Claro y tema Oscuro predeterminados. Cada usuario cambia entre ellos con el botón circular del encabezado. En el vocabulario interno de diseño y documentación, estos controles se llaman **`circularesOnHeader`**. La preferencia es personal del navegador, se guarda en `localStorage` y se conserva al cambiar de cuenta en ese navegador.
 - El esquema de colores activo es compartido por el restaurante; los usuarios solo eligen cuál de los dos modos usar.
 - Los esquemas opcionales guardan valores separados para Claro y Oscuro: fondo, superficies, textos, bordes, botones, acento, tipografía permitida, tamaño de texto y tamaño de botones. Fuentes permitidas: DM Sans, Manrope, Lato, Nunito Sans, Montserrat y Poppins.
+- La lista de Cuentas distingue visualmente cada rol con un color propio. La paleta actual es fija; queda decidido que el futuro configurador de schemas de colores permitirá elegir y guardar un color para cada rol, con valores compatibles para los temas Claro y Oscuro.
 - Guardar un esquema lo añade al JSON de `restaurants.appearance`; seleccionarlo cambia el borrador de Configuración y Guardar cambios activa el esquema para el restaurante. Sin esquemas, el POS funciona con sus temas integrados.
 
 ## Catálogo
