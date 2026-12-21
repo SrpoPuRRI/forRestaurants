@@ -93,6 +93,13 @@ Deno.serve(async (req) => {
     await admin.auth.admin.deleteUser(created.user.id);
     return reply(400, { error: bundleError?.message ?? "restaurant_creation_failed" });
   }
+  const { error: originalAdminError } = await admin.from("restaurants")
+    .update({ original_admin_auth_user_id: created.user.id }).eq("id", restaurantId);
+  if (originalAdminError) {
+    const { error: cleanupError } = await admin.from("restaurants").delete().eq("id", restaurantId);
+    if (!cleanupError) await admin.auth.admin.deleteUser(created.user.id);
+    return reply(500, { error: cleanupError ? "original_admin_save_failed_restaurant_cleanup_failed_contact_support" : "original_admin_save_failed_restaurant_creation_reverted" });
+  }
   let logoPath: string | null = null;
   if (logo) {
     logoPath = `${restaurantId}/logo/${crypto.randomUUID()}`;

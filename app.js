@@ -1548,6 +1548,7 @@ async function loadAccounts({ refreshData = true } = {}) {
       location_id: a.location_id,
       site: a.locations?.name || "Todas las sedes",
       is_active: a.is_active,
+      created_at: a.created_at,
       assistance_id: a.assistance_id,
       attendance: attendance.status === "Trabajando",
       attendance_ever: attendance.status === "Trabajando" || attendance.status === "Turno completado",
@@ -1810,6 +1811,7 @@ function accountDateDialog() {
     })(),
     d = document.createElement("dialog");
   d.className = "password-dialog account-calendar";
+  const nextIsoDay = (date) => { const value = new Date(`${date}T12:00:00Z`); value.setUTCDate(value.getUTCDate() + 1); return value.toISOString().slice(0, 10); };
   let month =
     s.accountDate && months.includes(s.accountDate.slice(0, 7))
       ? s.accountDate.slice(0, 7)
@@ -1825,20 +1827,27 @@ function accountDateDialog() {
     const nextMonth = monthNum === 12 ? `${year + 1}-01` : `${year}-${String(monthNum + 1).padStart(2, "0")}`;
     const from = new Date(`${requestedMonth}-01T05:00:00.000Z`).toISOString();
     const to = new Date(`${nextMonth}-01T05:00:00.000Z`).toISOString();
-    const [occurrencesResult, legacyResult] = await Promise.all([
+    const [occurrencesResult, legacyResult, restaurantResult] = await Promise.all([
       supabase.from("attendance_shift_occurrences").select("work_date")
         .eq("restaurant_id", s.restaurantId).gte("work_date", `${requestedMonth}-01`)
         .lt("work_date", `${nextMonth}-01`).is("cancelled_at", null)
         .or("checked_in_at.not.is.null,checked_out_at.not.is.null"),
       supabase.from("attendance_records").select("occurred_at")
         .eq("restaurant_id", s.restaurantId).gte("occurred_at", from).lt("occurred_at", to),
+      supabase.from("restaurants").select("original_admin_auth_user_id").eq("id", s.restaurantId).maybeSingle(),
     ]);
     if (month !== requestedMonth) return;
-    if (occurrencesResult.error || legacyResult.error) {
+    if (occurrencesResult.error || legacyResult.error || restaurantResult.error || !restaurantResult.data) {
       availabilityError = "No se pudieron consultar las fechas disponibles.";
     } else {
       for (const row of occurrencesResult.data || []) if (row.work_date) availableDates.add(row.work_date);
       for (const row of legacyResult.data || []) if (row.occurred_at) availableDates.add(limaDateOf(row.occurred_at));
+      const originalAdminId = restaurantResult.data.original_admin_auth_user_id;
+      for (const account of s.accounts || []) {
+        if (account.role !== "admin" || !account.auth_user_id || account.auth_user_id === originalAdminId || !account.created_at) continue;
+        const firstDate = limaDateOf(account.created_at);
+        for (let day = firstDate > `${requestedMonth}-01` ? firstDate : `${requestedMonth}-01`; day < `${nextMonth}-01` && day <= limaToday(); day = nextIsoDay(day)) availableDates.add(day);
+      }
     }
     draw();
   };
