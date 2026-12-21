@@ -52,7 +52,8 @@
 .attendance-followup-dialog:not([open]){display:none}.attendance-followup-dialog{width:min(1180px,calc(100% - 28px));max-width:1180px;max-height:94dvh;overflow:hidden;padding:20px;display:flex;flex-direction:column;gap:14px}
 @media(min-width:1024px){dialog.password-dialog.attendance-followup-dialog{width:70vw;max-width:70vw}.attendance-followup-dialog .attendance-followup-mobile-tabs{display:none!important}}
 .attendance-followup-header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none}
-.attendance-followup-title .panel-title{font-size:17px}.attendance-followup-title .meta{margin-top:4px}
+.attendance-followup-title{position:relative;min-width:0;background:transparent!important}.attendance-followup-title::before,.attendance-followup-title::after,.attendance-followup-title .panel-title::before,.attendance-followup-title .panel-title::after{content:none!important;display:none!important;background:transparent!important}
+.attendance-followup-title .panel-title{font-size:17px;background:transparent!important}.attendance-followup-title .meta{margin-top:4px}
 .attendance-followup-header-actions{display:flex;align-items:center;gap:8px}
 .attendance-followup-header-actions>button{width:42px;height:42px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);opacity:.48;transition:opacity .15s,border-color .15s,background .15s}
 .attendance-followup-header-actions>button svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
