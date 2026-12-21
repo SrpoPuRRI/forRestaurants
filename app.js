@@ -2048,7 +2048,7 @@ async function openAttendanceHeatmap(authUserId) {
     const cells = Array.from({ length: offset }, () => '<span class="attendance-map-blank"></span>');
     const indices = new Map();
     for (let day = 1; day <= days; day++) {
-      const date = `${input.value}-${String(day).padStart(2, "0")}`, shifts = byDate.get(date) || [], selected = 0, current = shifts[selected];
+      const date = `${currentMonth}-${String(day).padStart(2, "0")}`, shifts = byDate.get(date) || [], selected = 0, current = shifts[selected];
       if (!current) { cells.push(legacyByDate.has(date) ? `<button type="button" class="attendance-map-day is-legacy" data-legacy-date="${date}" title="${date} · marca antigua sin turno vinculado">${day}<b>!</b></button>` : `<span class="attendance-map-day is-empty" aria-label="${date}: sin turno">${day}</span>`); continue; }
       const next = shifts.length > 1 ? attendanceMonthColor(shifts[1]) : "";
       cells.push(`<button type="button" class="attendance-map-day" data-map-date="${date}" style="--shift-color:${attendanceMonthColor(current)}" title="${date} · turno ${current.turn_number}">${day}${next ? `<i style="--next-shift-color:${next}"></i>` : ""}</button>`);
