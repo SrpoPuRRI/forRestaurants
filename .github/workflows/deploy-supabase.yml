@@ -58,7 +58,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          output=$(supabase db push --yes --linked 2>&1)
+          output=$(supabase db push --yes --linked --include-all 2>&1)
           result=$?
           printf '%s\n' "$output"
           if [ "$result" -ne 0 ]; then
