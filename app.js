@@ -1913,10 +1913,12 @@ async function openAttendanceHeatmap(authUserId) {
   const dialog = document.createElement("dialog");
   dialog.className = "password-dialog attendance-heatmap-dialog attendance-followup-dialog";
   dialog.dataset.mobileSection = "attendance";
-  const currentMonth = limaToday().slice(0, 7);
   const employeeView = s.role === "Empleado" && authUserId === s.authUserId;
   const adminView = s.role === "Administrador";
-  dialog.innerHTML = `<header class="attendance-followup-header"><div class="attendance-followup-title"><div class="panel-title">Seguimiento · ${esc(target.display_name)}</div><p class="meta">Horas reales comparadas con las horas planificadas.</p></div><div class="attendance-followup-header-actions">${employeeView ? '<button type="button" class="attendance-followup-save" data-notes-save aria-label="Guardar notas" title="Guardar notas" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3h1Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg></button>' : ""}<button type="button" class="location-editor-icon-close" data-close-map aria-label="Cerrar seguimiento" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><nav class="attendance-followup-mobile-tabs" aria-label="Secciones del seguimiento"><button type="button" class="is-active" data-followup-tab="attendance">Asistencias</button><button type="button" data-followup-tab="communication">Comunicación</button></nav><div class="attendance-followup-layout"><section class="attendance-followup-pane attendance-followup-attendance" data-followup-panel="attendance"><div class="attendance-map-head"><div><strong>Asistencias</strong><p class="meta">Mapa de calor y resumen del periodo.</p></div><input type="month" data-heatmap-month value="${currentMonth}" min="${s.accountDataDates?.[0]?.slice(0, 7) || currentMonth}" ${employeeView ? `max="${currentMonth}" disabled` : `max="${currentMonth}"`}></div><div data-attendance-content><div class="empty">Cargando historial…</div></div></section><section class="attendance-followup-pane attendance-followup-communication" data-followup-panel="communication"><div data-communication-content><div class="empty">Cargando notas…</div></div></section></div><p class="password-error attendance-followup-error" role="alert"></p>`;
+  const selectedAccountDate = adminView ? (s.accountDate || limaToday()) : limaToday();
+  const currentMonth = selectedAccountDate.slice(0, 7);
+  const monthLabel = new Intl.DateTimeFormat("es-PE", { month: "long", year: "numeric" }).format(new Date(`${currentMonth}-01T12:00:00`));
+  dialog.innerHTML = `<header class="attendance-followup-header"><div class="attendance-followup-title"><div class="panel-title">Seguimiento · ${esc(target.display_name)}</div><p class="meta">Horas reales comparadas con las horas planificadas.</p></div><div class="attendance-followup-header-actions"><button type="button" class="location-editor-icon-close" data-close-map aria-label="Cerrar seguimiento" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><nav class="attendance-followup-mobile-tabs" aria-label="Secciones del seguimiento"><button type="button" class="is-active" data-followup-tab="attendance">Asistencias</button><button type="button" data-followup-tab="communication">Comunicación</button></nav><div class="attendance-followup-layout"><section class="attendance-followup-pane attendance-followup-attendance" data-followup-panel="attendance"><div class="attendance-map-head"><div><strong>Asistencias</strong><p class="meta">Mapa de calor y resumen del periodo.</p></div><div class="attendance-period-label" aria-label="Mes del día elegido en Cuentas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17"/></svg><span>${esc(monthLabel)}</span></div></div><div data-attendance-content><div class="empty">Cargando historial…</div></div></section><section class="attendance-followup-pane attendance-followup-communication" data-followup-panel="communication"><div data-communication-content><div class="empty">Cargando notas…</div></div></section></div><p class="password-error attendance-followup-error" role="alert"></p>`;
   document.body.appendChild(dialog);
   const tooltip = document.createElement("div");
   tooltip.className = "attendance-heatmap-tooltip";
@@ -2032,8 +2034,7 @@ async function openAttendanceHeatmap(authUserId) {
     updateSaveState();
   };
   const loadMonth = async () => {
-    const input = dialog.querySelector("[data-heatmap-month]"), month = input.value + "-01";
-    if (!input.value || input.value > currentMonth) { input.value = currentMonth; return; }
+    const month = currentMonth + "-01";
     const { data, error } = await supabase.rpc("attendance_month", { p_auth_user_id: authUserId, p_month: month });
     const content = dialog.querySelector("[data-attendance-content]");
     if (error || !data) { content.innerHTML = '<div class="empty">No se pudo cargar este periodo. Revisa tus permisos e inténtalo de nuevo.</div>'; dialog.querySelector("[data-communication-content]").innerHTML = '<div class="empty">No se pudieron cargar las notas.</div>'; return; }
@@ -2043,7 +2044,7 @@ async function openAttendanceHeatmap(authUserId) {
     for (const mark of data.legacy_marks || []) { const date = limaDateOf(mark.occurred_at), items = legacyByDate.get(date) || []; items.push(mark); legacyByDate.set(date, items); }
     for (const item of occurrences) { const items = byDate.get(item.work_date) || []; items.push(item); byDate.set(item.work_date, items); }
     for (const items of byDate.values()) items.sort((a, b) => a.turn_number - b.turn_number || a.scheduled_start.localeCompare(b.scheduled_start));
-    const [year, monthNum] = input.value.split("-").map(Number), days = new Date(year, monthNum, 0).getDate(), offset = (new Date(year, monthNum - 1, 1).getDay() + 6) % 7;
+    const [year, monthNum] = currentMonth.split("-").map(Number), days = new Date(year, monthNum, 0).getDate(), offset = (new Date(year, monthNum - 1, 1).getDay() + 6) % 7;
     const cells = Array.from({ length: offset }, () => '<span class="attendance-map-blank"></span>');
     const indices = new Map();
     for (let day = 1; day <= days; day++) {
@@ -2076,7 +2077,6 @@ async function openAttendanceHeatmap(authUserId) {
     });
     content.querySelectorAll("[data-legacy-date]").forEach((button) => button.addEventListener("click", () => { const date = button.dataset.legacyDate, marks = legacyByDate.get(date) || [], list = marks.map((mark) => `${mark.event_type === "check_in" ? "Entrada" : "Salida"} · ${new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(mark.occurred_at))}`).join("\n"); const info = document.createElement("dialog"); info.className = "password-dialog attendance-note-dialog"; info.innerHTML = `<div class="panel-title">Marcas históricas sin turno asociado</div><p class="meta">${formatDateLong(date)} · No se puede comparar con un horario que no quedó vinculado.</p><div class="attendance-note-read">${esc(list)}</div><div class="dialog-actions"><button class="btn secondary" data-close-legacy>Cerrar</button></div>`; document.body.appendChild(info); info.querySelector("[data-close-legacy]").onclick = () => info.close(); info.addEventListener("close", () => info.remove()); info.showModal(); }));
   };
-  dialog.querySelector("[data-heatmap-month]").addEventListener("change", loadMonth);
   dialog.querySelectorAll("[data-notes-save]").forEach((saveButton) => saveButton.addEventListener("click", async (event) => {
     const button = event.currentTarget, errorNode = dialog.querySelector(".attendance-followup-error");
     if (!notesDirty()) return;
