@@ -70,6 +70,13 @@ export default function createOrderFlow({
     if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
     if (message.includes("catalog_promotion_not_current")) return "La promoción venció o fue pausada. Actualiza el pedido y elige otra variante.";
     if (message.includes("catalog_promotions_disabled")) return "Las promociones están desactivadas en la configuración del restaurante.";
+    if (message.includes("catalog_addons_disabled")) return "Los agregados están desactivados en la configuración del restaurante.";
+    if (message.includes("catalog_addons_in_use_by_open_order")) return "No se pueden desactivar los agregados mientras un pedido abierto los esté usando. Paga o cancela ese pedido y vuelve a intentarlo.";
+    if (message.includes("catalog_promotions_in_use_by_open_order")) return "No se pueden desactivar las promociones mientras un pedido abierto use una. Paga o cancela ese pedido y vuelve a intentarlo.";
+    if (message.includes("catalog_addon_in_use_by_open_order")) return "No se puede eliminar este agregado porque un pedido abierto lo está usando. Paga o cancela ese pedido y vuelve a intentarlo.";
+    if (message.includes("catalog_promotion_in_use_by_open_order")) return "No se puede pausar ni eliminar esta promoción porque un pedido abierto la está usando. Paga o cancela ese pedido y vuelve a intentarlo.";
+    if (message.includes("open_order_addon_unavailable_for_product")) return "Uno de los agregados del pedido ya no está asignado a ese producto. Actualiza el pedido.";
+    if (message.includes("catalog_promotion_is_base_for_another_promotion")) return "No se puede eliminar esta promoción porque otra promoción usa su variante como precio base.";
     if (message.includes("catalog_promotion_variant_unavailable")) return "La variante elegida ya no está disponible para crear una promoción.";
     if (message.includes("catalog_promotion_variant_has_no_locations")) return "La variante seleccionada no tiene sedes disponibles.";
     if (message.includes("catalog_promotion_dates_invalid")) return "La fecha de fin debe ser posterior al inicio.";
@@ -1956,7 +1963,7 @@ export default function createOrderFlow({
     } else if (data.catalogTab === "promotions") {
       const now = Date.now();
       const promos = [...data.promotions].sort((a, b) => a.name.localeCompare(b.name, "es"));
-      body = `<div class="panel-head"><div><div class="panel-title">Promociones</div><div class="meta">Precios promocionales por variante. La vigencia se valida al registrar el pago.</div></div>${isAdmin() ? '<button class="btn primary" data-new-promotion>＋ Crear promoción</button>' : '<span class="meta">Solo lectura</span>'}</div><div class="catalog-list">${promos.map((promo) => { const base = byId(data.variants, promo.base_variant_id); const sale = byId(data.variants, promo.promotional_variant_id); const product = base && byId(data.products, base.product_id); const activeNow = promo.enabled && (!promo.starts_at || Date.parse(promo.starts_at) <= now) && (!promo.ends_at || Date.parse(promo.ends_at) > now); return `<div class="catalog-row"><div><strong>${esc(promo.name)}</strong><div class="meta">${esc(product?.name || "Producto")}${base ? ` · ${esc(base.name)}` : ""} · ${money(base?.price || 0)} → <strong>${money(sale?.price || 0)}</strong></div><div class="meta">${promo.starts_at ? `Desde ${esc(new Date(promo.starts_at).toLocaleString("es-PE"))}` : "Sin inicio programado"}${promo.ends_at ? ` · Hasta ${esc(new Date(promo.ends_at).toLocaleString("es-PE"))}` : " · Sin vencimiento"} · ${activeNow ? "Disponible" : promo.enabled ? "Fuera de vigencia" : "Pausada"}</div></div>${isAdmin() ? `<div class="catalog-actions"><button class="rowaction" data-toggle-promotion="${esc(promo.id)}" data-enabled="${promo.enabled}">${promo.enabled ? "Pausar" : "Activar"}</button></div>` : ""}</div>`; }).join("") || '<div class="empty">Todavía no hay promociones.</div>'}</div>`;
+      body = `<div class="panel-head"><div><div class="panel-title">Promociones</div><div class="meta">Precios promocionales por variante. La vigencia se valida al registrar el pago.</div></div>${isAdmin() ? '<button class="btn primary" data-new-promotion>＋ Crear promoción</button>' : '<span class="meta">Solo lectura</span>'}</div><div class="catalog-list">${promos.map((promo) => { const base = byId(data.variants, promo.base_variant_id); const sale = byId(data.variants, promo.promotional_variant_id); const product = base && byId(data.products, base.product_id); const activeNow = promo.enabled && (!promo.starts_at || Date.parse(promo.starts_at) <= now) && (!promo.ends_at || Date.parse(promo.ends_at) > now); return `<div class="catalog-row"><div><strong>${esc(promo.name)}</strong><div class="meta">${esc(product?.name || "Producto")}${base ? ` · ${esc(base.name)}` : ""} · ${money(base?.price || 0)} → <strong>${money(sale?.price || 0)}</strong></div><div class="meta">${promo.starts_at ? `Desde ${esc(new Date(promo.starts_at).toLocaleString("es-PE"))}` : "Sin inicio programado"}${promo.ends_at ? ` · Hasta ${esc(new Date(promo.ends_at).toLocaleString("es-PE"))}` : " · Sin vencimiento"} · ${activeNow ? "Disponible" : promo.enabled ? "Fuera de vigencia" : "Pausada"}</div></div>${isAdmin() ? `<div class="catalog-actions"><button class="rowaction" data-toggle-promotion="${esc(promo.id)}" data-enabled="${promo.enabled}">${promo.enabled ? "Pausar" : "Activar"}</button><button class="rowaction danger-action" data-delete-promotion="${esc(promo.id)}">Eliminar</button></div>` : ""}</div>`; }).join("") || '<div class="empty">Todavía no hay promociones.</div>'}</div>`;
     }
     return `<section class="page-head"><div><div class="eyebrow">Administración</div><h1>Administrar catálogo</h1></div></section><div class="catalog-tabs">${tabs.map(([id, label]) => `<button class="catalog-tab ${data.catalogTab === id ? "active" : ""}" data-catalog-tab="${id}">${label}</button>`).join("")}</div><section class="panel catalog-panel">${body}</section>`;
   }
@@ -2862,24 +2869,13 @@ export default function createOrderFlow({
       .map((x) => x.product_id);
   }
 
-  // Elimina un agregado; las referencias históricas futuras quedarán protegidas por claves foráneas.
+  // Elimina un agregado en una sola operación sin romper las instantáneas pagadas.
   async function deleteAddon(addon) {
     if (!catalogFeatureEnabled("catalog_addons_enabled")) return;
     if (!(await confirmInApp("Eliminar agregado", `¿Eliminar ${addon.name} del catálogo?`, "Eliminar agregado"))) return;
-    const { error: unlinkError } = await supabase
-      .from("product_addons")
-      .delete()
-      .eq("addon_id", addon.id);
-    if (unlinkError) {
-      toast(
-        unlinkError.message ||
-          "No se pudo retirar el agregado de los productos.",
-      );
-      return;
-    }
-    const result = await supabase.from("addons").delete().eq("id", addon.id);
+    const result = await supabase.rpc("delete_catalog_addon", { p_addon_id: addon.id });
     if (result.error) {
-      toast(result.error.message || "No se pudo eliminar el agregado.");
+      toast(explainOrderOperationError(result.error));
       return;
     }
     await loadCatalog();
@@ -3121,6 +3117,21 @@ export default function createOrderFlow({
       .querySelector("[data-new-product]")
       ?.addEventListener("click", () => openProductEditor());
     document.querySelector("[data-new-promotion]")?.addEventListener("click", openPromotionEditor);
+    document.querySelectorAll("[data-delete-promotion]").forEach((button) => {
+      button.onclick = async () => {
+        const promotion = byId(data.promotions, button.dataset.deletePromotion);
+        if (!promotion || !(await confirmInApp("Eliminar promoción", `¿Eliminar ${promotion.name}? Los pedidos pagados conservarán el nombre y precio registrados.`, "Eliminar promoción"))) return;
+        button.disabled = true;
+        const { error } = await supabase.rpc("delete_catalog_promotion", { p_promotion_id: promotion.id });
+        if (error) {
+          button.disabled = false;
+          toast(explainOrderOperationError(error));
+          return;
+        }
+        await loadCatalog();
+        toast("Promoción eliminada.");
+      };
+    });
     document.querySelectorAll("[data-toggle-promotion]").forEach((button) => {
       button.onclick = async () => {
         const enabled = button.dataset.enabled === "true";
@@ -3131,7 +3142,7 @@ export default function createOrderFlow({
         });
         if (error) {
           button.disabled = false;
-          toast(error.message || "No se pudo actualizar la promoción.");
+          toast(explainOrderOperationError(error));
           return;
         }
         await loadCatalog();

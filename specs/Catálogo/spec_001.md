@@ -38,7 +38,7 @@ El administrador puede habilitar o deshabilitar estas capacidades del Catálogo:
 - **Grupos de categorías** (`catalog_category_groups_enabled`): cuando está habilitado, el POS puede inferir y ofrecer grupos en el selector de categorías. Cuando está apagado, el selector muestra categorías normales y no expone filtros ni etiquetas de grupo.
 - **Promociones** (`catalog_promotions_enabled`): habilita su administración en Catálogo y su selección explícita en el POS. Si está apagada, se oculta la sección y no se ofrecen variantes promocionales.
 
-Estas opciones no convierten Catálogo en una necesidad opcional. Si **Agregados** (`catalog_addons_enabled`) está apagado, el POS oculta su pestaña de administración, impide asignarlos/crearlos desde el editor de productos y no los ofrece al configurar nuevas líneas de pedido. Los datos y relaciones existentes se conservan y los pedidos ya guardados mantienen sus instantáneas históricas de agregados.
+Estas opciones no convierten Catálogo en una necesidad opcional. Si **Agregados** (`catalog_addons_enabled`) está apagado, el POS oculta su pestaña de administración, impide asignarlos/crearlos desde el editor de productos y no los ofrece al configurar nuevas líneas de pedido. Los registros de agregados se conservan. Las relaciones vivas con productos se quitan durante el apagado, y cada producto guarda los IDs que tenía en `last_addons_settings` para restaurarlas al volver a activar la función.
 
 ## Límite acordado
 
@@ -76,3 +76,14 @@ La primera versión implementa precios promocionales por variante estándar:
 - Falta definir promociones que alteren el total, condiciones por cantidad, qué ocurre al combinar varios productos promocionables, acumulación y límites por pedido. No se debe asumir que un precio promocional unitario se mantiene igual para cantidades mayores.
 
 La migración `202612080001_catalog_promotions.sql` crea el registro de promociones, las RPC administrativas y la validación de pago.
+
+## Conservación y borrado seguro de agregados y promociones
+
+La migración `202612230005_catalog_retention_and_open_order_guards.sql` implementa estas reglas:
+
+- `products.last_addons_settings` guarda los IDs de agregados asignados a cada producto. Se actualiza con cada alta o baja de relación. Al apagar Agregados se copia el estado actual y se eliminan las filas de `product_addons`, sin eliminar filas de `addons`. Al reactivar se reconstruyen los vínculos desde los IDs guardados.
+- Si se elimina un agregado, la operación es atómica: comprueba que ningún pedido abierto lo use, quita sus vínculos y su ID de los respaldos de producto, y elimina el agregado. Los pedidos pagados conservan nombre, cantidad y precio en `order_item_addons`; al eliminar el agregado, solo se pone en nulo el vínculo opcional `addon_id`.
+- Al pagar una promoción se conserva una instantánea explícita de su nombre, además del nombre de variante, cantidad y precio de la línea. Borrar una promoción puede borrar su variante promocional; la línea pagada conserva sus valores y el vínculo opcional a esa variante pasa a nulo.
+- No se puede apagar Agregados o Promociones mientras un pedido abierto use la función. Tampoco se puede eliminar un agregado ni pausar/eliminar una promoción específica mientras un pedido abierto la use. Primero se paga o cancela el pedido.
+- Los cambios de pedido abierto y de configuración se serializan con las operaciones del catálogo. La base vuelve a validar disponibilidad y vínculos para evitar que el pedido se guarde durante el apagado o borrado.
+- Una promoción que sirva de variante base a otra promoción no se puede eliminar hasta resolver esa dependencia.

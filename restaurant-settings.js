@@ -2412,7 +2412,12 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       render();
     } catch (error) {
       settingsSaving = false;
-      toast(error.message || "No se pudo guardar la configuración.");
+      const message = String(error?.message || "");
+      toast(message.includes("catalog_addons_in_use_by_open_order")
+        ? "No se pueden desactivar los agregados mientras un pedido abierto los esté usando. Paga o cancela ese pedido y vuelve a intentarlo."
+        : message.includes("catalog_promotions_in_use_by_open_order")
+          ? "No se pueden desactivar las promociones mientras un pedido abierto use una. Paga o cancela ese pedido y vuelve a intentarlo."
+          : message || "No se pudo guardar la configuración.");
       syncSaveButton();
     }
   }
