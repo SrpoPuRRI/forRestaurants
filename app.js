@@ -1837,16 +1837,21 @@ function accountDateDialog() {
       supabase.from("restaurants").select("original_account_auth_user_id").eq("id", s.restaurantId).maybeSingle(),
     ]);
     if (month !== requestedMonth) return;
-    if (occurrencesResult.error || legacyResult.error || restaurantResult.error || !restaurantResult.data) {
+    if (occurrencesResult.error || legacyResult.error) {
       availabilityError = "No se pudieron consultar las fechas disponibles.";
     } else {
       for (const row of occurrencesResult.data || []) if (row.work_date) availableDates.add(row.work_date);
       for (const row of legacyResult.data || []) if (row.occurred_at) availableDates.add(limaDateOf(row.occurred_at));
-      const originalAccountId = restaurantResult.data.original_account_auth_user_id;
-      for (const account of s.accounts || []) {
-        if (!account.auth_user_id || account.auth_user_id === originalAccountId || !account.created_at) continue;
-        const firstDate = limaDateOf(account.created_at);
-        for (let day = firstDate > `${requestedMonth}-01` ? firstDate : `${requestedMonth}-01`; day < `${nextMonth}-01` && day <= limaToday(); day = nextIsoDay(day)) availableDates.add(day);
+      const firstAccount = [...(s.accounts || [])].filter((account) => account.auth_user_id && account.created_at).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+      const originalAccountId = restaurantResult.data?.original_account_auth_user_id || firstAccount?.auth_user_id;
+      if (!originalAccountId) {
+        availabilityError = "No se pudo identificar la cuenta original del restaurante.";
+      } else {
+        for (const account of s.accounts || []) {
+          if (!account.auth_user_id || account.auth_user_id === originalAccountId || !account.created_at) continue;
+          const firstDate = limaDateOf(account.created_at);
+          for (let day = firstDate > `${requestedMonth}-01` ? firstDate : `${requestedMonth}-01`; day < `${nextMonth}-01` && day <= limaToday(); day = nextIsoDay(day)) availableDates.add(day);
+        }
       }
     }
     draw();
