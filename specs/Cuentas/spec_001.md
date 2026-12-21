@@ -87,7 +87,7 @@ Configuración admite modo manual o automático. El modo automático ofrece **Ca
 
 ## Asistencia, turnos y mapa de calor
 
-**Estado:** El flujo usa ocurrencias diarias, marcas vinculadas, bloqueo de acceso por turno, notas, seguimiento de asistencia y consulta mensual acotada. La migración `202612170003_attendance_followup_notes.sql` añade el seguimiento dividido, el reinicio auditable y la tarea de reinicio automático; falta aplicar las migraciones pendientes y validar el flujo integrado antes de considerarlo verificado de punta a punta.
+**Estado:** El flujo usa ocurrencias diarias, marcas vinculadas, bloqueo de acceso por turno, notas, seguimiento de asistencia y consulta mensual acotada. Las migraciones y funciones de seguimiento están desplegadas; la verificación funcional integrada sigue pendiente.
 
 ### Configuración modular de marcas
 
@@ -138,26 +138,28 @@ En la lista de Cuentas, Admin puede ver los estados del restaurante y los emplea
 El mapa de calor y el progreso de pago tienen permisos distintos de los estados resumidos: cada empleado puede consultar solo su seguimiento y su propio progreso; Admin puede consultar el de cualquier colaborador del restaurante. Las cuentas Administrador no trabajan: no tienen mapa, notas ni pago por hora, y el servidor rechaza pedir su resumen mensual. Durante el mes en curso, el empleado ve únicamente ese mes; Admin puede elegir periodos históricos. La ventana de Seguimiento separa **Asistencias** (mapa y resumen) de **Comunicación** (notas mensuales y de turno). En móviles y pantallas pequeñas se alternan con pestañas; en pantallas grandes aparecen lado a lado. La fecha no permite seleccionar su texto. Cada fecha representa el turno seleccionado de ese día; no se guarda el color como dato principal, se deriva de las marcas, periodos, asignaciones y notas de turno.
 
 - Si el día tiene un solo turno, la celda representa ese turno y no tiene indicador de rotación.
-- Si tiene varios, al abrir se muestra el primer turno del día y un punto en la esquina superior derecha indica el color del siguiente. Al hacer clic en la celda se rota al siguiente turno; los turnos del mismo día se recorren circularmente.
-- Al hacer clic derecho en la celda/turno se ofrece **Ver nota de turno**. La acción abre la nota de la ocurrencia seleccionada; no abre la nota mensual.
-- Cuando ni Entrada ni Salida son marcables, no se usa el degradado de cumplimiento. Si ese turno tiene una nota no vacía (después de quitar espacios al inicio/final), la celda se muestra morada para señalar actividad de comunicación. La nota mensual no cambia el color del día.
+- Si tiene varios, al abrir se muestra el primer turno del día y un círculo en la esquina superior derecha indica el color del siguiente. Al hacer clic en la celda se rota al siguiente turno, cambia el color principal y el círculo pasa a indicar el turno que sigue; la rotación es circular.
+- Las notas no se abren desde el mapa; se consultan desde la lista de Comunicación descrita abajo.
+- Si el restaurante permite marcar Entrada o Salida, la celda usa un degradado de rojo (0 % del tiempo planificado trabajado), ámbar (cerca de 50 %) y verde (100 % o más). Si no permite ninguna de las dos, no hay degradado: una ocurrencia cerrada con nota de turno no vacía se muestra morada; si no tiene nota inmortalizada, usa un tono neutro. La nota mensual no cambia el color del día.
+- El círculo del siguiente turno tiene borde blanco y contorno oscuro fino para conservar contraste en temas claro y oscuro.
 - Al pasar el cursor sobre una celda, aparece una etiqueta flotante que lo sigue dentro del mapa. Si se comparan horas reales e hipotéticas, mide como máximo 36 × 18 px: horas reales a la izquierda e hipotéticas a la derecha. Si no se marcan ni entrada ni salida, mide 18 × 18 px y muestra solo las horas asignadas.
 
 El resumen del mapa muestra horas reales acumuladas en el mes hasta hoy, promedio por día con al menos un turno asignado transcurrido y sumas semanales hasta la fecha actual, incluida la semana parcial en curso. Las ocurrencias futuras creadas para mantener el calendario no cuentan como días trabajados. Los porcentajes de cumplimiento se limitan visualmente al rango 0–100 %.
 
 ### Notas mensuales y notas de turno
 
-La pestaña **Comunicación** contiene la nota mensual, la nota del turno actual y el historial desplazable de notas permanentes. En el teléfono se accede desde la pestaña **Comunicación** de Seguimiento; en pantallas grandes aparece al lado de Asistencias. La cuenta del empleado puede alternar entre **Nota mensual** y **Nota del turno actual**. Una sola acción **Guardar** (icono de disquete) guarda las dos notas editables. Solo se habilita cuando hay cambios. Cerrar o cambiar de pestaña con cambios pendientes exige confirmar que se descarten; cancelar conserva la edición abierta.
+La pestaña **Comunicación** contiene la nota mensual, la nota del turno actual y el historial desplazable de notas permanentes. En el teléfono se accede desde la pestaña **Comunicación** de Seguimiento; en pantallas grandes aparece al lado de Asistencias. El empleado puede alternar entre **Nota mensual** y **Nota de turno**. Cada editor tiene su propio botón **Guardar**, habilitado solo cuando esa nota tiene cambios. Guardar una nota no guarda ni descarta cambios de la otra. Cerrar Seguimiento con cambios pendientes pide confirmación; si se descartan, no se guarda ningún cambio pendiente. Cambiar de pestaña o de nota conserva los cambios en edición.
 
 - El empleado puede editar su nota mensual. Un Admin puede leerla, pero no editarla; solo puede reiniciarla cuando el reinicio automático está apagado.
 - Al reiniciar manualmente, se vacía la nota y se guarda quién y cuándo la reinició. El empleado ve el aviso verde **El administrador auditó y reinició tu nota mensual**. El aviso permanece al recargar y se elimina al guardar un cambio distinto en la nota mensual.
 - Cuando el reinicio automático está activado, no se muestra el botón de reinicio manual. Sus opciones son **Cada fin de semana** (domingo), **Cada fin de quincena** (día 15 y último día del mes) y **Cada fin de mes** (último día del mes). La ejecución se realiza en servidor mediante una tarea programada y no borra las notas de turno.
 - La nota de turno solo se puede editar mientras la persona trabaja en esa ocurrencia del turno. Al terminar el trabajo, la nota se cierra y pasa a ser un registro permanente: nadie, incluidos empleados y administradores, puede editarla ni borrarla.
-- Las notas permanentes de turno se consultan desde la lista vertical de Comunicación o desde el mapa de Asistencias con clic derecho → **Ver nota de turno**.
-- En la interfaz de notas, un panel vertical desplazable muestra únicamente los turnos que tienen una nota guardada, ordenados por fecha. Cada elemento es un cuadrado y se identifica como `dd/mm/yyyy/turno n`. Seleccionar un elemento muestra su nota en modo lectura. El panel de historial es independiente del selector para alternar entre nota mensual y nota del turno actual.
+- Las notas permanentes de turno solo se consultan desde la lista desplazable de Comunicación. El mapa de Asistencias no abre notas.
+- Admin ve únicamente notas inmortalizadas con contenido no vacío. El empleado ve esas mismas notas y, al final de la lista, **Turno actual**, que vuelve a su nota editable si está trabajando.
+- Cada nota permanente se identifica en la interfaz como **Día n · Turno m**; el mes ya está indicado en Seguimiento. No se presenta la fecha completa dentro de cada elemento. Seleccionar una nota la abre en modo lectura.
 - El historial y su lista muestran únicamente notas con contenido no vacío. El color morado requiere contenido no vacío.
 
-Guardar/cancelar no debe habilitar cambios en notas de turnos ya cerrados. Las notas cerradas son inmutables; no se editan ni borran.
+Los botones de guardado son independientes para la nota mensual y la nota del turno actual. Ninguno habilita cambios en notas de turnos ya cerrados; esas notas son inmutables y no se editan ni borran.
 
 ### Pago estimado por empleado
 

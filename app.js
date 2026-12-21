@@ -1962,9 +1962,9 @@ function attendanceRealMinutes(item, now = Date.now()) {
   return Math.max(0, (end - start) / 60000);
 }
 function attendanceMonthColor(item, now = Date.now()) {
-  if (!item.entry_required && !item.exit_required) return String(item.note || "").trim() ? "#8d62bb" : "#4d6550";
+  if (!item.entry_required && !item.exit_required) return item.status !== "working" && String(item.note || "").trim() ? "#7044a0" : "#596575";
   const ratio = Math.max(0, Math.min(1, attendanceRealMinutes(item, now) / Math.max(1, Number(item.planned_minutes))));
-  return `hsl(${Math.round(ratio * 120)} 48% 42%)`;
+  return `hsl(${Math.round(ratio * 120)} 48% 34%)`;
 }
 async function openAttendanceHeatmap(authUserId) {
   const target = s.accounts.find((item) => item.auth_user_id === authUserId);
@@ -1988,10 +1988,12 @@ async function openAttendanceHeatmap(authUserId) {
     monthly: dialog.querySelector("[data-month-note]")?.value ?? "",
     shift: noteViewingOccurrence === "current" ? (dialog.querySelector("[data-shift-note]")?.value ?? "") : (noteSnapshot?.shift ?? ""),
   });
-  const notesDirty = () => employeeView && noteSnapshot !== null && JSON.stringify(noteFields()) !== JSON.stringify(noteSnapshot);
+  const notesDirty = (kind = "all") => employeeView && noteSnapshot !== null &&
+    (((kind === "all" || kind === "monthly") && noteFields().monthly !== noteSnapshot.monthly) ||
+      ((kind === "all" || kind === "shift") && noteFields().shift !== noteSnapshot.shift));
   const updateSaveState = () => {
     dialog.querySelectorAll("[data-notes-save]").forEach((button) => {
-      const dirty = notesDirty();
+      const dirty = notesDirty(button.dataset.notesSave || "all");
       button.disabled = !dirty;
       button.classList.toggle("is-dirty", dirty);
     });
@@ -2014,10 +2016,6 @@ async function openAttendanceHeatmap(authUserId) {
   const mobileTabs = [...dialog.querySelectorAll("[data-followup-tab]")];
   mobileTabs.forEach((button) => button.addEventListener("click", async () => {
     if (button.classList.contains("is-active")) return;
-    if (notesDirty()) {
-      if (!(await confirmInApp("Cambios sin guardar", "Hay notas modificadas. Si cambias de sección, se perderán.", "Descartar cambios"))) return;
-      restoreNotes();
-    }
     mobileTabs.forEach((item) => item.classList.toggle("is-active", item === button));
     dialog.dataset.mobileSection = button.dataset.followupTab;
   }));
@@ -2028,10 +2026,13 @@ async function openAttendanceHeatmap(authUserId) {
       ? occurrences.find((item) => item.id === s.ownAttendance.occurrence_id && item.status === "working") || null
       : null;
     noteCurrentOccurrence = current;
-    const historyItems = occurrences.filter((item) => String(item.note || "").trim() && (adminView || item.id !== current?.id))
+    const historyItems = occurrences.filter((item) => String(item.note || "").trim() && item.status !== "working" && item.id !== current?.id)
       .sort((a, b) => b.work_date.localeCompare(a.work_date) || b.turn_number - a.turn_number);
-    const shiftItems = [...(current ? [current] : []), ...historyItems];
-    const shiftButtons = shiftItems.map((item, index) => `<button type="button" class="attendance-note-history-square${index === 0 && current ? " is-active" : ""}" data-select-shift-note="${item.id}" aria-label="Ver nota del ${formatDateShort(item.work_date)}, turno ${item.turn_number}"><strong>${current && item.id === current.id ? "Turno actual" : formatDateShort(item.work_date)}</strong><span>Turno ${item.turn_number}</span></button>`).join("") || '<div class="meta">Aún no hay notas de turno.</div>';
+    const shiftItems = [...historyItems, ...(current ? [current] : [])];
+    const shiftButtons = shiftItems.map((item) => {
+      const isCurrent = current?.id === item.id;
+      return `<button type="button" class="attendance-note-history-square${isCurrent ? " is-active" : ""}" data-select-shift-note="${item.id}" aria-label="${isCurrent ? "Volver al turno actual" : `Ver día ${Number(item.work_date.slice(-2))}, turno ${item.turn_number}`}"><strong>${isCurrent ? "Turno actual" : `Día ${Number(item.work_date.slice(-2))}`}</strong>${isCurrent ? "" : `<span>Turno ${item.turn_number}</span>`}</button>`;
+    }).join("") || '<div class="meta">Aún no hay notas de turno.</div>';
     const resetNotice = employeeView && data.monthly_note_reset_at
       ? '<div class="attendance-note-reset-notice" data-month-note-reset-notice>El administrador auditó tu nota mensual y la reinició.</div>'
       : "";
@@ -2045,7 +2046,7 @@ async function openAttendanceHeatmap(authUserId) {
         ? `<label class="dialog-label">Nota mensual<textarea data-month-note maxlength="5000" rows="7">${esc(data.monthly_note || "")}</textarea></label>`
         : `<div class="attendance-note-read">${String(data.monthly_note || "").trim() ? esc(data.monthly_note) : "La nota mensual está vacía."}</div>`;
       const initialShift = current?.note || "";
-      panel.innerHTML = `${resetNotice}<div class="attendance-note-toolbar"><strong>Comunicación</strong><div class="attendance-note-tabs" role="tablist" aria-label="Tipo de nota"><button type="button" class="is-active" data-note-tab="month" role="tab" aria-selected="true">Nota mensual</button><button type="button" data-note-tab="shift" role="tab" aria-selected="false">Nota de turno</button></div></div><section class="attendance-note-edit-panel attendance-note-month-panel" data-note-panel="month"><h3 class="attendance-note-section-title">Nota mensual</h3>${autoReset && adminView ? `<p class="meta attendance-note-cadence">Reinicio automático configurado: ${cadence}.</p>` : ""}${monthlyContent}${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save disabled>Guardar</button>' : ""}${resetButton ? `<div class="attendance-note-reset-row">${resetButton}</div>` : ""}</section><section class="attendance-note-edit-panel attendance-note-shift-panel" data-note-panel="shift" hidden><h3 class="attendance-note-section-title">Notas de turno</h3><p class="meta" data-shift-note-context ${current ? "" : "hidden"}>${current ? `Turno actual · ${formatDateShort(current.work_date)} · turno ${current.turn_number}` : ""}</p><label class="dialog-label"><textarea data-shift-note maxlength="5000" rows="7" ${employeeView && current ? "" : "readonly"} placeholder="${current && employeeView ? "Escribe una nota para este turno…" : "Selecciona una nota de la lista."}">${esc(initialShift)}</textarea></label><div class="attendance-note-shift-footer">${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save disabled>Guardar</button>' : ""}<div class="attendance-note-history-list" aria-label="Notas de turno">${shiftButtons}</div></div></section>`;
+       panel.innerHTML = `${resetNotice}<div class="attendance-note-toolbar"><strong>Comunicación</strong><div class="attendance-note-tabs" role="tablist" aria-label="Tipo de nota"><button type="button" class="is-active" data-note-tab="month" role="tab" aria-selected="true">Nota mensual</button><button type="button" data-note-tab="shift" role="tab" aria-selected="false">Nota de turno</button></div></div><section class="attendance-note-edit-panel attendance-note-month-panel" data-note-panel="month"><h3 class="attendance-note-section-title">Nota mensual</h3>${autoReset && adminView ? `<p class="meta attendance-note-cadence">Reinicio automático configurado: ${cadence}.</p>` : ""}${monthlyContent}${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save="monthly" disabled>Guardar</button>' : ""}${resetButton ? `<div class="attendance-note-reset-row">${resetButton}</div>` : ""}</section><section class="attendance-note-edit-panel attendance-note-shift-panel" data-note-panel="shift" hidden><h3 class="attendance-note-section-title">Notas de turno</h3><p class="meta" data-shift-note-context ${current ? "" : "hidden"}>${current ? `Turno actual · Día ${Number(current.work_date.slice(-2))} · turno ${current.turn_number}` : ""}</p><label class="dialog-label"><textarea data-shift-note maxlength="5000" rows="7" ${employeeView && current ? "" : "readonly"} placeholder="${current && employeeView ? "Escribe una nota para este turno…" : "Selecciona una nota de la lista."}">${esc(initialShift)}</textarea></label><div class="attendance-note-shift-footer">${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save="shift" disabled>Guardar</button>' : ""}<div class="attendance-note-history-list" aria-label="Notas de turno">${shiftButtons}</div></div></section>`;
       noteSnapshot = { monthly: data.monthly_note || "", shift: initialShift };
       noteViewingOccurrence = current ? "current" : null;
       panel.querySelectorAll("[data-note-tab]").forEach((button) => button.addEventListener("click", async () => {
@@ -2132,37 +2133,43 @@ async function openAttendanceHeatmap(authUserId) {
       const showTip = (event) => { const index = indices.get(date) || 0, item = items[index], real = attendanceRealMinutes(item) / 60, single = !item.entry_required && !item.exit_required; tooltip.classList.toggle("is-single", single); tooltip.textContent = single ? `${(Number(item.planned_minutes) / 60).toFixed(1)}` : `${real.toFixed(1)}/${(Number(item.planned_minutes) / 60).toFixed(1)}`; tooltip.hidden = false; tooltip.style.left = `${Math.max(0, Math.min(event.clientX + 12, innerWidth - (single ? 18 : 36)))}px`; tooltip.style.top = `${Math.max(0, Math.min(event.clientY - 22, innerHeight - 18))}px`; };
       button.addEventListener("pointermove", showTip); button.addEventListener("pointerleave", () => tooltip.hidden = true);
       button.addEventListener("click", () => { if (items.length < 2) return; const index = ((indices.get(date) || 0) + 1) % items.length; indices.set(date, index); const item = items[index], next = items.length > 1 ? attendanceMonthColor(items[(index + 1) % items.length]) : ""; button.style.setProperty("--shift-color", attendanceMonthColor(item)); button.innerHTML = `${Number(date.slice(-2))}${next ? `<i style="--next-shift-color:${next}"></i>` : ""}`; button.title = `${date} · turno ${item.turn_number}`; });
-      button.addEventListener("contextmenu", (event) => { event.preventDefault(); const item = items[indices.get(date) || 0]; showShiftNote(target, item, loadMonth); });
     });
     content.querySelectorAll("[data-legacy-date]").forEach((button) => button.addEventListener("click", () => { const date = button.dataset.legacyDate, marks = legacyByDate.get(date) || [], list = marks.map((mark) => `${mark.event_type === "check_in" ? "Entrada" : "Salida"} · ${new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(mark.occurred_at))}`).join("\n"); const info = document.createElement("dialog"); info.className = "password-dialog attendance-note-dialog"; info.innerHTML = `<div class="panel-title">Marcas históricas sin turno asociado</div><p class="meta">${formatDateLong(date)} · No se puede comparar con un horario que no quedó vinculado.</p><div class="attendance-note-read">${esc(list)}</div><div class="dialog-actions"><button class="btn secondary" data-close-legacy>Cerrar</button></div>`; document.body.appendChild(info); info.querySelector("[data-close-legacy]").onclick = () => info.close(); info.addEventListener("close", () => info.remove()); info.showModal(); }));
   };
   dialog.querySelectorAll("[data-notes-save]").forEach((saveButton) => saveButton.addEventListener("click", async (event) => {
     const button = event.currentTarget, errorNode = dialog.querySelector(".attendance-followup-error");
-    if (!notesDirty()) return;
+    const kind = button.dataset.notesSave;
+    if (!notesDirty(kind)) return;
     button.disabled = true;
     errorNode.textContent = "";
     const { error } = await supabase.rpc("attendance_save_notes", {
-      p_monthly_note: noteFields().monthly,
-      p_occurrence_id: noteCurrentOccurrence?.id || null,
-      p_shift_note: noteCurrentOccurrence ? noteFields().shift : null,
+      p_monthly_note: kind === "monthly" ? noteFields().monthly : null,
+      p_occurrence_id: kind === "shift" ? noteCurrentOccurrence?.id || null : null,
+      p_shift_note: kind === "shift" && noteCurrentOccurrence ? noteFields().shift : null,
     });
     if (error) {
       errorNode.textContent = attendanceMessage(error.message);
       updateSaveState();
       return;
     }
-    toast("Notas guardadas.");
-    await loadAccounts();
-    await loadMonth();
+    if (kind === "monthly") {
+      noteSnapshot.monthly = noteFields().monthly;
+      noteData.monthly_note = noteSnapshot.monthly;
+      noteData.monthly_note_reset_at = null;
+      noteData.monthly_note_reset_by = null;
+      const notice = dialog.querySelector("[data-month-note-reset-notice]");
+      if (notice) notice.hidden = true;
+      s.accounts = s.accounts.map((account) => account.auth_user_id === authUserId ? { ...account, monthly_note_reset_at: null } : account);
+    } else {
+      noteSnapshot.shift = noteFields().shift;
+      if (noteCurrentOccurrence) noteCurrentOccurrence.note = noteSnapshot.shift;
+    }
+    toast(kind === "monthly" ? "Nota mensual guardada." : "Nota del turno guardada.");
+    updateSaveState();
   }));
   dialog.addEventListener("close", () => { tooltip.remove(); dialog.remove(); });
   dialog.showModal();
   await loadMonth();
-}
-function showShiftNote(target, occurrence, afterClose = () => { }) {
-  const d = document.createElement("dialog"); d.className = "password-dialog attendance-note-dialog";
-  d.innerHTML = `<div class="panel-title">Nota del turno · ${formatDateShort(occurrence.work_date)} · turno ${occurrence.turn_number}</div><p class="meta">${esc(target.display_name)}</p><div class="attendance-note-read">${String(occurrence.note || "").trim() ? esc(occurrence.note) : "Este turno no tiene una nota guardada."}</div><div class="dialog-actions"><button class="btn secondary" data-close-note>Cerrar</button></div>`;
-  document.body.appendChild(d); d.querySelector("[data-close-note]").onclick = () => d.close(); d.addEventListener("close", () => { d.remove(); afterClose(); }); d.showModal();
 }
 function accountRoleSelectorMarkup(selectedIds = [], includeAdminToggle = true) {
   const selected = new Set(selectedIds),

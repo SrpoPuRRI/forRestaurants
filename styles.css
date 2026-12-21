@@ -28,7 +28,7 @@
 .attendance-map-day.is-legacy{border-style:dashed;border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 12%,var(--white));color:var(--ink)}
 .attendance-map-day.is-legacy b{position:absolute;top:2px;right:5px;color:var(--coffee);font-size:9px}
 .attendance-map-day.is-empty{background:color-mix(in srgb,var(--ink) 6%,var(--white));color:var(--muted)}
-.attendance-map-day i{position:absolute;right:3px;top:3px;width:7px;height:7px;border:1px solid var(--white);border-radius:50%;background:var(--next-shift-color)}
+.attendance-map-day i{position:absolute;z-index:1;right:4px;top:4px;width:13px;height:13px;border:2px solid #fff;border-radius:50%;background:var(--next-shift-color);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 58%,transparent)}
 .attendance-map-blank{aspect-ratio:1}
 .attendance-map-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:18px}
 .attendance-map-summary>span,.attendance-week-totals>span{display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--ink) 4%,var(--white))}
@@ -2591,8 +2591,9 @@ body{background:var(--app-background,#f4f1ea);color:var(--ink);font-family:var(-
 .account-role-tags .role-barista{background:#f5edcf;color:#786019}
 .account-role-tags .role-bartender{background:#e5e8fd;color:#46519a}
 .account-role-tags .role-default{background:#ece9e2;color:#55514a}
-.sidebar .nav button{transition:background-color .16s ease,color .16s ease,box-shadow .16s ease}
+.sidebar .nav button{transition:none}
 .sidebar .nav button:hover{background:#eee9df;color:#191a18}
+.sidebar .nav button:active{background:#e4dac7;color:#191a18}
 .sidebar .nav button.active:hover{background:#e4dac7;color:#191a18}
 .sidebar .nav button:focus-visible{background:#eee9df;color:#191a18}
 :root[data-theme="dark"] .account-role-tags .role-admin{background:#41394f;color:#e5dcff}
@@ -2607,6 +2608,7 @@ body{background:var(--app-background,#f4f1ea);color:var(--ink);font-family:var(-
 :root[data-theme="dark"] .account-role-tags .role-bartender{background:#303750;color:#d4dcff}
 :root[data-theme="dark"] .account-role-tags .role-default{background:#393a36;color:#e7e5df}
 :root[data-theme="dark"] .sidebar .nav button:hover{background:#37352f;color:#fbf8f1}
+:root[data-theme="dark"] .sidebar .nav button:active{background:#4b4132;color:#fffaf1}
 :root[data-theme="dark"] .sidebar .nav button.active:hover{background:#4b4132;color:#fffaf1}
 :root[data-theme="dark"] .sidebar .nav button:focus-visible{background:#37352f;color:#fbf8f1}
 @media(max-width:650px){.flow-canvas-head{align-items:flex-start;flex-direction:column}.flow-printer-node{grid-template-columns:24px minmax(0,1fr)}.flow-printer-node .settings-field:last-child{grid-column:2}.flow-task-node{grid-template-columns:18px minmax(0,1fr) 66px}.flow-task-node .settings-field:nth-of-type(2){grid-column:2}.flow-task-node .rowaction{grid-column:2/-1}}
