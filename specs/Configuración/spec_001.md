@@ -203,6 +203,8 @@ Los interruptores de Agregados, Grupos de categorías y Promociones se guardan p
 
 Al apagar Agregados, la base copia a `products.last_addons_settings` los IDs vinculados a cada producto y elimina las relaciones activas de `product_addons`; no elimina los registros de agregados. Al volver a encenderlo, restaura los vínculos desde esa lista. Si un agregado se elimina, su ID también se quita de las listas de restauración. No se permite apagar Agregados o Promociones mientras un pedido abierto use esa función: el guardado informa que primero hay que pagar o cancelar los pedidos afectados. Los pedidos pagados conservan sus snapshots y no dependen de que la función siga encendida.
 
+Los switches de Agregados y Promociones ejecutan sus RPC específicas inmediatamente y no forman parte del guardado general. La interfaz conserva el valor anterior hasta recibir confirmación de la base. Si un pedido abierto usa la función, el switch no cambia y se explica que primero hay que pagar o cancelar el pedido.
+
 Promociones se administran desde Catálogo. La primera versión crea un precio promocional para una variante estándar activa, con nombre y vigencia opcional, en las mismas sedes de la variante original. El POS muestra esa opción con el nombre de promoción y el precio definido; el empleado la selecciona expresamente. No se aplican descuentos automáticos al total ni se combinan promociones. La base valida de nuevo que la promoción esté activa y dentro de vigencia al registrar el pedido pagado. Los pedidos pagados guardan sus importes y nombres históricos; pausar o vencer una promoción no modifica pedidos anteriores. Un pedido abierto que contenga una promoción vencida no se podrá cobrar con ella y debe actualizarse.
 
 ## Pendientes

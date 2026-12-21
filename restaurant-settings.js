@@ -1072,7 +1072,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   function settingsSnapshot() {
     const controls = [
       ...document.querySelectorAll("[data-setting], [data-restaurant-need], #restaurant-logo-file"),
-    ];
+    ].filter((input) => !["catalog_addons_enabled", "catalog_promotions_enabled"].includes(input.dataset.setting));
     return JSON.stringify([
       ...controls.map((input) => [
         input.dataset.setting || input.dataset.restaurantNeed || input.id,
@@ -2310,7 +2310,10 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         v.logo_path = oldLogoPath;
       }
       if (!logoVisibilitySupported) delete v.logo_enabled;
-      const restaurantResult = await supabase.from("restaurants").update(v).eq("id", state.restaurantId);
+      const restaurantSettingsPayload = { ...v };
+      delete restaurantSettingsPayload.catalog_addons_enabled;
+      delete restaurantSettingsPayload.catalog_promotions_enabled;
+      const restaurantResult = await supabase.from("restaurants").update(restaurantSettingsPayload).eq("id", state.restaurantId);
       if (restaurantResult.error) {
         if (uploadedLogoPath) await supabase.storage.from("restaurant-assets").remove([uploadedLogoPath]);
         throw restaurantResult.error;
@@ -2556,9 +2559,44 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       const card = addonRankingToggle.closest(".settings-mini-switch");
       card?.classList.toggle("is-unavailable", !available);
       addonRankingToggle.title = available ? "" : "Activa Agregados en Catálogo para habilitar este ranking";
-      if (!available) addonRankingToggle.checked = false;
     };
-    addonFeatureToggle?.addEventListener("change", refreshAddonRankingAvailability);
+    const catalogFeatureToggle = async (input, settingKey, rpcName) => {
+      if (!input || !supabase || state.roleKey !== "admin" || input.disabled) return;
+      const requested = input.checked;
+      const previous = state.restaurantSettings?.[settingKey] === true;
+      if (requested === previous) return;
+      // Keep the displayed state unchanged until the server accepts the action.
+      input.checked = previous;
+      input.disabled = true;
+      input.setAttribute("aria-busy", "true");
+      const { error } = await supabase.rpc(rpcName, { p_enabled: requested });
+      input.disabled = false;
+      input.removeAttribute("aria-busy");
+      if (error) {
+        input.checked = previous;
+        const message = String(error.message || "");
+        toast(message.includes("catalog_addons_in_use_by_open_order")
+          ? "No se pueden apagar los agregados: un pedido abierto todavía los usa. Paga o cancela ese pedido y vuelve a intentarlo."
+          : message.includes("catalog_promotions_in_use_by_open_order")
+            ? "No se pueden apagar las promociones: un pedido abierto todavía usa una. Paga o cancela ese pedido y vuelve a intentarlo."
+            : message || "No se pudo cambiar esta función del catálogo.");
+        syncSaveButton();
+        return;
+      }
+      input.checked = requested;
+      state.restaurantSettings = { ...(state.restaurantSettings || {}), [settingKey]: requested };
+      if (settingKey === "catalog_addons_enabled") refreshAddonRankingAvailability();
+      syncSaveButton();
+      toast(requested
+        ? `${settingKey === "catalog_addons_enabled" ? "Agregados" : "Promociones"} activados.`
+        : `${settingKey === "catalog_addons_enabled" ? "Agregados" : "Promociones"} desactivados.`);
+    };
+    addonFeatureToggle?.addEventListener("change", () => {
+      void catalogFeatureToggle(addonFeatureToggle, "catalog_addons_enabled", "set_catalog_addons_enabled");
+    });
+    document.querySelector('[data-setting="catalog_promotions_enabled"]')?.addEventListener("change", (event) => {
+      void catalogFeatureToggle(event.currentTarget, "catalog_promotions_enabled", "set_catalog_promotions_enabled");
+    });
     refreshAddonRankingAvailability();
     [
       ["corrections_employees", "corrections"],
