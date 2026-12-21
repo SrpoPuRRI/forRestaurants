@@ -1829,7 +1829,7 @@ function accountDateDialog() {
     const nextMonth = monthNum === 12 ? `${year + 1}-01` : `${year}-${String(monthNum + 1).padStart(2, "0")}`;
     const from = new Date(`${requestedMonth}-01T05:00:00.000Z`).toISOString();
     const to = new Date(`${nextMonth}-01T05:00:00.000Z`).toISOString();
-    const [occurrencesResult, legacyResult, restaurantResult] = await Promise.all([
+    const [occurrencesResult, legacyResult, restaurantResult, accountsResult] = await Promise.all([
       supabase.from("attendance_shift_occurrences").select("work_date")
         .eq("restaurant_id", s.restaurantId).gte("work_date", `${requestedMonth}-01`)
         .lt("work_date", `${nextMonth}-01`).is("cancelled_at", null)
@@ -1837,9 +1837,10 @@ function accountDateDialog() {
       supabase.from("attendance_records").select("occurred_at")
         .eq("restaurant_id", s.restaurantId).gte("occurred_at", from).lt("occurred_at", to),
       supabase.from("restaurants").select("original_account_auth_user_id").eq("id", s.restaurantId).maybeSingle(),
+      supabase.from("accounts").select("auth_user_id,created_at").eq("restaurant_id", s.restaurantId),
     ]);
     if (month !== requestedMonth) return;
-    if (occurrencesResult.error || legacyResult.error) {
+    if (occurrencesResult.error || legacyResult.error || restaurantResult.error || accountsResult.error) {
       availabilityError = "No se pudieron consultar las fechas disponibles.";
     } else {
       // Only completed/current calendar days can be selected. Do not trust a
@@ -1851,12 +1852,13 @@ function accountDateDialog() {
         const workDate = limaDateOf(row.occurred_at);
         if (workDate <= today) availableDates.add(workDate);
       }
-      const firstAccount = [...(s.accounts || [])].filter((account) => account.auth_user_id && account.created_at).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+      const accountRows = accountsResult.data || [];
+      const firstAccount = [...accountRows].filter((account) => account.auth_user_id && account.created_at).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
       const originalAccountId = restaurantResult.data?.original_account_auth_user_id || firstAccount?.auth_user_id;
       if (!originalAccountId) {
         availabilityError = "No se pudo identificar la cuenta original del restaurante.";
       } else {
-        for (const account of s.accounts || []) {
+        for (const account of accountRows) {
           if (!account.auth_user_id || account.auth_user_id === originalAccountId || !account.created_at) continue;
           const firstDate = limaDateOf(account.created_at);
           for (let day = firstDate > `${requestedMonth}-01` ? firstDate : `${requestedMonth}-01`; day < `${nextMonth}-01` && day <= today; day = nextIsoDay(day)) availableDates.add(day);
@@ -1881,15 +1883,16 @@ function accountDateDialog() {
       );
     for (let day = 1; day <= days; day++) {
       const date = month + "-" + String(day).padStart(2, "0"),
-        enabled = date >= startDate && date <= limaToday();
+        enabled = date >= startDate && date <= limaToday(),
+        dateAvailable = enabled && availableDates.has(date);
       cells.push(
         '<button type="button" class="calendar-day ' +
-        (selected === date && availableDates.has(date) ? "selected" : "") +
-        (availableDates.has(date) ? " is-available" : " is-unavailable") +
+        (selected === date && dateAvailable ? "selected" : "") +
+        (dateAvailable ? " is-available" : " is-unavailable") +
         '" data-calendar-date="' +
-        (enabled && availableDates.has(date) ? date : "") +
+        (dateAvailable ? date : "") +
         '" ' +
-        (enabled && availableDates.has(date) ? "" : "disabled") +
+        (dateAvailable ? "" : "disabled") +
         ">" +
         day +
         "</button>",
