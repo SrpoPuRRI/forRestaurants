@@ -1887,6 +1887,10 @@
     box-shadow:0 0 0 2px #bc916e44
 }
 .account-calendar .calendar-day{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.account-calendar .calendar-day.is-available:not(:disabled){cursor:pointer;transition:background-color .14s,border-color .14s,box-shadow .14s}
+.account-calendar .calendar-day.is-available:not(:disabled):hover{border-color:color-mix(in srgb,var(--coffee) 48%,var(--line));background:color-mix(in srgb,var(--coffee) 14%,var(--white));color:var(--ink)}
+.account-calendar .calendar-day.is-unavailable:disabled{opacity:.42;cursor:not-allowed;transition:background-color .14s,border-color .14s}
+.account-calendar .calendar-day.is-unavailable:disabled:hover{border-color:color-mix(in srgb,var(--muted) 34%,transparent);background:color-mix(in srgb,var(--ink) 9%,var(--white));color:var(--muted)}
 .account-calendar .calendar-day.selected,.account-calendar .calendar-day.selected.in-range{border-color:#68432f!important;background:#68432f!important;color:#fff!important}
 :root[data-theme="dark"] .account-calendar .calendar-day.selected,:root[data-theme="dark"] .account-calendar .calendar-day.selected.in-range{border-color:#9a7445!important;background:#9a7445!important;color:#fff!important;box-shadow:0 0 0 2px #c49b6744}
 .account-calendar .calendar-data-error{margin:9px 0 0;color:var(--red);font-size:11px}
