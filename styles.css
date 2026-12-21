@@ -1886,6 +1886,11 @@
     color:#fff;
     box-shadow:0 0 0 2px #bc916e44
 }
+.account-calendar .calendar-day{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.account-calendar .calendar-day.selected,.account-calendar .calendar-day.selected.in-range{border-color:#68432f!important;background:#68432f!important;color:#fff!important}
+:root[data-theme="dark"] .account-calendar .calendar-day.selected,:root[data-theme="dark"] .account-calendar .calendar-day.selected.in-range{border-color:#9a7445!important;background:#9a7445!important;color:#fff!important;box-shadow:0 0 0 2px #c49b6744}
+.account-calendar .calendar-data-error{margin:9px 0 0;color:var(--red);font-size:11px}
+.account-calendar .calendar-data-error[hidden]{display:none!important}
 .calendar-legend{
     display:flex;
     flex-wrap:wrap;

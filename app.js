@@ -1814,7 +1814,34 @@ function accountDateDialog() {
     s.accountDate && months.includes(s.accountDate.slice(0, 7))
       ? s.accountDate.slice(0, 7)
       : months[months.length - 1] || limaToday().slice(0, 7),
-    selected = s.accountDate || limaToday();
+    selected = s.accountDate || limaToday(),
+    availableDates = new Set(), availableMonth = "", availabilityError = "";
+  const loadAvailableDates = async (requestedMonth) => {
+    availableMonth = requestedMonth;
+    availableDates = new Set();
+    availabilityError = "";
+    draw();
+    const [year, monthNum] = requestedMonth.split("-").map(Number);
+    const nextMonth = monthNum === 12 ? `${year + 1}-01` : `${year}-${String(monthNum + 1).padStart(2, "0")}`;
+    const from = new Date(`${requestedMonth}-01T05:00:00.000Z`).toISOString();
+    const to = new Date(`${nextMonth}-01T05:00:00.000Z`).toISOString();
+    const [occurrencesResult, legacyResult] = await Promise.all([
+      supabase.from("attendance_shift_occurrences").select("work_date")
+        .eq("restaurant_id", s.restaurantId).gte("work_date", `${requestedMonth}-01`)
+        .lt("work_date", `${nextMonth}-01`).is("cancelled_at", null)
+        .or("checked_in_at.not.is.null,checked_out_at.not.is.null"),
+      supabase.from("attendance_records").select("occurred_at")
+        .eq("restaurant_id", s.restaurantId).gte("occurred_at", from).lt("occurred_at", to),
+    ]);
+    if (month !== requestedMonth) return;
+    if (occurrencesResult.error || legacyResult.error) {
+      availabilityError = "No se pudieron consultar las fechas disponibles.";
+    } else {
+      for (const row of occurrencesResult.data || []) if (row.work_date) availableDates.add(row.work_date);
+      for (const row of legacyResult.data || []) if (row.occurred_at) availableDates.add(limaDateOf(row.occurred_at));
+    }
+    draw();
+  };
   const draw = () => {
     const [year, monthNum] = month.split("-").map(Number),
       first = new Date(year, monthNum - 1, 1),
@@ -1834,11 +1861,12 @@ function accountDateDialog() {
         enabled = date >= startDate && date <= limaToday();
       cells.push(
         '<button type="button" class="calendar-day ' +
-        (selected === date ? "selected" : "") +
+        (selected === date && availableDates.has(date) ? "selected" : "") +
+        (availableDates.has(date) ? " is-available" : " is-unavailable") +
         '" data-calendar-date="' +
-        (enabled ? date : "") +
+        (enabled && availableDates.has(date) ? date : "") +
         '" ' +
-        (enabled ? "" : "disabled") +
+        (enabled && availableDates.has(date) ? "" : "disabled") +
         ">" +
         day +
         "</button>",
@@ -1853,8 +1881,12 @@ function accountDateDialog() {
       (monthIndex < 0 || monthIndex >= months.length - 1 ? "disabled" : "") +
       ' aria-label="Mes siguiente">›</button></div><div class="calendar-grid calendar-weekdays"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div><div class="calendar-grid">' +
       cells.join("") +
-      '</div><div class="dialog-actions calendar-actions"><button type="button" class="btn secondary" id="close-calendar">Cerrar</button><button type="button" class="btn secondary" id="show-today">Ver hoy</button><button type="button" class="btn primary" id="show-date" ' +
-      (selected ? "" : "disabled") +
+      '</div><p class="calendar-data-error" ' + (availabilityError ? "" : "hidden") + '>' +
+      (availabilityError || "") +
+      '</p><div class="dialog-actions calendar-actions"><button type="button" class="btn secondary" id="close-calendar">Cerrar</button><button type="button" class="btn secondary" id="show-today" ' +
+      (availableDates.has(limaToday()) && availableMonth === month ? "" : "disabled") +
+      '>Ver hoy</button><button type="button" class="btn primary" id="show-date" ' +
+      (availableDates.has(selected) && availableMonth === month ? "" : "disabled") +
       ">Ver fecha</button></div>";
     d.querySelector("#close-calendar").onclick = () => d.close();
     d.querySelector("#show-today").onclick = () => {
@@ -1863,7 +1895,7 @@ function accountDateDialog() {
       loadAccounts({ refreshData: false });
     };
     d.querySelector("#show-date").onclick = () => {
-      if (!selected || selected < startDate || selected > limaToday()) return;
+      if (!selected || selected < startDate || selected > limaToday() || !availableDates.has(selected)) return;
       s.accountDate = selected;
       d.close();
       loadAccounts({ refreshData: false });
@@ -1871,13 +1903,13 @@ function accountDateDialog() {
     d.querySelector("#calendar-prev").onclick = () => {
       if (monthIndex > 0) {
         month = months[monthIndex - 1];
-        draw();
+        loadAvailableDates(month);
       }
     };
     d.querySelector("#calendar-next").onclick = () => {
       if (monthIndex >= 0 && monthIndex < months.length - 1) {
         month = months[monthIndex + 1];
-        draw();
+        loadAvailableDates(month);
       }
     };
     d.querySelectorAll("[data-calendar-date]").forEach(
@@ -1891,6 +1923,7 @@ function accountDateDialog() {
   draw();
   document.body.appendChild(d);
   d.showModal();
+  loadAvailableDates(month);
   d.addEventListener("close", () => d.remove());
 }
 
