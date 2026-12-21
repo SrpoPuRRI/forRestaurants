@@ -45,6 +45,7 @@ export default function createOrderFlow({
     pollTimer: null,
     pollBusy: false,
     catalogTab: "products",
+    promotionSubtab: "promotions",
     productQuery: "",
     categoryQuery: "",
     tagQuery: "",
@@ -1963,7 +1964,13 @@ export default function createOrderFlow({
     } else if (data.catalogTab === "promotions") {
       const now = Date.now();
       const promos = [...data.promotions].sort((a, b) => a.name.localeCompare(b.name, "es"));
-      body = `<div class="promotion-workspace"><section class="promotion-workspace-section"><div class="panel-title">Promociones</div><div class="catalog-list">${promos.map((promo) => { const base = byId(data.variants, promo.base_variant_id); const sale = byId(data.variants, promo.promotional_variant_id); const product = base && byId(data.products, base.product_id); const activeNow = promo.enabled && (!promo.starts_at || Date.parse(promo.starts_at) <= now) && (!promo.ends_at || Date.parse(promo.ends_at) > now); return `<div class="catalog-row"><div><strong>${esc(promo.name)}</strong><div class="meta">${esc(product?.name || "Producto")}${base ? ` · ${esc(base.name)}` : ""} · ${money(base?.price || 0)} → <strong>${money(sale?.price || 0)}</strong></div><div class="meta">${promo.starts_at ? `Desde ${esc(new Date(promo.starts_at).toLocaleString("es-PE"))}` : "Sin inicio programado"}${promo.ends_at ? ` · Hasta ${esc(new Date(promo.ends_at).toLocaleString("es-PE"))}` : " · Sin vencimiento"} · ${activeNow ? "Disponible" : promo.enabled ? "Fuera de vigencia" : "Pausada"}</div></div>${isAdmin() ? `<div class="catalog-actions"><button class="rowaction" data-toggle-promotion="${esc(promo.id)}" data-enabled="${promo.enabled}">${promo.enabled ? "Pausar" : "Activar"}</button><button class="rowaction danger-action" data-delete-promotion="${esc(promo.id)}">Eliminar</button></div>` : ""}</div>`; }).join("")}${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-promotion-placeholder="promotion">＋ Agregar promoción</button>' : ""}</div></section><section class="promotion-workspace-section"><div class="panel-title">Código de Promoción</div><p class="meta">Genera códigos para que los clientes accedan a promociones.</p>${isAdmin() ? '<button type="button" class="btn secondary" data-promotion-placeholder="code">Generar código de promoción</button>' : ""}</section><section class="promotion-workspace-section"><div class="panel-title">Reglas de apilamiento</div><p class="meta">Define cómo se combinan las promociones disponibles.</p>${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-promotion-placeholder="stacking">＋ Agregar regla de apilamiento</button>' : ""}</section></div>`;
+      const promotionTabs = [["promotions", "Promociones"], ["codes", "Código de Promoción"], ["stacking", "Reglas de apilamiento"]];
+      const promotionContent = data.promotionSubtab === "codes"
+        ? `<section class="promotion-workspace-section"><p class="meta">Genera códigos para que los clientes accedan a promociones.</p>${isAdmin() ? '<button type="button" class="btn secondary" data-promotion-placeholder="code">Generar código de promoción</button>' : ""}</section>`
+        : data.promotionSubtab === "stacking"
+          ? `<section class="promotion-workspace-section"><p class="meta">Define cómo se combinan las promociones disponibles.</p>${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-promotion-placeholder="stacking">＋ Agregar regla de apilamiento</button>' : ""}</section>`
+          : `<section class="promotion-workspace-section"><div class="catalog-list">${promos.map((promo) => { const base = byId(data.variants, promo.base_variant_id); const sale = byId(data.variants, promo.promotional_variant_id); const product = base && byId(data.products, base.product_id); const activeNow = promo.enabled && (!promo.starts_at || Date.parse(promo.starts_at) <= now) && (!promo.ends_at || Date.parse(promo.ends_at) > now); return `<div class="catalog-row"><div><strong>${esc(promo.name)}</strong><div class="meta">${esc(product?.name || "Producto")}${base ? ` · ${esc(base.name)}` : ""} · ${money(base?.price || 0)} → <strong>${money(sale?.price || 0)}</strong></div><div class="meta">${promo.starts_at ? `Desde ${esc(new Date(promo.starts_at).toLocaleString("es-PE"))}` : "Sin inicio programado"}${promo.ends_at ? ` · Hasta ${esc(new Date(promo.ends_at).toLocaleString("es-PE"))}` : " · Sin vencimiento"} · ${activeNow ? "Disponible" : promo.enabled ? "Fuera de vigencia" : "Pausada"}</div></div>${isAdmin() ? `<div class="catalog-actions"><button class="rowaction" data-toggle-promotion="${esc(promo.id)}" data-enabled="${promo.enabled}">${promo.enabled ? "Pausar" : "Activar"}</button><button class="rowaction danger-action" data-delete-promotion="${esc(promo.id)}">Eliminar</button></div>` : ""}</div>`; }).join("")}${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-promotion-placeholder="promotion">＋ Agregar promoción</button>' : ""}</div></section>`;
+      body = `<div class="promotion-workspace"><div class="promotion-subtabs" role="tablist" aria-label="Secciones de promociones">${promotionTabs.map(([id, label]) => `<button type="button" class="catalog-tab ${data.promotionSubtab === id ? "active" : ""}" role="tab" aria-selected="${data.promotionSubtab === id}" data-promotion-subtab="${id}">${label}</button>`).join("")}</div>${promotionContent}</div>`;
     }
     return `<section class="page-head"><div><div class="eyebrow">Administración</div><h1>Administrar catálogo</h1></div></section><div class="catalog-tabs">${tabs.map(([id, label]) => `<button class="catalog-tab ${data.catalogTab === id ? "active" : ""}" data-catalog-tab="${id}">${label}</button>`).join("")}</div><section class="panel catalog-panel">${body}</section>`;
   }
@@ -3117,6 +3124,10 @@ export default function createOrderFlow({
       .querySelector("[data-new-product]")
       ?.addEventListener("click", () => openProductEditor());
     document.querySelectorAll("[data-promotion-placeholder]").forEach((button) => button.addEventListener("click", () => toast("Esta opción se configurará al definir las reglas de promociones.")));
+    document.querySelectorAll("[data-promotion-subtab]").forEach((button) => button.addEventListener("click", () => {
+      data.promotionSubtab = button.dataset.promotionSubtab;
+      render();
+    }));
     document.querySelectorAll("[data-delete-promotion]").forEach((button) => {
       button.onclick = async () => {
         const promotion = byId(data.promotions, button.dataset.deletePromotion);
