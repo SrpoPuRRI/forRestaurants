@@ -24,13 +24,13 @@ import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-
 const supabase =
   SUPABASE_URL && SUPABASE_ANON_KEY
     ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-          detectSessionInUrl: true,
-          storage: window.localStorage,
-        },
-      })
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storage: window.localStorage,
+      },
+    })
     : null;
 
 //BAse de datos de prueba para mi prototipo:
@@ -412,18 +412,18 @@ function synchronizeAttendanceGuard() {
     return;
   }
   if (!s.attendanceStatusLoaded) {
-    if (!attendanceGuardDialog) { attendanceGuardDialog=document.createElement("dialog");attendanceGuardDialog.className="attendance-guard-dialog";document.body.appendChild(attendanceGuardDialog); }
-    attendanceGuardDialog.dataset.kind="loading";
-    attendanceGuardDialog.innerHTML='<div class="attendance-guard-content"><span class="attendance-guard-icon">…</span><h2>Verificando tu turno</h2><p>La aplicación estará disponible cuando confirmemos tu estado de asistencia.</p></div>';
-    if(!attendanceGuardDialog.open) attendanceGuardDialog.showModal();
+    if (!attendanceGuardDialog) { attendanceGuardDialog = document.createElement("dialog"); attendanceGuardDialog.className = "attendance-guard-dialog"; document.body.appendChild(attendanceGuardDialog); }
+    attendanceGuardDialog.dataset.kind = "loading";
+    attendanceGuardDialog.innerHTML = '<div class="attendance-guard-content"><span class="attendance-guard-icon">…</span><h2>Verificando tu turno</h2><p>La aplicación estará disponible cuando confirmemos tu estado de asistencia.</p></div>';
+    if (!attendanceGuardDialog.open) attendanceGuardDialog.showModal();
     return;
   }
   if (!s.ownAttendance) {
-    if (!attendanceGuardDialog) { attendanceGuardDialog=document.createElement("dialog");attendanceGuardDialog.className="attendance-guard-dialog";document.body.appendChild(attendanceGuardDialog); }
-    attendanceGuardDialog.dataset.kind="error";
-    attendanceGuardDialog.innerHTML='<div class="attendance-guard-content"><span class="attendance-guard-icon">!</span><h2>No pudimos validar tu turno</h2><p>Por seguridad, no puedes usar la aplicación hasta que podamos confirmar tu asistencia.</p><button class="btn primary" data-retry-attendance>Reintentar</button></div>';
-    attendanceGuardDialog.querySelector("[data-retry-attendance]").onclick=refreshOwnAttendanceStatus;
-    if(!attendanceGuardDialog.open) attendanceGuardDialog.showModal();
+    if (!attendanceGuardDialog) { attendanceGuardDialog = document.createElement("dialog"); attendanceGuardDialog.className = "attendance-guard-dialog"; document.body.appendChild(attendanceGuardDialog); }
+    attendanceGuardDialog.dataset.kind = "error";
+    attendanceGuardDialog.innerHTML = '<div class="attendance-guard-content"><span class="attendance-guard-icon">!</span><h2>No pudimos validar tu turno</h2><p>Por seguridad, no puedes usar la aplicación hasta que podamos confirmar tu asistencia.</p><button class="btn primary" data-retry-attendance>Reintentar</button></div>';
+    attendanceGuardDialog.querySelector("[data-retry-attendance]").onclick = refreshOwnAttendanceStatus;
+    if (!attendanceGuardDialog.open) attendanceGuardDialog.showModal();
     return;
   }
   const state = s.ownAttendance,
@@ -462,7 +462,7 @@ function synchronizeAttendanceGuard() {
       attendanceGuardDialog.innerHTML = `<div class="attendance-guard-content"><span class="attendance-guard-icon">⏱</span><h2>El tiempo considerado para este turno para ti ha acabado</h2><p>Marcaremos salida en <strong data-attendance-countdown>60</strong> s. Refresca tu tiempo o marca salida. El tiempo extra que trabajes se contará en la app, pero no asegura que se te pague más; conversa con tu empleador para declarar la decisión que has tomado.</p><div class="dialog-actions"><button class="btn secondary" type="button" data-refresh-stay>Refrescar estadía</button><button class="btn primary" type="button" data-mark-own-checkout>Marcar salida</button></div></div>`;
       attendanceGuardDialog.querySelector("[data-refresh-stay]").onclick = async () => {
         const { data, error } = await supabase.functions.invoke("attendance-action", { body: { action: "refresh_stay" } });
-        if (error || data?.error) { let failure=data?.error;if(!failure&&error?.context?.json)try{failure=(await error.context.json())?.error;}catch{}return toast(attendanceMessage(failure||error?.message)); }
+        if (error || data?.error) { let failure = data?.error; if (!failure && error?.context?.json) try { failure = (await error.context.json())?.error; } catch { } return toast(attendanceMessage(failure || error?.message)); }
         await refreshOwnAttendanceStatus();
       };
       attendanceGuardDialog.querySelector("[data-mark-own-checkout]").onclick = () => {
@@ -608,7 +608,7 @@ function toast(t) {
               current.hidePopover();
               current.showPopover();
             }
-          } catch {}
+          } catch { }
         });
         s.toastLayerObserver.observe(document.body, {
           subtree: true,
@@ -616,7 +616,7 @@ function toast(t) {
           attributeFilter: ["open"],
         });
       }
-    } catch {}
+    } catch { }
   }
   clearTimeout(s.timer);
   s.timer = setTimeout(() => {
@@ -624,7 +624,7 @@ function toast(t) {
     setTimeout(() => {
       try {
         if (e.matches(":popover-open")) e.hidePopover();
-      } catch {}
+      } catch { }
     }, 220);
   }, 2000);
 }
@@ -748,7 +748,7 @@ async function syncWebPushSubscription() {
     const applicationServerKey = base64UrlToBytes(config.public_key);
     let subscription = await registration.pushManager.getSubscription();
     if (subscription?.options?.applicationServerKey &&
-        bytesToBase64Url(subscription.options.applicationServerKey) !== config.public_key) {
+      bytesToBase64Url(subscription.options.applicationServerKey) !== config.public_key) {
       await subscription.unsubscribe();
       subscription = null;
     }
@@ -1189,14 +1189,14 @@ function shell() {
     nav(false) +
     '</nav></div><div class="profile"><div class="avatar">' +
     (s.userAvatarUrl ? `<img src="${esc(s.userAvatarUrl)}" alt="Foto de ${esc(s.user)}">` :
-    esc(
-      (s.user || "")
-        .split(" ")
-        .map((x) => x[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase(),
-    )) +
+      esc(
+        (s.user || "")
+          .split(" ")
+          .map((x) => x[0])
+          .join("")
+          .slice(0, 2)
+          .toUpperCase(),
+      )) +
     '</div><div><div class="person">' +
     esc(s.user) +
     '</div><div class="meta">' +
@@ -1227,16 +1227,16 @@ function page() {
   return s.page === "cash"
     ? cashier.render()
     : s.page === "orders"
-    ? orderFlow.renderOrders()
-    : s.page === "catalog"
-      ? orderFlow.renderCatalog()
-      : s.page === "stats"
-        ? statistics.render()
-        : s.page === "settings" && s.role === "Administrador"
-          ? restaurantSettings.render()
-          : ["crm", "kitchen", "bar", "salon", "delivery"].includes(s.page)
-            ? workspaces.render(s.page)
-            : account();
+      ? orderFlow.renderOrders()
+      : s.page === "catalog"
+        ? orderFlow.renderCatalog()
+        : s.page === "stats"
+          ? statistics.render()
+          : s.page === "settings" && s.role === "Administrador"
+            ? restaurantSettings.render()
+            : ["crm", "kitchen", "bar", "salon", "delivery"].includes(s.page)
+              ? workspaces.render(s.page)
+              : account();
 }
 // Genera la vista del flujo de pedidos y sus productos disponibles.
 function orders() {
@@ -1277,48 +1277,48 @@ function orders() {
     .join("");
   let lines = o.items.length
     ? o.items
-        .map(
-          (i, n) =>
-            '<div class="line"><div><div class="lname">' +
-            esc(i.name) +
-            (i.special === "in"
-              ? " · ingreso"
-              : i.special === "out"
-                ? " · egreso"
-                : "") +
-            '</div><div class="caption">' +
-            money(i.unit) +
-            " " +
-            (i.special ? "movimiento" : "c/u") +
-            '</div><div class="controls"><button data-line="dec" data-index="' +
-            n +
-            '">−</button><span>' +
-            i.qty +
-            '</span><button data-line="inc" data-index="' +
-            n +
-            '">+</button></div></div><div><div class="ltotal">' +
-            money(i.unit * i.qty * (i.special === "out" ? -1 : 1)) +
-            '</div><button class="remove" data-line="remove" data-index="' +
-            n +
-            '">Quitar</button></div></div>',
-        )
-        .join("")
+      .map(
+        (i, n) =>
+          '<div class="line"><div><div class="lname">' +
+          esc(i.name) +
+          (i.special === "in"
+            ? " · ingreso"
+            : i.special === "out"
+              ? " · egreso"
+              : "") +
+          '</div><div class="caption">' +
+          money(i.unit) +
+          " " +
+          (i.special ? "movimiento" : "c/u") +
+          '</div><div class="controls"><button data-line="dec" data-index="' +
+          n +
+          '">−</button><span>' +
+          i.qty +
+          '</span><button data-line="inc" data-index="' +
+          n +
+          '">+</button></div></div><div><div class="ltotal">' +
+          money(i.unit * i.qty * (i.special === "out" ? -1 : 1)) +
+          '</div><button class="remove" data-line="remove" data-index="' +
+          n +
+          '">Quitar</button></div></div>',
+      )
+      .join("")
     : '<div class="empty"><span>☕</span>Agrega productos para empezar</div>';
   let opens = s.orders.length
     ? s.orders
-        .map(
-          (a) =>
-            '<article class="open-card" data-open="' +
-            a.id +
-            '"><div class="open-row"><span class="open-id">' +
-            a.id +
-            '</span><span class="badge">Sin pagar</span></div><div class="open-meta"><span>' +
-            a.items.reduce((n, i) => n + i.qty, 0) +
-            " productos</span><strong>" +
-            money(total(a)) +
-            "</strong></div></article>",
-        )
-        .join("")
+      .map(
+        (a) =>
+          '<article class="open-card" data-open="' +
+          a.id +
+          '"><div class="open-row"><span class="open-id">' +
+          a.id +
+          '</span><span class="badge">Sin pagar</span></div><div class="open-meta"><span>' +
+          a.items.reduce((n, i) => n + i.qty, 0) +
+          " productos</span><strong>" +
+          money(total(a)) +
+          "</strong></div></article>",
+      )
+      .join("")
     : '<div class="empty" style="padding:10px 0">Aquí aparecerán los pedidos que dejes sin pagar.</div>';
   return (
     '<section class="page-head"><div><div class="eyebrow">Punto de venta</div><h1>Toma un pedido</h1><p class="desc">' +
@@ -1619,8 +1619,8 @@ function account() {
             : a.attendance_status === "Trabajando" && a.attendance_can_check_out) &&
           Boolean(s.role === "Administrador"
             ? (attendanceEvent === "check_in"
-                ? s.restaurantSettings?.attendance_check_in_self || s.restaurantSettings?.attendance_check_in_peer_at_location
-                : s.restaurantSettings?.attendance_check_out_self || s.restaurantSettings?.attendance_check_out_peer_at_location)
+              ? s.restaurantSettings?.attendance_check_in_self || s.restaurantSettings?.attendance_check_in_peer_at_location
+              : s.restaurantSettings?.attendance_check_out_self || s.restaurantSettings?.attendance_check_out_peer_at_location)
             : attendanceEnabled && (self || sameLocation)),
         canDelete =
           !isHistorical &&
@@ -1630,30 +1630,30 @@ function account() {
         deleteDisabled = self && adminCount < 2,
         attendanceAction = canMarkAttendance
           ? '<button class="rowaction" data-mark-attendance="' +
-            a.auth_user_id +
-            '" data-attendance-event="' +
-            attendanceEvent +
-            '">' +
-            (attendanceEvent === "check_in"
-              ? "Marcar entrada"
-              : "Marcar salida") +
-            "</button>"
+          a.auth_user_id +
+          '" data-attendance-event="' +
+          attendanceEvent +
+          '">' +
+          (attendanceEvent === "check_in"
+            ? "Marcar entrada"
+            : "Marcar salida") +
+          "</button>"
           : "",
         editAction =
           !isHistorical && s.role === "Administrador" && a.is_active &&
-          (a.role !== "admin" || self)
+            (a.role !== "admin" || self)
             ? '<button class="rowaction" data-edit-account="' +
-              a.auth_user_id +
-              '">Editar</button>'
+            a.auth_user_id +
+            '">Editar</button>'
             : "",
         deleteAction = canDelete
           ? '<button class="rowaction danger-action" data-delete-account="' +
-            a.auth_user_id +
-            '" ' +
-            (deleteDisabled
-              ? 'disabled title="Debe quedar otro administrador"'
-              : "") +
-            ">Eliminar</button>"
+          a.auth_user_id +
+          '" ' +
+          (deleteDisabled
+            ? 'disabled title="Debe quedar otro administrador"'
+            : "") +
+          ">Eliminar</button>"
           : "",
         heatmapAction = a.role !== "admin" && (s.role === "Administrador" || self)
           ? '<button class="rowaction" data-attendance-heatmap="' + a.auth_user_id + '">Seguimiento</button>' : "",
@@ -1709,12 +1709,12 @@ function account() {
       ? '<div class="empty">' + esc(s.accountsError) + "</div>"
       : rows
         ? '<div class="tablewrap account-table-scroll account-table-scroll-' + (s.role === "Administrador" ? "admin" : "employee") + ' bnwCssSCroll"><table class="table account-table"><thead><tr><th>PERSONA</th><th>ROL</th>' +
-          (s.role === "Administrador" ? "<th>SEDE</th>" : "") +
-          '<th>' +
-          presentLabel.toUpperCase() +
-          "</th><th>ACCIONES</th></tr></thead><tbody>" +
-          rows +
-          "</tbody></table></div>"
+        (s.role === "Administrador" ? "<th>SEDE</th>" : "") +
+        '<th>' +
+        presentLabel.toUpperCase() +
+        "</th><th>ACCIONES</th></tr></thead><tbody>" +
+        rows +
+        "</tbody></table></div>"
         : '<div class="empty">No había cuentas registradas para esta fecha.</div>';
   const actionIcon = (paths) => `<svg class="account-action-icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
   const dateAction = s.role === "Administrador"
@@ -1752,8 +1752,7 @@ function account() {
   );
 }
 
-const PanelDeCuentas=querySelector("#app")
-PanelDeCuentas.style.overflow="scrollY"
+
 async function openAccountScheduleDialog(authUserId) {
   const target = s.accounts.find((account) => account.auth_user_id === authUserId),
     self = authUserId === s.authUserId,
@@ -1779,12 +1778,12 @@ async function openAccountScheduleDialog(authUserId) {
   }
   const shifts = (data || []).slice().sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
   const cards = shifts.map((shift) => {
-      const dayName = (accountWeekdayNames.get(Number(shift.weekday)) || "Día").toLowerCase(),
-        weekday = ["sábado", "domingo"].includes(dayName) ? `${dayName}s` : dayName,
-        start = Number(shift.work_start_minute), end = start + Number(shift.work_minutes),
-        periodStart = Number(shift.shift_start_minute), periodEnd = Number(shift.shift_end_minute);
-      return { shift, weekday, start, end, periodStart, periodEnd };
-    });
+    const dayName = (accountWeekdayNames.get(Number(shift.weekday)) || "Día").toLowerCase(),
+      weekday = ["sábado", "domingo"].includes(dayName) ? `${dayName}s` : dayName,
+      start = Number(shift.work_start_minute), end = start + Number(shift.work_minutes),
+      periodStart = Number(shift.shift_start_minute), periodEnd = Number(shift.shift_end_minute);
+    return { shift, weekday, start, end, periodStart, periodEnd };
+  });
   content.innerHTML = shifts.length
     ? `<div class="account-schedule-layout"><ul class="account-schedule-list">${cards.map(({ shift, weekday, start, end, periodStart, periodEnd }) => `<li data-schedule-key="${Number(shift.weekday)}-${Number(shift.period_order)}"><strong>Los ${esc(weekday)}, turno ${Number(shift.period_order)} · ${esc(accountClockValue(periodStart))} hasta ${esc(accountClockValue(periodEnd))}${periodEnd >= 1440 ? " del día siguiente" : ""}</strong><span>Tu lapso de trabajo es ${esc(accountClockValue(start))} hasta ${esc(accountClockValue(end))}${end >= 1440 ? " del día siguiente" : ""}</span></li>`).join("")}</ul><aside class="account-schedule-week-panel"><strong>Vista semanal</strong><div class="account-schedule-week">${[...accountWeekdayNames].map(([day, label]) => `<section><strong>${esc(label.slice(0, 3))}</strong>${cards.filter((item) => Number(item.shift.weekday) === Number(day)).map((item) => `<button type="button" class="account-schedule-week-shift" data-schedule-jump="${Number(item.shift.weekday)}-${Number(item.shift.period_order)}">Turno ${Number(item.shift.period_order)}</button>`).join("")}</section>`).join("")}</div></aside></div>`
     : '<div class="account-schedule-empty">No tiene horarios asignados.</div>';
@@ -1812,9 +1811,9 @@ function accountDateDialog() {
     d = document.createElement("dialog");
   d.className = "password-dialog account-calendar";
   let month =
-      s.accountDate && months.includes(s.accountDate.slice(0, 7))
-        ? s.accountDate.slice(0, 7)
-        : months[months.length - 1] || limaToday().slice(0, 7),
+    s.accountDate && months.includes(s.accountDate.slice(0, 7))
+      ? s.accountDate.slice(0, 7)
+      : months[months.length - 1] || limaToday().slice(0, 7),
     selected = s.accountDate || limaToday();
   const draw = () => {
     const [year, monthNum] = month.split("-").map(Number),
@@ -1835,14 +1834,14 @@ function accountDateDialog() {
         enabled = date >= startDate && date <= limaToday();
       cells.push(
         '<button type="button" class="calendar-day ' +
-          (selected === date ? "selected" : "") +
-          '" data-calendar-date="' +
-          (enabled ? date : "") +
-          '" ' +
-          (enabled ? "" : "disabled") +
-          ">" +
-          day +
-          "</button>",
+        (selected === date ? "selected" : "") +
+        '" data-calendar-date="' +
+        (enabled ? date : "") +
+        '" ' +
+        (enabled ? "" : "disabled") +
+        ">" +
+        day +
+        "</button>",
       );
     }
     d.innerHTML =
@@ -1883,10 +1882,10 @@ function accountDateDialog() {
     };
     d.querySelectorAll("[data-calendar-date]").forEach(
       (b) =>
-        (b.onclick = () => {
-          selected = b.dataset.calendarDate;
-          draw();
-        }),
+      (b.onclick = () => {
+        selected = b.dataset.calendarDate;
+        draw();
+      }),
     );
   };
   draw();
@@ -1917,7 +1916,7 @@ async function openAttendanceHeatmap(authUserId) {
   const currentMonth = limaToday().slice(0, 7);
   const employeeView = s.role === "Empleado" && authUserId === s.authUserId;
   const adminView = s.role === "Administrador";
-  dialog.innerHTML = `<header class="attendance-followup-header"><div class="attendance-followup-title"><div class="panel-title">Seguimiento · ${esc(target.display_name)}</div><p class="meta">Horas reales comparadas con las horas planificadas.</p></div><div class="attendance-followup-header-actions">${employeeView ? '<button type="button" class="attendance-followup-save" data-notes-save aria-label="Guardar notas" title="Guardar notas" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3h1Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg></button>' : ""}<button type="button" class="location-editor-icon-close" data-close-map aria-label="Cerrar seguimiento" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><nav class="attendance-followup-mobile-tabs" aria-label="Secciones del seguimiento"><button type="button" class="is-active" data-followup-tab="attendance">Asistencias</button><button type="button" data-followup-tab="communication">Comunicación</button></nav><div class="attendance-followup-layout"><section class="attendance-followup-pane attendance-followup-attendance" data-followup-panel="attendance"><div class="attendance-map-head"><div><strong>Asistencias</strong><p class="meta">Mapa de calor y resumen del periodo.</p></div><input type="month" data-heatmap-month value="${currentMonth}" min="${s.accountDataDates?.[0]?.slice(0,7) || currentMonth}" ${employeeView ? `max="${currentMonth}" disabled` : `max="${currentMonth}"`}></div><div data-attendance-content><div class="empty">Cargando historial…</div></div></section><section class="attendance-followup-pane attendance-followup-communication" data-followup-panel="communication"><div class="attendance-communication-heading"><strong>Comunicación</strong></div><div data-communication-content><div class="empty">Cargando notas…</div></div></section></div><p class="password-error attendance-followup-error" role="alert"></p>`;
+  dialog.innerHTML = `<header class="attendance-followup-header"><div class="attendance-followup-title"><div class="panel-title">Seguimiento · ${esc(target.display_name)}</div><p class="meta">Horas reales comparadas con las horas planificadas.</p></div><div class="attendance-followup-header-actions">${employeeView ? '<button type="button" class="attendance-followup-save" data-notes-save aria-label="Guardar notas" title="Guardar notas" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3h1Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg></button>' : ""}<button type="button" class="location-editor-icon-close" data-close-map aria-label="Cerrar seguimiento" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><nav class="attendance-followup-mobile-tabs" aria-label="Secciones del seguimiento"><button type="button" class="is-active" data-followup-tab="attendance">Asistencias</button><button type="button" data-followup-tab="communication">Comunicación</button></nav><div class="attendance-followup-layout"><section class="attendance-followup-pane attendance-followup-attendance" data-followup-panel="attendance"><div class="attendance-map-head"><div><strong>Asistencias</strong><p class="meta">Mapa de calor y resumen del periodo.</p></div><input type="month" data-heatmap-month value="${currentMonth}" min="${s.accountDataDates?.[0]?.slice(0, 7) || currentMonth}" ${employeeView ? `max="${currentMonth}" disabled` : `max="${currentMonth}"`}></div><div data-attendance-content><div class="empty">Cargando historial…</div></div></section><section class="attendance-followup-pane attendance-followup-communication" data-followup-panel="communication"><div class="attendance-communication-heading"><strong>Comunicación</strong></div><div data-communication-content><div class="empty">Cargando notas…</div></div></section></div><p class="password-error attendance-followup-error" role="alert"></p>`;
   document.body.appendChild(dialog);
   const tooltip = document.createElement("div");
   tooltip.className = "attendance-heatmap-tooltip";
@@ -1970,24 +1969,24 @@ async function openAttendanceHeatmap(authUserId) {
       : null;
     noteCurrentOccurrence = current;
     const historyItems = occurrences.filter((item) => item.status !== "working" && String(item.note || "").trim())
-      .sort((a,b) => b.work_date.localeCompare(a.work_date) || b.turn_number-a.turn_number);
-    const history = historyItems.map((item)=>`<button type="button" class="attendance-note-history-square" data-view-shift-note="${item.id}" aria-label="Ver nota del ${formatDateShort(item.work_date)}, turno ${item.turn_number}"><strong>${formatDateShort(item.work_date)}</strong><span>Turno ${item.turn_number}</span></button>`).join("") || '<div class="meta">No hay notas de turnos anteriores.</div>';
+      .sort((a, b) => b.work_date.localeCompare(a.work_date) || b.turn_number - a.turn_number);
+    const history = historyItems.map((item) => `<button type="button" class="attendance-note-history-square" data-view-shift-note="${item.id}" aria-label="Ver nota del ${formatDateShort(item.work_date)}, turno ${item.turn_number}"><strong>${formatDateShort(item.work_date)}</strong><span>Turno ${item.turn_number}</span></button>`).join("") || '<div class="meta">No hay notas de turnos anteriores.</div>';
     const resetNotice = employeeView && data.monthly_note_reset_at
       ? '<div class="attendance-note-reset-notice" data-month-note-reset-notice>El administrador auditó tu nota mensual y la reinició.</div>'
       : "";
     if (employeeView) {
       panel.innerHTML = `${resetNotice}<div class="attendance-note-tabs"><button type="button" class="is-active" data-note-tab="month">Nota mensual</button><button type="button" data-note-tab="shift" ${current ? "" : "disabled"}>Nota del turno actual</button></div><div class="attendance-note-edit-panel" data-note-panel="month"><label class="dialog-label">Nota del mes<textarea data-month-note maxlength="5000" rows="7">${esc(data.monthly_note || "")}</textarea></label></div><div class="attendance-note-edit-panel" data-note-panel="shift" hidden><p class="meta">${current ? `Turno ${current.turn_number} · ${formatDateShort(current.work_date)}` : "Solo se edita mientras estás trabajando en el turno."}</p><label class="dialog-label">Nota del turno<textarea data-shift-note maxlength="5000" rows="7" ${current ? "" : "disabled"}>${esc(current?.note || "")}</textarea></label></div><section class="attendance-note-history"><h3>Notas de turnos anteriores</h3><div class="attendance-note-history-list">${history}</div></section>`;
       noteSnapshot = { monthly: data.monthly_note || "", shift: current?.note || "" };
-      panel.querySelectorAll("[data-note-tab]").forEach((button)=>button.addEventListener("click",async()=>{
+      panel.querySelectorAll("[data-note-tab]").forEach((button) => button.addEventListener("click", async () => {
         if (button.classList.contains("is-active")) return;
         if (notesDirty()) {
           if (!(await confirmInApp("Cambios sin guardar", "Hay notas modificadas. Si cambias de sección, se perderán.", "Descartar cambios"))) return;
           restoreNotes();
         }
-        panel.querySelectorAll("[data-note-tab]").forEach((item)=>item.classList.toggle("is-active",item===button));
-        panel.querySelectorAll("[data-note-panel]").forEach((item)=>item.hidden=item.dataset.notePanel!==button.dataset.noteTab);
+        panel.querySelectorAll("[data-note-tab]").forEach((item) => item.classList.toggle("is-active", item === button));
+        panel.querySelectorAll("[data-note-panel]").forEach((item) => item.hidden = item.dataset.notePanel !== button.dataset.noteTab);
       }));
-      panel.querySelectorAll("[data-month-note], [data-shift-note]").forEach((input)=>input.addEventListener("input",()=>{
+      panel.querySelectorAll("[data-month-note], [data-shift-note]").forEach((input) => input.addEventListener("input", () => {
         const notice = panel.querySelector("[data-month-note-reset-notice]");
         if (notice && input.matches("[data-month-note]") && input.value !== noteSnapshot.monthly) notice.hidden = true;
         updateSaveState();
@@ -2014,7 +2013,7 @@ async function openAttendanceHeatmap(authUserId) {
         await loadMonth();
       });
     }
-    panel.querySelectorAll("[data-view-shift-note]").forEach((button)=>button.addEventListener("click",()=>{const item=historyItems.find((row)=>row.id===button.dataset.viewShiftNote);if(item)showShiftNote(target,item);}));
+    panel.querySelectorAll("[data-view-shift-note]").forEach((button) => button.addEventListener("click", () => { const item = historyItems.find((row) => row.id === button.dataset.viewShiftNote); if (item) showShiftNote(target, item); }));
     updateSaveState();
   };
   const loadMonth = async () => {
@@ -2026,43 +2025,43 @@ async function openAttendanceHeatmap(authUserId) {
     const occurrences = data.occurrences || [], byDate = new Map();
     renderCommunication(data, occurrences);
     const legacyByDate = new Map();
-    for (const mark of data.legacy_marks || []) { const date=limaDateOf(mark.occurred_at),items=legacyByDate.get(date)||[];items.push(mark);legacyByDate.set(date,items); }
+    for (const mark of data.legacy_marks || []) { const date = limaDateOf(mark.occurred_at), items = legacyByDate.get(date) || []; items.push(mark); legacyByDate.set(date, items); }
     for (const item of occurrences) { const items = byDate.get(item.work_date) || []; items.push(item); byDate.set(item.work_date, items); }
-    for (const items of byDate.values()) items.sort((a,b) => a.turn_number-b.turn_number || a.scheduled_start.localeCompare(b.scheduled_start));
-    const [year,monthNum] = input.value.split("-").map(Number), days = new Date(year,monthNum,0).getDate(), offset=(new Date(year,monthNum-1,1).getDay()+6)%7;
-    const cells = Array.from({length:offset},()=>'<span class="attendance-map-blank"></span>');
+    for (const items of byDate.values()) items.sort((a, b) => a.turn_number - b.turn_number || a.scheduled_start.localeCompare(b.scheduled_start));
+    const [year, monthNum] = input.value.split("-").map(Number), days = new Date(year, monthNum, 0).getDate(), offset = (new Date(year, monthNum - 1, 1).getDay() + 6) % 7;
+    const cells = Array.from({ length: offset }, () => '<span class="attendance-map-blank"></span>');
     const indices = new Map();
-    for (let day=1;day<=days;day++) {
-      const date=`${input.value}-${String(day).padStart(2,"0")}`, shifts=byDate.get(date)||[], selected=0, current=shifts[selected];
+    for (let day = 1; day <= days; day++) {
+      const date = `${input.value}-${String(day).padStart(2, "0")}`, shifts = byDate.get(date) || [], selected = 0, current = shifts[selected];
       if (!current) { cells.push(legacyByDate.has(date) ? `<button type="button" class="attendance-map-day is-legacy" data-legacy-date="${date}" title="${date} · marca antigua sin turno vinculado">${day}<b>!</b></button>` : `<span class="attendance-map-day is-empty" aria-label="${date}: sin turno">${day}</span>`); continue; }
       const next = shifts.length > 1 ? attendanceMonthColor(shifts[1]) : "";
       cells.push(`<button type="button" class="attendance-map-day" data-map-date="${date}" style="--shift-color:${attendanceMonthColor(current)}" title="${date} · turno ${current.turn_number}">${day}${next ? `<i style="--next-shift-color:${next}"></i>` : ""}</button>`);
-      indices.set(date,0);
+      indices.set(date, 0);
     }
     const dailyTotals = new Map();
     for (const item of occurrences) {
       // Future occurrences are pre-created for the rolling schedule window;
       // they are not days worked and must not dilute the daily average.
       if (item.work_date > limaToday() || new Date(item.scheduled_start).getTime() > Date.now()) continue;
-      dailyTotals.set(item.work_date,(dailyTotals.get(item.work_date)||0)+attendanceRealMinutes(item));
+      dailyTotals.set(item.work_date, (dailyTotals.get(item.work_date) || 0) + attendanceRealMinutes(item));
     }
-    const totalMinutes = [...dailyTotals.values()].reduce((sum,minutes)=>sum+minutes,0);
+    const totalMinutes = [...dailyTotals.values()].reduce((sum, minutes) => sum + minutes, 0);
     const rate = Number(data.hourly_rate || 0), rateConfigured = data.hourly_rate !== null && typeof data.hourly_rate !== "undefined", weekTotals = new Map();
-    for(const item of occurrences){if(item.work_date>limaToday()||new Date(item.scheduled_start).getTime()>Date.now())continue;const start=new Date(item.work_date+"T12:00:00"),week=Math.ceil((start.getDate()+((new Date(start.getFullYear(),start.getMonth(),1).getDay()+6)%7))/7),key=`Semana ${week}`;const real=attendanceRealMinutes(item);weekTotals.set(key,(weekTotals.get(key)||0)+real);}
+    for (const item of occurrences) { if (item.work_date > limaToday() || new Date(item.scheduled_start).getTime() > Date.now()) continue; const start = new Date(item.work_date + "T12:00:00"), week = Math.ceil((start.getDate() + ((new Date(start.getFullYear(), start.getMonth(), 1).getDay() + 6) % 7)) / 7), key = `Semana ${week}`; const real = attendanceRealMinutes(item); weekTotals.set(key, (weekTotals.get(key) || 0) + real); }
     const feeSummary = s.restaurantSettings?.employee_fee_calculation_enabled
-      ? `<span><strong>${rateConfigured ? money(totalMinutes/60*rate) : "Sin tarifa"}</strong><small>Progreso estimado</small></span>`
+      ? `<span><strong>${rateConfigured ? money(totalMinutes / 60 * rate) : "Sin tarifa"}</strong><small>Progreso estimado</small></span>`
       : "";
-    content.innerHTML = `<div class="attendance-map-weekdays"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div><div class="attendance-heatmap-grid">${cells.join("")}</div><div class="attendance-map-summary"><span><strong>${(totalMinutes/60).toFixed(1)} h</strong><small>Horas reales del mes</small></span><span><strong>${dailyTotals.size ? (totalMinutes/dailyTotals.size/60).toFixed(1) : "0.0"} h</strong><small>Promedio diario</small></span>${feeSummary}</div><div class="attendance-week-totals">${[...weekTotals].map(([week,mins])=>`<span>${week}<strong>${(mins/60).toFixed(1)} h</strong></span>`).join("")}</div>`;
-    content.querySelectorAll("[data-map-date]").forEach((button)=>{
-      const date=button.dataset.mapDate, items=byDate.get(date);
-      const showTip=(event)=>{const index=indices.get(date)||0,item=items[index],real=attendanceRealMinutes(item)/60,single=!item.entry_required&&!item.exit_required;tooltip.classList.toggle("is-single",single);tooltip.textContent=single?`${(Number(item.planned_minutes)/60).toFixed(1)}`:`${real.toFixed(1)}/${(Number(item.planned_minutes)/60).toFixed(1)}`;tooltip.hidden=false;tooltip.style.left=`${Math.max(0,Math.min(event.clientX+12,innerWidth-(single?18:36)))}px`;tooltip.style.top=`${Math.max(0,Math.min(event.clientY-22,innerHeight-18))}px`;};
-      button.addEventListener("pointermove",showTip);button.addEventListener("pointerleave",()=>tooltip.hidden=true);
-      button.addEventListener("click",()=>{if(items.length<2)return;const index=((indices.get(date)||0)+1)%items.length;indices.set(date,index);const item=items[index],next=items.length>1?attendanceMonthColor(items[(index+1)%items.length]):"";button.style.setProperty("--shift-color",attendanceMonthColor(item));button.innerHTML=`${Number(date.slice(-2))}${next?`<i style="--next-shift-color:${next}"></i>`:""}`;button.title=`${date} · turno ${item.turn_number}`;});
-      button.addEventListener("contextmenu",(event)=>{event.preventDefault();const item=items[indices.get(date)||0];showShiftNote(target,item,loadMonth);});
+    content.innerHTML = `<div class="attendance-map-weekdays"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div><div class="attendance-heatmap-grid">${cells.join("")}</div><div class="attendance-map-summary"><span><strong>${(totalMinutes / 60).toFixed(1)} h</strong><small>Horas reales del mes</small></span><span><strong>${dailyTotals.size ? (totalMinutes / dailyTotals.size / 60).toFixed(1) : "0.0"} h</strong><small>Promedio diario</small></span>${feeSummary}</div><div class="attendance-week-totals">${[...weekTotals].map(([week, mins]) => `<span>${week}<strong>${(mins / 60).toFixed(1)} h</strong></span>`).join("")}</div>`;
+    content.querySelectorAll("[data-map-date]").forEach((button) => {
+      const date = button.dataset.mapDate, items = byDate.get(date);
+      const showTip = (event) => { const index = indices.get(date) || 0, item = items[index], real = attendanceRealMinutes(item) / 60, single = !item.entry_required && !item.exit_required; tooltip.classList.toggle("is-single", single); tooltip.textContent = single ? `${(Number(item.planned_minutes) / 60).toFixed(1)}` : `${real.toFixed(1)}/${(Number(item.planned_minutes) / 60).toFixed(1)}`; tooltip.hidden = false; tooltip.style.left = `${Math.max(0, Math.min(event.clientX + 12, innerWidth - (single ? 18 : 36)))}px`; tooltip.style.top = `${Math.max(0, Math.min(event.clientY - 22, innerHeight - 18))}px`; };
+      button.addEventListener("pointermove", showTip); button.addEventListener("pointerleave", () => tooltip.hidden = true);
+      button.addEventListener("click", () => { if (items.length < 2) return; const index = ((indices.get(date) || 0) + 1) % items.length; indices.set(date, index); const item = items[index], next = items.length > 1 ? attendanceMonthColor(items[(index + 1) % items.length]) : ""; button.style.setProperty("--shift-color", attendanceMonthColor(item)); button.innerHTML = `${Number(date.slice(-2))}${next ? `<i style="--next-shift-color:${next}"></i>` : ""}`; button.title = `${date} · turno ${item.turn_number}`; });
+      button.addEventListener("contextmenu", (event) => { event.preventDefault(); const item = items[indices.get(date) || 0]; showShiftNote(target, item, loadMonth); });
     });
-    content.querySelectorAll("[data-legacy-date]").forEach((button)=>button.addEventListener("click",()=>{const date=button.dataset.legacyDate,marks=legacyByDate.get(date)||[],list=marks.map((mark)=>`${mark.event_type==="check_in"?"Entrada":"Salida"} · ${new Intl.DateTimeFormat("es-PE",{hour:"2-digit",minute:"2-digit",timeZone:"America/Lima"}).format(new Date(mark.occurred_at))}`).join("\n");const info=document.createElement("dialog");info.className="password-dialog attendance-note-dialog";info.innerHTML=`<div class="panel-title">Marcas históricas sin turno asociado</div><p class="meta">${formatDateLong(date)} · No se puede comparar con un horario que no quedó vinculado.</p><div class="attendance-note-read">${esc(list)}</div><div class="dialog-actions"><button class="btn secondary" data-close-legacy>Cerrar</button></div>`;document.body.appendChild(info);info.querySelector("[data-close-legacy]").onclick=()=>info.close();info.addEventListener("close",()=>info.remove());info.showModal();}));
+    content.querySelectorAll("[data-legacy-date]").forEach((button) => button.addEventListener("click", () => { const date = button.dataset.legacyDate, marks = legacyByDate.get(date) || [], list = marks.map((mark) => `${mark.event_type === "check_in" ? "Entrada" : "Salida"} · ${new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(mark.occurred_at))}`).join("\n"); const info = document.createElement("dialog"); info.className = "password-dialog attendance-note-dialog"; info.innerHTML = `<div class="panel-title">Marcas históricas sin turno asociado</div><p class="meta">${formatDateLong(date)} · No se puede comparar con un horario que no quedó vinculado.</p><div class="attendance-note-read">${esc(list)}</div><div class="dialog-actions"><button class="btn secondary" data-close-legacy>Cerrar</button></div>`; document.body.appendChild(info); info.querySelector("[data-close-legacy]").onclick = () => info.close(); info.addEventListener("close", () => info.remove()); info.showModal(); }));
   };
-  dialog.querySelector("[data-heatmap-month]").addEventListener("change",loadMonth);
+  dialog.querySelector("[data-heatmap-month]").addEventListener("change", loadMonth);
   dialog.querySelector("[data-notes-save]")?.addEventListener("click", async (event) => {
     const button = event.currentTarget, errorNode = dialog.querySelector(".attendance-followup-error");
     if (!notesDirty()) return;
@@ -2082,14 +2081,14 @@ async function openAttendanceHeatmap(authUserId) {
     await loadAccounts();
     await loadMonth();
   });
-  dialog.addEventListener("close",()=>{tooltip.remove();dialog.remove();});
+  dialog.addEventListener("close", () => { tooltip.remove(); dialog.remove(); });
   dialog.showModal();
   await loadMonth();
 }
-function showShiftNote(target, occurrence, afterClose=()=>{}) {
-  const d=document.createElement("dialog");d.className="password-dialog attendance-note-dialog";
-  d.innerHTML=`<div class="panel-title">Nota del turno · ${formatDateShort(occurrence.work_date)} · turno ${occurrence.turn_number}</div><p class="meta">${esc(target.display_name)}</p><div class="attendance-note-read">${String(occurrence.note||"").trim()?esc(occurrence.note):"Este turno no tiene una nota guardada."}</div><div class="dialog-actions"><button class="btn secondary" data-close-note>Cerrar</button></div>`;
-  document.body.appendChild(d);d.querySelector("[data-close-note]").onclick=()=>d.close();d.addEventListener("close",()=>{d.remove();afterClose();});d.showModal();
+function showShiftNote(target, occurrence, afterClose = () => { }) {
+  const d = document.createElement("dialog"); d.className = "password-dialog attendance-note-dialog";
+  d.innerHTML = `<div class="panel-title">Nota del turno · ${formatDateShort(occurrence.work_date)} · turno ${occurrence.turn_number}</div><p class="meta">${esc(target.display_name)}</p><div class="attendance-note-read">${String(occurrence.note || "").trim() ? esc(occurrence.note) : "Este turno no tiene una nota guardada."}</div><div class="dialog-actions"><button class="btn secondary" data-close-note>Cerrar</button></div>`;
+  document.body.appendChild(d); d.querySelector("[data-close-note]").onclick = () => d.close(); d.addEventListener("close", () => { d.remove(); afterClose(); }); d.showModal();
 }
 function accountRoleSelectorMarkup(selectedIds = [], includeAdminToggle = true) {
   const selected = new Set(selectedIds),
@@ -2278,8 +2277,8 @@ function selectedAccountRoleIds(form) {
 
 function accountWorkflowIsComplete(config) {
   if (!config || !Array.isArray(config.role_ids) || !config.role_ids.length ||
-      config.role_ids.some((id) => !(s.availableRoles || []).some((role) => role.id === id)) ||
-      !Array.isArray(config.shift_assignments) || !config.shift_assignments.length) return false;
+    config.role_ids.some((id) => !(s.availableRoles || []).some((role) => role.id === id)) ||
+    !Array.isArray(config.shift_assignments) || !config.shift_assignments.length) return false;
   const location = (s.locations || []).find((item) => item.id === config.location_id && item.is_active !== false);
   if (!location) return false;
   let weeklyMinutes = 0;
@@ -2294,11 +2293,11 @@ function accountWorkflowIsComplete(config) {
   }
   const rate = config.hourly_rate;
   if (s.restaurantSettings?.employee_fee_calculation_enabled && rate != null &&
-      (!Number.isFinite(Number(rate)) || Number(rate) < 0 || Number(rate) > 100000)) return false;
+    (!Number.isFinite(Number(rate)) || Number(rate) < 0 || Number(rate) > 100000)) return false;
   return weeklyMinutes <= 96 * 60;
 }
 
-function bindAccountRoleSelector(form, onChange = () => {}) {
+function bindAccountRoleSelector(form, onChange = () => { }) {
   const adminSwitch = form.querySelector('[name="role_admin"]'),
     options = form.querySelector(".account-custom-roles");
   const update = () => {
@@ -2362,8 +2361,8 @@ function accountShiftPickerMarkup(locationId, selected = []) {
   if (!locationId) return `<section class="account-schedule-box"><h3>Jornadas disponibles</h3>${locationControl}</section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section>`;
   if (!periods.length) return `<section class="account-schedule-box"><h3>Jornadas disponibles</h3>${locationControl}<div class="account-shifts-empty">Esta sede todavía no tiene jornadas abiertas configuradas.</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-shifts-empty">No hay ninguna jornada asignada.</div></section>`;
   const assignments = new Map(selected.map((item) => [item.location_hour_id, item]));
-  const availableDays=[...new Set(periods.map(period=>Number(period.weekday)))],firstDay=availableDays[0],dayTabs=availableDays.map(day=>`<button type="button" class="account-shift-day-tab ${day===firstDay?'is-active':''}" data-shift-day="${day}">${esc((accountWeekdayNames.get(day)||'Día').slice(0,3))}</button>`).join('');
-  const dayPanels=availableDays.map(day=>{const rows=periods.filter(p=>Number(p.weekday)===day).map(period=>{const open=Number(String(period.opens_at).slice(0,2))*60+Number(String(period.opens_at).slice(3,5)),close=open+locationShiftMinutes(period),assigned=assignments.get(period.id),start=Number(assigned?.work_start_minute??open),end=start+Number(assigned?.work_minutes??Math.min(480,close-open));return `<article class="account-shift-card ${assigned?'is-selected':''}" data-account-shift-card data-period-open="${open}" data-period-close="${close}" data-period-next-day="${period.ends_next_day?'true':'false'}"><input type="checkbox" data-account-shift-select value="${esc(period.id)}" ${assigned?'checked':''} hidden><input type="hidden" data-work-start value="${accountClockValue(start)}"><input type="hidden" data-work-end value="${accountClockValue(end)}"><button type="button" class="account-shift-choice ${assigned?'is-assigned':''}" data-edit-shift><span class="account-shift-checkbox" aria-hidden="true">${assigned?'✓':''}</span><strong>Turno ${Number(period.period_order)}</strong><span>${accountClockValue(open)} a ${accountClockValue(close)}${close>=1440?' del día siguiente':''}</span></button></article>`}).join('');return `<div class="account-shift-day-panel ${day===firstDay?'is-active':''}" data-shift-day-panel="${day}">${rows}</div>`}).join('');
+  const availableDays = [...new Set(periods.map(period => Number(period.weekday)))], firstDay = availableDays[0], dayTabs = availableDays.map(day => `<button type="button" class="account-shift-day-tab ${day === firstDay ? 'is-active' : ''}" data-shift-day="${day}">${esc((accountWeekdayNames.get(day) || 'Día').slice(0, 3))}</button>`).join('');
+  const dayPanels = availableDays.map(day => { const rows = periods.filter(p => Number(p.weekday) === day).map(period => { const open = Number(String(period.opens_at).slice(0, 2)) * 60 + Number(String(period.opens_at).slice(3, 5)), close = open + locationShiftMinutes(period), assigned = assignments.get(period.id), start = Number(assigned?.work_start_minute ?? open), end = start + Number(assigned?.work_minutes ?? Math.min(480, close - open)); return `<article class="account-shift-card ${assigned ? 'is-selected' : ''}" data-account-shift-card data-period-open="${open}" data-period-close="${close}" data-period-next-day="${period.ends_next_day ? 'true' : 'false'}"><input type="checkbox" data-account-shift-select value="${esc(period.id)}" ${assigned ? 'checked' : ''} hidden><input type="hidden" data-work-start value="${accountClockValue(start)}"><input type="hidden" data-work-end value="${accountClockValue(end)}"><button type="button" class="account-shift-choice ${assigned ? 'is-assigned' : ''}" data-edit-shift><span class="account-shift-checkbox" aria-hidden="true">${assigned ? '✓' : ''}</span><strong>Turno ${Number(period.period_order)}</strong><span>${accountClockValue(open)} a ${accountClockValue(close)}${close >= 1440 ? ' del día siguiente' : ''}</span></button></article>` }).join(''); return `<div class="account-shift-day-panel ${day === firstDay ? 'is-active' : ''}" data-shift-day-panel="${day}">${rows}</div>` }).join('');
   return `<section class="account-schedule-box"><h3>Jornadas disponibles</h3>${locationControl}<div class="account-shift-day-tabs bnwCssSCroll">${dayTabs}</div><div class="account-available-list bnwCssSCroll">${dayPanels}</div></section><section class="account-schedule-box"><h3>Jornadas asignadas</h3><div class="account-assigned-list bnwCssSCroll" data-assigned-list></div></section>`;
 }
 function renderAccountShiftPicker(form, locationId, selected = []) {
@@ -2372,78 +2371,78 @@ function renderAccountShiftPicker(form, locationId, selected = []) {
   renderAssignedShiftList(form);
 }
 function renderAssignedShiftList(form) {
-  const out=form.querySelector('[data-assigned-list]'); if(!out)return;
-  const location=s.locations.find(l=>l.id===form.querySelector('[data-account-workflow-location]')?.value), selected=[...form.querySelectorAll('[data-account-shift-select]:checked')];
-  if(!selected.length){out.innerHTML='<div class="account-shifts-empty">No hay ninguna jornada asignada.</div>';return;}
-  const rows=selected.map(cb=>{const card=cb.closest('[data-account-shift-card]'),period=(location?.location_hours||[]).find(p=>p.id===cb.value);if(!period)return '';const start=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-start]').value),end=accountShiftAbsoluteMinute(period,card.querySelector('[data-work-end]').value),duration=end-start;return `<tr><td>${esc(accountWeekdayNames.get(Number(period.weekday)))}</td><td>${Number(period.period_order)}</td><td>${accountClockValue(start)}</td><td>${accountClockValue(end)}${end>=1440?' <small>Día siguiente</small>':''}</td><td><button type="button" data-edit-shift="${esc(cb.value)}" aria-label="Editar jornada">✎</button></td></tr>`}).join('');
-  const total=selected.reduce((sum,cb)=>{const card=cb.closest('[data-account-shift-card]'),p=(location?.location_hours||[]).find(x=>x.id===cb.value);return sum+(p?accountShiftAbsoluteMinute(p,card.querySelector('[data-work-end]').value)-accountShiftAbsoluteMinute(p,card.querySelector('[data-work-start]').value):0)},0),rate=form.querySelector('[name="hourly_rate"]')?.value,weeklyPay=rate!==undefined&&rate!==''?Number(rate)*total/60:null;
-  const feeLines=s.restaurantSettings?.employee_fee_calculation_enabled?`<span>${rate?`Tarifa: ${Number(rate).toFixed(2)} soles por hora`:'Tarifa: Sin tarifa definida'}</span><span>${weeklyPay===null?'Pago semanal: Sin tarifa definida':`Pago semanal: ${weeklyPay.toFixed(2)} soles`}</span>`:"";
-  out.innerHTML=`<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total/60)} horas semanales</span>${feeLines}</div>`;
+  const out = form.querySelector('[data-assigned-list]'); if (!out) return;
+  const location = s.locations.find(l => l.id === form.querySelector('[data-account-workflow-location]')?.value), selected = [...form.querySelectorAll('[data-account-shift-select]:checked')];
+  if (!selected.length) { out.innerHTML = '<div class="account-shifts-empty">No hay ninguna jornada asignada.</div>'; return; }
+  const rows = selected.map(cb => { const card = cb.closest('[data-account-shift-card]'), period = (location?.location_hours || []).find(p => p.id === cb.value); if (!period) return ''; const start = accountShiftAbsoluteMinute(period, card.querySelector('[data-work-start]').value), end = accountShiftAbsoluteMinute(period, card.querySelector('[data-work-end]').value), duration = end - start; return `<tr><td>${esc(accountWeekdayNames.get(Number(period.weekday)))}</td><td>${Number(period.period_order)}</td><td>${accountClockValue(start)}</td><td>${accountClockValue(end)}${end >= 1440 ? ' <small>Día siguiente</small>' : ''}</td><td><button type="button" data-edit-shift="${esc(cb.value)}" aria-label="Editar jornada">✎</button></td></tr>` }).join('');
+  const total = selected.reduce((sum, cb) => { const card = cb.closest('[data-account-shift-card]'), p = (location?.location_hours || []).find(x => x.id === cb.value); return sum + (p ? accountShiftAbsoluteMinute(p, card.querySelector('[data-work-end]').value) - accountShiftAbsoluteMinute(p, card.querySelector('[data-work-start]').value) : 0) }, 0), rate = form.querySelector('[name="hourly_rate"]')?.value, weeklyPay = rate !== undefined && rate !== '' ? Number(rate) * total / 60 : null;
+  const feeLines = s.restaurantSettings?.employee_fee_calculation_enabled ? `<span>${rate ? `Tarifa: ${Number(rate).toFixed(2)} soles por hora` : 'Tarifa: Sin tarifa definida'}</span><span>${weeklyPay === null ? 'Pago semanal: Sin tarifa definida' : `Pago semanal: ${weeklyPay.toFixed(2)} soles`}</span>` : "";
+  out.innerHTML = `<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total / 60)} horas semanales</span>${feeLines}</div>`;
 }
 function bnwHourMarkup(selector, value) {
   return `<div class="bnw-hour" data-bnw-hour><button type="button" class="bnw-hour-trigger" aria-haspopup="listbox" aria-expanded="false"><span data-bnw-hour-value>${esc(accountClockValue(value))}</span><span class="bnw-hour-day" data-bnw-hour-day hidden></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button><div class="bnw-hour-menu bnwCssSCroll" role="listbox" hidden></div><input type="hidden" ${selector} value="${esc(accountClockValue(value))}" data-absolute-minute="${Number(value)}"></div>`;
 }
 function configureBnwHour(input, min, max, selected, onChange) {
-  const root=input?.closest("[data-bnw-hour]"); if(!root)return;
-  const trigger=root.querySelector(".bnw-hour-trigger"),menu=root.querySelector(".bnw-hour-menu"),valueNode=root.querySelector("[data-bnw-hour-value]"),dayNode=root.querySelector("[data-bnw-hour-day]");
-  const points=min<=max?[min]:[];for(let minute=Math.ceil(min/10)*10;minute<=max;minute+=10)if(!points.includes(minute))points.push(minute);if(max>=min&&!points.includes(max))points.push(max);
-  const safe=Math.max(min,Math.min(max,selected));
-  input.value=accountClockValue(safe);input.dataset.absoluteMinute=String(safe);
-  valueNode.textContent=accountClockValue(safe);dayNode.hidden=safe<1440;dayNode.textContent=safe>=1440?"+1 día":"";
-  menu.innerHTML=points.map(minute=>`<button type="button" role="option" aria-selected="${minute===safe}" class="bnw-hour-option ${minute===safe?"is-selected":""} ${minute>=1440?"is-next-day":""}" data-bnw-minute="${minute}"><span>${accountClockValue(minute)}</span>${minute>=1440?'<small>día siguiente</small>':""}</button>`).join("")||'<p class="bnw-hour-empty">No hay horas disponibles.</p>';
-  trigger.onclick=()=>{const opening=menu.hidden;document.querySelectorAll(".bnw-hour-menu:not([hidden])").forEach(other=>{other.hidden=true;other.closest("[data-bnw-hour]")?.querySelector(".bnw-hour-trigger")?.setAttribute("aria-expanded","false")});menu.hidden=!opening;trigger.setAttribute("aria-expanded",String(opening));};
-  menu.onclick=event=>{
-    const option=event.target.closest("[data-bnw-minute]");if(!option)return;
-    const minute=Number(option.dataset.bnwMinute);
-    input.value=accountClockValue(minute);input.dataset.absoluteMinute=String(minute);
-    valueNode.textContent=accountClockValue(minute);dayNode.hidden=minute<1440;dayNode.textContent=minute>=1440?"+1 día":"";
-    menu.querySelectorAll("[data-bnw-minute]").forEach(item=>{const selected=Number(item.dataset.bnwMinute)===minute;item.setAttribute("aria-selected",String(selected));item.classList.toggle("is-selected",selected)});
-    menu.hidden=true;trigger.setAttribute("aria-expanded","false");onChange(minute);trigger.focus({preventScroll:true});
+  const root = input?.closest("[data-bnw-hour]"); if (!root) return;
+  const trigger = root.querySelector(".bnw-hour-trigger"), menu = root.querySelector(".bnw-hour-menu"), valueNode = root.querySelector("[data-bnw-hour-value]"), dayNode = root.querySelector("[data-bnw-hour-day]");
+  const points = min <= max ? [min] : []; for (let minute = Math.ceil(min / 10) * 10; minute <= max; minute += 10)if (!points.includes(minute)) points.push(minute); if (max >= min && !points.includes(max)) points.push(max);
+  const safe = Math.max(min, Math.min(max, selected));
+  input.value = accountClockValue(safe); input.dataset.absoluteMinute = String(safe);
+  valueNode.textContent = accountClockValue(safe); dayNode.hidden = safe < 1440; dayNode.textContent = safe >= 1440 ? "+1 día" : "";
+  menu.innerHTML = points.map(minute => `<button type="button" role="option" aria-selected="${minute === safe}" class="bnw-hour-option ${minute === safe ? "is-selected" : ""} ${minute >= 1440 ? "is-next-day" : ""}" data-bnw-minute="${minute}"><span>${accountClockValue(minute)}</span>${minute >= 1440 ? '<small>día siguiente</small>' : ""}</button>`).join("") || '<p class="bnw-hour-empty">No hay horas disponibles.</p>';
+  trigger.onclick = () => { const opening = menu.hidden; document.querySelectorAll(".bnw-hour-menu:not([hidden])").forEach(other => { other.hidden = true; other.closest("[data-bnw-hour]")?.querySelector(".bnw-hour-trigger")?.setAttribute("aria-expanded", "false") }); menu.hidden = !opening; trigger.setAttribute("aria-expanded", String(opening)); };
+  menu.onclick = event => {
+    const option = event.target.closest("[data-bnw-minute]"); if (!option) return;
+    const minute = Number(option.dataset.bnwMinute);
+    input.value = accountClockValue(minute); input.dataset.absoluteMinute = String(minute);
+    valueNode.textContent = accountClockValue(minute); dayNode.hidden = minute < 1440; dayNode.textContent = minute >= 1440 ? "+1 día" : "";
+    menu.querySelectorAll("[data-bnw-minute]").forEach(item => { const selected = Number(item.dataset.bnwMinute) === minute; item.setAttribute("aria-selected", String(selected)); item.classList.toggle("is-selected", selected) });
+    menu.hidden = true; trigger.setAttribute("aria-expanded", "false"); onChange(minute); trigger.focus({ preventScroll: true });
   };
 }
 function openAccountShiftEditor(form, card, onChange) {
-  const cb=card.querySelector('[data-account-shift-select]'), location=s.locations.find(l=>l.id===form.querySelector('[data-account-workflow-location]')?.value), period=(location?.location_hours||[]).find(p=>p.id===cb.value);
-  if(!period)return;
-  const open=Number(card.dataset.periodOpen), close=Number(card.dataset.periodClose), wasAssigned=cb.checked,
-    startInput=card.querySelector('[data-work-start]'), endInput=card.querySelector('[data-work-end]'),
-    startDefault=wasAssigned?accountShiftAbsoluteMinute(period,startInput.value):open,
-    endDefault=wasAssigned?accountShiftAbsoluteMinute(period,endInput.value):Math.min(close,open+480);
-  const dialog=document.createElement('dialog'); dialog.className='password-dialog account-shift-editor bnwCssSCroll';
-  dialog.innerHTML=`<form method="dialog"><header><div><h3>${esc(accountWeekdayNames.get(Number(period.weekday)))} · Turno ${Number(period.period_order)}</h3><p class="meta">Horario del local: ${accountClockValue(open)}–${accountClockValue(close)}${close>=1440?' · día siguiente':''}</p></div></header><div class="account-shift-editor-fields"><label>Entrada${bnwHourMarkup('data-editor-start',startDefault)}<small data-start-day></small><button type="button" data-align-start>Igualar entrada del turno</button></label><label>Salida${bnwHourMarkup('data-editor-end',endDefault)}<small data-end-day></small><button type="button" data-align-end>Igualar salida del turno</button></label><label class="account-duration-control">Tiempo a trabajar<div><button type="button" data-duration-minus aria-label="Restar 10 minutos">−</button><output data-duration></output><button type="button" data-duration-plus aria-label="Sumar 10 minutos">+</button></div></label></div><footer><button type="button" class="btn secondary" data-shift-cancel>Cancelar</button><button type="button" class="btn primary" data-shift-save>Guardar</button></footer></form>`;
+  const cb = card.querySelector('[data-account-shift-select]'), location = s.locations.find(l => l.id === form.querySelector('[data-account-workflow-location]')?.value), period = (location?.location_hours || []).find(p => p.id === cb.value);
+  if (!period) return;
+  const open = Number(card.dataset.periodOpen), close = Number(card.dataset.periodClose), wasAssigned = cb.checked,
+    startInput = card.querySelector('[data-work-start]'), endInput = card.querySelector('[data-work-end]'),
+    startDefault = wasAssigned ? accountShiftAbsoluteMinute(period, startInput.value) : open,
+    endDefault = wasAssigned ? accountShiftAbsoluteMinute(period, endInput.value) : Math.min(close, open + 480);
+  const dialog = document.createElement('dialog'); dialog.className = 'password-dialog account-shift-editor bnwCssSCroll';
+  dialog.innerHTML = `<form method="dialog"><header><div><h3>${esc(accountWeekdayNames.get(Number(period.weekday)))} · Turno ${Number(period.period_order)}</h3><p class="meta">Horario del local: ${accountClockValue(open)}–${accountClockValue(close)}${close >= 1440 ? ' · día siguiente' : ''}</p></div></header><div class="account-shift-editor-fields"><label>Entrada${bnwHourMarkup('data-editor-start', startDefault)}<small data-start-day></small><button type="button" data-align-start>Igualar entrada del turno</button></label><label>Salida${bnwHourMarkup('data-editor-end', endDefault)}<small data-end-day></small><button type="button" data-align-end>Igualar salida del turno</button></label><label class="account-duration-control">Tiempo a trabajar<div><button type="button" data-duration-minus aria-label="Restar 10 minutos">−</button><output data-duration></output><button type="button" data-duration-plus aria-label="Sumar 10 minutos">+</button></div></label></div><footer><button type="button" class="btn secondary" data-shift-cancel>Cancelar</button><button type="button" class="btn primary" data-shift-save>Guardar</button></footer></form>`;
   document.body.append(dialog);
-  const a=dialog.querySelector('[data-editor-start]'),b=dialog.querySelector('[data-editor-end]'),duration=dialog.querySelector('[data-duration]');
-  const abs=el=>Number(el.dataset.absoluteMinute), set=(el,n)=>{configureBnwHour(el,el===a?open:abs(a)+10,el===a?close-10:close,n,update);update();};
-  const update=()=>{
-    const x=abs(a);
+  const a = dialog.querySelector('[data-editor-start]'), b = dialog.querySelector('[data-editor-end]'), duration = dialog.querySelector('[data-duration]');
+  const abs = el => Number(el.dataset.absoluteMinute), set = (el, n) => { configureBnwHour(el, el === a ? open : abs(a) + 10, el === a ? close - 10 : close, n, update); update(); };
+  const update = () => {
+    const x = abs(a);
     // Keep the exit inside the active interval and at least 10 minutes after entry.
-    configureBnwHour(b,x+10,close,abs(b),update);
-    const y=abs(b),mins=Math.max(0,y-x),hours=Math.floor(mins/60),remainingMinutes=mins%60;
-    duration.textContent=`${hours} H ${remainingMinutes} mins`;
-    dialog.querySelector('[data-start-day]').textContent=x>=1440?'Día siguiente':'';
-    dialog.querySelector('[data-end-day]').textContent=y>=1440?'Día siguiente':'';
-    dialog.querySelector('[data-duration-minus]').disabled=y-10<x+10;
-    dialog.querySelector('[data-duration-plus]').disabled=y+10>close;
+    configureBnwHour(b, x + 10, close, abs(b), update);
+    const y = abs(b), mins = Math.max(0, y - x), hours = Math.floor(mins / 60), remainingMinutes = mins % 60;
+    duration.textContent = `${hours} H ${remainingMinutes} mins`;
+    dialog.querySelector('[data-start-day]').textContent = x >= 1440 ? 'Día siguiente' : '';
+    dialog.querySelector('[data-end-day]').textContent = y >= 1440 ? 'Día siguiente' : '';
+    dialog.querySelector('[data-duration-minus]').disabled = y - 10 < x + 10;
+    dialog.querySelector('[data-duration-plus]').disabled = y + 10 > close;
   };
-  configureBnwHour(a,open,close-10,Math.max(open,Math.min(close-10,startDefault)),()=>update());
-  configureBnwHour(b,abs(a)+10,close,Math.max(abs(a)+10,Math.min(close,endDefault)),update);update();
-  dialog.addEventListener('click',event=>{if(!event.target.closest('[data-bnw-hour]'))dialog.querySelectorAll('.bnw-hour-menu:not([hidden])').forEach(menu=>{menu.hidden=true;menu.closest('[data-bnw-hour]').querySelector('.bnw-hour-trigger').setAttribute('aria-expanded','false')})});
-  dialog.querySelector('[data-align-start]').onclick=()=>set(a,open);dialog.querySelector('[data-align-end]').onclick=()=>set(b,close);
-  dialog.querySelector('[data-duration-minus]').onclick=()=>set(b,abs(b)-10);dialog.querySelector('[data-duration-plus]').onclick=()=>set(b,abs(b)+10);
-  const closeDialog=()=>{dialog.close();dialog.remove();};
-  dialog.querySelector('[data-shift-cancel]').onclick=closeDialog;
-  dialog.querySelector('[data-shift-save]').onclick=()=>{const x=abs(a),y=abs(b);if(x<open||x>=close||y-x<10||y>close){toast('La salida debe estar al menos 10 minutos después de la entrada y dentro del horario del turno.');return;}startInput.value=accountClockValue(x);endInput.value=accountClockValue(y);cb.checked=true;card.classList.add('is-selected');const choice=card.querySelector('[data-edit-shift]');choice.classList.add('is-assigned');choice.querySelector('.account-shift-checkbox').textContent='✓';renderAssignedShiftList(form);onChange();closeDialog();};
-  dialog.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});dialog.showModal();update();
+  configureBnwHour(a, open, close - 10, Math.max(open, Math.min(close - 10, startDefault)), () => update());
+  configureBnwHour(b, abs(a) + 10, close, Math.max(abs(a) + 10, Math.min(close, endDefault)), update); update();
+  dialog.addEventListener('click', event => { if (!event.target.closest('[data-bnw-hour]')) dialog.querySelectorAll('.bnw-hour-menu:not([hidden])').forEach(menu => { menu.hidden = true; menu.closest('[data-bnw-hour]').querySelector('.bnw-hour-trigger').setAttribute('aria-expanded', 'false') }) });
+  dialog.querySelector('[data-align-start]').onclick = () => set(a, open); dialog.querySelector('[data-align-end]').onclick = () => set(b, close);
+  dialog.querySelector('[data-duration-minus]').onclick = () => set(b, abs(b) - 10); dialog.querySelector('[data-duration-plus]').onclick = () => set(b, abs(b) + 10);
+  const closeDialog = () => { dialog.close(); dialog.remove(); };
+  dialog.querySelector('[data-shift-cancel]').onclick = closeDialog;
+  dialog.querySelector('[data-shift-save]').onclick = () => { const x = abs(a), y = abs(b); if (x < open || x >= close || y - x < 10 || y > close) { toast('La salida debe estar al menos 10 minutos después de la entrada y dentro del horario del turno.'); return; } startInput.value = accountClockValue(x); endInput.value = accountClockValue(y); cb.checked = true; card.classList.add('is-selected'); const choice = card.querySelector('[data-edit-shift]'); choice.classList.add('is-assigned'); choice.querySelector('.account-shift-checkbox').textContent = '✓'; renderAssignedShiftList(form); onChange(); closeDialog(); };
+  dialog.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); }); dialog.showModal(); update();
 }
-function bindAccountShiftPicker(form, onChange = () => {}) {
-  const location=form.querySelector('[data-account-workflow-location], [name="location_id"]');
-  form.querySelector('[data-account-shift-options], #account-shift-options')?.addEventListener('click',event=>{
-    const chooseLocation=event.target.closest('[data-select-shift-location]');
-    if(chooseLocation){accountLocationPickerDialog(location?.value||"").then(id=>{if(!id||!location)return;location.value=id;renderAccountShiftPicker(form,id,[]);onChange();}).catch(error=>toast(error?.message||"No se pudo abrir la selección de sedes."));return;}
-    const day=event.target.closest('[data-shift-day]');
-    if(day){const root=day.closest('[data-account-shift-options]');root.querySelectorAll('[data-shift-day]').forEach(tab=>tab.classList.toggle('is-active',tab===day));root.querySelectorAll('[data-shift-day-panel]').forEach(panel=>panel.classList.toggle('is-active',panel.dataset.shiftDayPanel===day.dataset.shiftDay));return;}
-    const button=event.target.closest('[data-edit-shift]');if(!button)return;
-    const card=button.closest('[data-account-shift-card]')||[...form.querySelectorAll('[data-account-shift-card]')].find(item=>item.querySelector('[data-account-shift-select]')?.value===button.dataset.editShift);
-    if(card)openAccountShiftEditor(form,card,onChange);
+function bindAccountShiftPicker(form, onChange = () => { }) {
+  const location = form.querySelector('[data-account-workflow-location], [name="location_id"]');
+  form.querySelector('[data-account-shift-options], #account-shift-options')?.addEventListener('click', event => {
+    const chooseLocation = event.target.closest('[data-select-shift-location]');
+    if (chooseLocation) { accountLocationPickerDialog(location?.value || "").then(id => { if (!id || !location) return; location.value = id; renderAccountShiftPicker(form, id, []); onChange(); }).catch(error => toast(error?.message || "No se pudo abrir la selección de sedes.")); return; }
+    const day = event.target.closest('[data-shift-day]');
+    if (day) { const root = day.closest('[data-account-shift-options]'); root.querySelectorAll('[data-shift-day]').forEach(tab => tab.classList.toggle('is-active', tab === day)); root.querySelectorAll('[data-shift-day-panel]').forEach(panel => panel.classList.toggle('is-active', panel.dataset.shiftDayPanel === day.dataset.shiftDay)); return; }
+    const button = event.target.closest('[data-edit-shift]'); if (!button) return;
+    const card = button.closest('[data-account-shift-card]') || [...form.querySelectorAll('[data-account-shift-card]')].find(item => item.querySelector('[data-account-shift-select]')?.value === button.dataset.editShift);
+    if (card) openAccountShiftEditor(form, card, onChange);
   });
 }
 function collectAccountShiftAssignments(form) {
@@ -2453,7 +2452,7 @@ function collectAccountShiftAssignments(form) {
   for (const checkbox of selected) {
     const card = checkbox.closest("[data-account-shift-card]");
     const period = {
-      opens_at: `${String(Math.floor(Number(card.dataset.periodOpen) / 60)).padStart(2,"0")}:${String(Number(card.dataset.periodOpen) % 60).padStart(2,"0")}`,
+      opens_at: `${String(Math.floor(Number(card.dataset.periodOpen) / 60)).padStart(2, "0")}:${String(Number(card.dataset.periodOpen) % 60).padStart(2, "0")}`,
       closes_at: accountClockValue(Number(card.dataset.periodClose) % 1440),
       ends_next_day: card.dataset.periodNextDay === "true",
     };
@@ -2521,7 +2520,7 @@ async function staffAdminRequest(payload) {
     mode: "cors",
   });
   let data = {};
-  try { data = await response.json(); } catch {}
+  try { data = await response.json(); } catch { }
   if (!response.ok || data?.error || data?.code) {
     const gatewayError = response.headers.get("sb-error-code");
     throw new Error(data?.error || data?.code || data?.message || gatewayError || `staff_admin_http_${response.status}`);
@@ -2819,7 +2818,7 @@ function markAttendanceDialog(account, eventType) {
     btn.disabled = false;
     if (error || data?.error) {
       let failure = data?.error;
-      if (!failure && error?.context?.json) try { failure = (await error.context.json())?.error; } catch {}
+      if (!failure && error?.context?.json) try { failure = (await error.context.json())?.error; } catch { }
       err.textContent = attendanceMessage(failure || error?.message);
       return;
     }
@@ -2950,9 +2949,9 @@ async function createAccountDialog() {
   });
   form.querySelectorAll('[name="display_name"], [name="password"]').forEach((input) => input.addEventListener("input", syncRole));
   form.elements.password.addEventListener("input", () => {
-    const valid = validAccountPassword(form.elements.password.value), validation=form.querySelector("[data-password-validation]");
-    validation.textContent=valid?"Contraseña válida.":"La contraseña todavía no cumple los requisitos.";
-    validation.classList.toggle("is-valid",valid);validation.classList.toggle("is-invalid",!valid);
+    const valid = validAccountPassword(form.elements.password.value), validation = form.querySelector("[data-password-validation]");
+    validation.textContent = valid ? "Contraseña válida." : "La contraseña todavía no cumple los requisitos.";
+    validation.classList.toggle("is-valid", valid); validation.classList.toggle("is-invalid", !valid);
   });
   adminSwitch.addEventListener("change", syncRole);
   syncRole();
@@ -3062,17 +3061,17 @@ function manageLocationsDialog() {
       editLocationDialog();
     d.querySelectorAll("[data-rename-location]").forEach(
       (b) =>
-        (b.onclick = () => {
-          const l = s.locations.find((x) => x.id === b.dataset.renameLocation);
-          if (l) editLocationDialog(l);
-        }),
+      (b.onclick = () => {
+        const l = s.locations.find((x) => x.id === b.dataset.renameLocation);
+        if (l) editLocationDialog(l);
+      }),
     );
     d.querySelectorAll("[data-delete-location]").forEach(
       (b) =>
-        (b.onclick = () => {
-          const l = s.locations.find((x) => x.id === b.dataset.deleteLocation);
-          if (l) deleteLocation(l);
-        }),
+      (b.onclick = () => {
+        const l = s.locations.find((x) => x.id === b.dataset.deleteLocation);
+        if (l) deleteLocation(l);
+      }),
     );
   };
   draw();
@@ -3221,14 +3220,14 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
   const original = new Set(assigned);
   const d = document.createElement("dialog");
   d.className = "password-dialog location-staff-dialog";
-  d.innerHTML = '<form method="dialog"><header class="location-staff-head"><div><strong>' + esc(weekday + " · Horario " + period.period_order) + '</strong><span>' + esc(String(period.opens_at).slice(0,5) + "–" + String(period.closes_at).slice(0,5) + (period.ends_next_day ? " (+1 día)" : "")) + '</span></div><button type="button" data-close-shift-staff aria-label="Cerrar">×</button></header><div class="location-staff-columns"><section><h3>Personal fuera de este turno</h3><div data-staff-out></div></section><section><h3>Personal en este turno</h3><div data-staff-in></div></section></div><p class="password-error" role="alert"></p><footer class="location-staff-actions"><button type="button" class="btn secondary" data-close-shift-staff>Cancelar</button><button type="button" class="btn primary" data-save-shift-staff disabled>Guardar cambios</button></footer></form>';
+  d.innerHTML = '<form method="dialog"><header class="location-staff-head"><div><strong>' + esc(weekday + " · Horario " + period.period_order) + '</strong><span>' + esc(String(period.opens_at).slice(0, 5) + "–" + String(period.closes_at).slice(0, 5) + (period.ends_next_day ? " (+1 día)" : "")) + '</span></div><button type="button" data-close-shift-staff aria-label="Cerrar">×</button></header><div class="location-staff-columns"><section><h3>Personal fuera de este turno</h3><div data-staff-out></div></section><section><h3>Personal en este turno</h3><div data-staff-in></div></section></div><p class="password-error" role="alert"></p><footer class="location-staff-actions"><button type="button" class="btn secondary" data-close-shift-staff>Cancelar</button><button type="button" class="btn primary" data-save-shift-staff disabled>Guardar cambios</button></footer></form>';
   document.body.appendChild(d);
   const renderStaff = () => {
     const out = d.querySelector("[data-staff-out]");
     const inside = d.querySelector("[data-staff-in]");
     const identity = (account) => (account.avatar_url
       ? '<img src="' + esc(account.avatar_url) + '" alt="">'
-      : '<span class="location-staff-initial">' + esc((account.display_name || "?").slice(0,1).toUpperCase()) + "</span>") +
+      : '<span class="location-staff-initial">' + esc((account.display_name || "?").slice(0, 1).toUpperCase()) + "</span>") +
       '<span class="location-staff-copy"><strong>' + esc(account.display_name) + '</strong><small>' + esc(account.role_name || "Empleado") + "</small></span>";
     out.innerHTML = staff.filter((account) => !assigned.has(account.auth_user_id)).map((account) =>
       '<article class="location-staff-person">' + identity(account) + '<button type="button" data-staff-add="' + esc(account.auth_user_id) + '" aria-label="Agregar al turno" title="Agregar al turno"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></article>'
@@ -3271,18 +3270,18 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
         work_minutes: Number(shift.work_minutes),
       })).filter((shift) => shift.location_hour_id !== locationHourId);
       if (assigned.has(account.auth_user_id)) {
-        const open = Number(String(period.opens_at).slice(0,2)) * 60 + Number(String(period.opens_at).slice(3,5));
+        const open = Number(String(period.opens_at).slice(0, 2)) * 60 + Number(String(period.opens_at).slice(3, 5));
         shifts.push({ location_hour_id: locationHourId, work_start_minute: open, work_minutes: locationShiftMinutes(period) });
       }
       try {
         await staffAdminRequest({
-            action: "update",
-            auth_user_id: account.auth_user_id,
-            display_name: account.display_name,
-            role_ids: account.role_ids,
-            location_id: locationId,
-            shift_assignments: shifts,
-            hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
+          action: "update",
+          auth_user_id: account.auth_user_id,
+          display_name: account.display_name,
+          role_ids: account.role_ids,
+          location_id: locationId,
+          shift_assignments: shifts,
+          hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
         });
         completed++;
       } catch (error) {
@@ -3306,7 +3305,7 @@ function editLocationShiftStaffDialog(locationId, locationHourId) {
   d.addEventListener("close", () => d.remove());
   d.showModal();
 }
-function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}) {
+function editAccountShiftWindowDialog(account, shift, period, onSaved = () => { }) {
   const open = Number(String(period.opens_at).slice(0, 2)) * 60 + Number(String(period.opens_at).slice(3, 5));
   const close = open + locationShiftMinutes(period);
   const startDefault = Number(shift.work_start_minute);
@@ -3338,10 +3337,10 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
   const closeDialog = () => d.close();
   d.querySelectorAll("[data-close-window]").forEach((button) => button.addEventListener("click", closeDialog));
   d.querySelector("[data-copy-period-start]").addEventListener("click", () => {
-    f.querySelector('[name="work_start"]').value = String(period.opens_at).slice(0,5);
+    f.querySelector('[name="work_start"]').value = String(period.opens_at).slice(0, 5);
   });
   d.querySelector("[data-copy-period-end]").addEventListener("click", () => {
-    f.querySelector('[name="work_end"]').value = String(period.closes_at).slice(0,5);
+    f.querySelector('[name="work_end"]').value = String(period.closes_at).slice(0, 5);
   });
   const saveAssignment = async (remove) => {
     if (!remove && startMinute() === startDefault && endMinute() === endDefault) return;
@@ -3376,13 +3375,13 @@ function editAccountShiftWindowDialog(account, shift, period, onSaved = () => {}
     buttons.forEach((button) => button.disabled = true);
     try {
       await staffAdminRequest({
-          action: "update",
-          auth_user_id: account.auth_user_id,
-          display_name: account.display_name,
-          role_ids: account.role_ids,
-          location_id: account.location_id,
-          shift_assignments: assignments,
-          hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
+        action: "update",
+        auth_user_id: account.auth_user_id,
+        display_name: account.display_name,
+        role_ids: account.role_ids,
+        location_id: account.location_id,
+        shift_assignments: assignments,
+        hourly_rate: s.restaurantSettings?.employee_fee_calculation_enabled ? account.hourly_rate : undefined,
       });
       d.close();
       await onSaved({ removed: remove });
@@ -3410,9 +3409,11 @@ function collectLocationHours(form) {
     const periods = [...day.querySelectorAll("[data-location-period]")].map((row) => {
       const start = row.querySelector('[name="opens_at"]').value, end = row.querySelector('[name="closes_at"]').value;
       const endsNextDay = row.querySelector("[data-toggle-next-day]").getAttribute("aria-pressed") === "true";
-      return { id: row.dataset.periodId || null, weekday, period_order: 0, opens_at: start, closes_at: end, closed: false, ends_next_day: endsNextDay,
+      return {
+        id: row.dataset.periodId || null, weekday, period_order: 0, opens_at: start, closes_at: end, closed: false, ends_next_day: endsNextDay,
         startMinute: start ? Number(start.slice(0, 2)) * 60 + Number(start.slice(3, 5)) : null,
-        endMinute: end ? Number(end.slice(0, 2)) * 60 + Number(end.slice(3, 5)) : null };
+        endMinute: end ? Number(end.slice(0, 2)) * 60 + Number(end.slice(3, 5)) : null
+      };
     });
     if (!periods.length) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: agrega al menos un horario.`);
     if (periods.some((period) => !period.opens_at || !period.closes_at)) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: cada horario necesita entrada y salida.`);
@@ -3839,18 +3840,18 @@ function editLocationDialog(location = null) {
       err.textContent = locationError?.message?.includes("location_shift_duration_conflicts_with_accounts")
         ? "No se puede acortar ese horario: hay cuentas asignadas con una duración mayor. Ajusta sus turnos primero."
         : locationError?.message?.includes("location_shift_work_window_conflicts_with_accounts")
-        ? "Ese cambio dejaría la jornada de una cuenta fuera del horario de la sede. Ajusta primero las entradas y salidas asignadas."
-        : locationError?.message?.includes("location_daily_shift_limit_exceeded")
-        ? "Cada día puede tener hasta seis turnos. Los que cruzan medianoche cuentan también para el día siguiente."
-        : locationError?.message?.includes("location_shift_minimum_duration")
-        ? "Cada turno debe durar al menos 20 minutos."
-        : locationError?.message?.includes("location_schedule_time_step_invalid")
-        ? "Las entradas y salidas deben avanzar en intervalos de 10 minutos."
-        : locationError?.message?.includes("location_schedule_invalid")
-        ? "Revisa los horarios abiertos: define entrada y salida, evita cruces y deja entre 20 y 60 minutos antes del siguiente turno."
-        : locationError?.code === "23505"
-          ? "Ya existe una sede con ese nombre."
-          : "No se pudieron guardar todos los datos de la sede. Revisa la conexión y vuelve a intentar.";
+          ? "Ese cambio dejaría la jornada de una cuenta fuera del horario de la sede. Ajusta primero las entradas y salidas asignadas."
+          : locationError?.message?.includes("location_daily_shift_limit_exceeded")
+            ? "Cada día puede tener hasta seis turnos. Los que cruzan medianoche cuentan también para el día siguiente."
+            : locationError?.message?.includes("location_shift_minimum_duration")
+              ? "Cada turno debe durar al menos 20 minutos."
+              : locationError?.message?.includes("location_schedule_time_step_invalid")
+                ? "Las entradas y salidas deben avanzar en intervalos de 10 minutos."
+                : locationError?.message?.includes("location_schedule_invalid")
+                  ? "Revisa los horarios abiertos: define entrada y salida, evita cruces y deja entre 20 y 60 minutos antes del siguiente turno."
+                  : locationError?.code === "23505"
+                    ? "Ya existe una sede con ese nombre."
+                    : "No se pudieron guardar todos los datos de la sede. Revisa la conexión y vuelve a intentar.";
       return;
     }
     savedSnapshot = snapshot();
@@ -3882,8 +3883,8 @@ async function deleteLocation(location) {
     !(await confirmInApp(
       "Eliminar sede",
       "¿Eliminar la sede «" +
-        location.name +
-        "»? Solo se puede si no tiene cuentas ni historial asociado.",
+      location.name +
+      "»? Solo se puede si no tiene cuentas ni historial asociado.",
       "Eliminar sede",
     ))
   )
@@ -3985,8 +3986,8 @@ function changePasswordForm() {
       const validation = form.querySelector(".password-error");
       validation.textContent = next && !validAccountPassword(next) ? accountPasswordRequirements
         : next && confirm && next !== confirm ? "Las contraseñas nuevas no coinciden."
-        : next && next === old ? "Elige una contraseña diferente a la actual."
-        : "";
+          : next && next === old ? "Elige una contraseña diferente a la actual."
+            : "";
     };
   form.addEventListener("input", syncPasswordForm);
   syncPasswordForm();
@@ -4272,20 +4273,20 @@ function bind() {
   });
   document.querySelectorAll("[data-page]").forEach(
     (b) =>
-      (b.onclick = () => {
-        if (employeeIsOffShift() && !["account", "stats"].includes(b.dataset.page)) {
-          showOffShiftWorkspaceNotice();
-          return;
-        }
-        s.page = b.dataset.page;
-        render();
-        orderFlow.enter(s.page);
-        workspaces.enter(s.page);
-        if (s.page === "account") loadAccounts({ refreshData: false });
-        if (s.page === "stats") statistics.enter();
-        if (s.page === "settings")
-          restaurantSettings.load().then(() => render());
-      }),
+    (b.onclick = () => {
+      if (employeeIsOffShift() && !["account", "stats"].includes(b.dataset.page)) {
+        showOffShiftWorkspaceNotice();
+        return;
+      }
+      s.page = b.dataset.page;
+      render();
+      orderFlow.enter(s.page);
+      workspaces.enter(s.page);
+      if (s.page === "account") loadAccounts({ refreshData: false });
+      if (s.page === "stats") statistics.enter();
+      if (s.page === "settings")
+        restaurantSettings.load().then(() => render());
+    }),
   );
   $("#cash-nav")?.addEventListener("click", () => {
     if (employeeIsOffShift()) { showOffShiftWorkspaceNotice(); return; }
@@ -4343,7 +4344,7 @@ function bind() {
     return;
   }
   if (s.page === "account") {
-    document.querySelectorAll("[data-attendance-heatmap]").forEach((button)=>button.addEventListener("click",()=>openAttendanceHeatmap(button.dataset.attendanceHeatmap)));
+    document.querySelectorAll("[data-attendance-heatmap]").forEach((button) => button.addEventListener("click", () => openAttendanceHeatmap(button.dataset.attendanceHeatmap)));
     document.querySelectorAll("[data-account-schedule]").forEach((button) => button.addEventListener("click", () => openAccountScheduleDialog(button.dataset.accountSchedule)));
   }
   $("#site")?.addEventListener("change", (e) => {
@@ -4359,10 +4360,10 @@ function bind() {
   });
   document.querySelectorAll("[data-cat]").forEach(
     (b) =>
-      (b.onclick = () => {
-        s.category = b.dataset.cat;
-        render();
-      }),
+    (b.onclick = () => {
+      s.category = b.dataset.cat;
+      render();
+    }),
   );
   document
     .querySelectorAll("[data-product]")
@@ -4383,36 +4384,36 @@ function bind() {
     );
   document.querySelectorAll("[data-open]").forEach(
     (b) =>
-      (b.onclick = () => {
-        active().note = $("#note")?.value || active().note;
-        s.current = b.dataset.open;
-        render();
-      }),
+    (b.onclick = () => {
+      active().note = $("#note")?.value || active().note;
+      s.current = b.dataset.open;
+      render();
+    }),
   );
   document
     .querySelectorAll("[data-mark-attendance]")
     .forEach(
       (b) =>
-        (b.onclick = () =>
-          markAttendance(b.dataset.markAttendance, b.dataset.attendanceEvent)),
+      (b.onclick = () =>
+        markAttendance(b.dataset.markAttendance, b.dataset.attendanceEvent)),
     );
   document.querySelectorAll("[data-edit-account]").forEach(
     (b) =>
-      (b.onclick = () => {
-        const a = s.accounts.find(
-          (x) => x.auth_user_id === b.dataset.editAccount,
-        );
-        if (a) editAccountDialog(a);
-      }),
+    (b.onclick = () => {
+      const a = s.accounts.find(
+        (x) => x.auth_user_id === b.dataset.editAccount,
+      );
+      if (a) editAccountDialog(a);
+    }),
   );
   document.querySelectorAll("[data-delete-account]").forEach(
     (b) =>
-      (b.onclick = () => {
-        const a = s.accounts.find(
-          (x) => x.auth_user_id === b.dataset.deleteAccount,
-        );
-        if (a) deleteAccountDialog(a);
-      }),
+    (b.onclick = () => {
+      const a = s.accounts.find(
+        (x) => x.auth_user_id === b.dataset.deleteAccount,
+      );
+      if (a) deleteAccountDialog(a);
+    }),
   );
   $("#create-account")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
