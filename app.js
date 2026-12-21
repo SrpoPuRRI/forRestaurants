@@ -1825,6 +1825,7 @@ function accountDateDialog() {
     availabilityError = "";
     draw();
     const [year, monthNum] = requestedMonth.split("-").map(Number);
+    const today = limaToday();
     const nextMonth = monthNum === 12 ? `${year + 1}-01` : `${year}-${String(monthNum + 1).padStart(2, "0")}`;
     const from = new Date(`${requestedMonth}-01T05:00:00.000Z`).toISOString();
     const to = new Date(`${nextMonth}-01T05:00:00.000Z`).toISOString();
@@ -1841,8 +1842,15 @@ function accountDateDialog() {
     if (occurrencesResult.error || legacyResult.error) {
       availabilityError = "No se pudieron consultar las fechas disponibles.";
     } else {
-      for (const row of occurrencesResult.data || []) if (row.work_date) availableDates.add(row.work_date);
-      for (const row of legacyResult.data || []) if (row.occurred_at) availableDates.add(limaDateOf(row.occurred_at));
+      // Only completed/current calendar days can be selected. Do not trust a
+      // future-dated occurrence or legacy mark to make a date look populated.
+      for (const row of occurrencesResult.data || [])
+        if (row.work_date && row.work_date <= today) availableDates.add(row.work_date);
+      for (const row of legacyResult.data || []) {
+        if (!row.occurred_at) continue;
+        const workDate = limaDateOf(row.occurred_at);
+        if (workDate <= today) availableDates.add(workDate);
+      }
       const firstAccount = [...(s.accounts || [])].filter((account) => account.auth_user_id && account.created_at).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
       const originalAccountId = restaurantResult.data?.original_account_auth_user_id || firstAccount?.auth_user_id;
       if (!originalAccountId) {
@@ -1851,7 +1859,7 @@ function accountDateDialog() {
         for (const account of s.accounts || []) {
           if (!account.auth_user_id || account.auth_user_id === originalAccountId || !account.created_at) continue;
           const firstDate = limaDateOf(account.created_at);
-          for (let day = firstDate > `${requestedMonth}-01` ? firstDate : `${requestedMonth}-01`; day < `${nextMonth}-01` && day <= limaToday(); day = nextIsoDay(day)) availableDates.add(day);
+          for (let day = firstDate > `${requestedMonth}-01` ? firstDate : `${requestedMonth}-01`; day < `${nextMonth}-01` && day <= today; day = nextIsoDay(day)) availableDates.add(day);
         }
       }
     }
