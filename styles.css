@@ -2084,6 +2084,12 @@
 .order-action-icon:disabled{opacity:.48;cursor:not-allowed}
 .promotion-summary-price{color:var(--coffee);font-weight:700}
 .promotion-logic-note{padding:10px 12px;border:1px solid var(--line);border-radius:10px;line-height:1.5}
+.promotion-workspace{display:grid;gap:16px}
+.promotion-workspace-section{display:grid;gap:12px;min-width:0}
+.promotion-add-placeholder{width:100%;min-height:56px;border:1px dashed color-mix(in srgb,var(--text) 30%,transparent);border-radius:12px;background:color-mix(in srgb,var(--surface-2) 45%,transparent);color:color-mix(in srgb,var(--text) 72%,transparent);font:inherit;font-weight:650;cursor:pointer;transition:border-color .16s ease,background .16s ease,color .16s ease}
+.promotion-add-placeholder:hover{border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 10%,transparent);color:var(--text)}
+.promotion-workspace-section>.btn{justify-self:start}
+@media(max-width:600px){.promotion-add-placeholder{min-height:50px}}
 .note-icon svg,.notes-dialog-title svg{
     width:23px;
     height:23px;
