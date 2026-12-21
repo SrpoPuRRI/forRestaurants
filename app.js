@@ -2098,10 +2098,12 @@ async function openAttendanceHeatmap(authUserId) {
     const { data, error } = await supabase.rpc("attendance_month", { p_auth_user_id: authUserId, p_month: month });
     const content = dialog.querySelector("[data-attendance-content]");
     if (error || !data) { content.innerHTML = '<div class="empty">No se pudo cargar este periodo. Revisa tus permisos e inténtalo de nuevo.</div>'; dialog.querySelector("[data-communication-content]").innerHTML = '<div class="empty">No se pudieron cargar las notas.</div>'; return; }
-    const occurrences = data.occurrences || [], byDate = new Map();
+    const allOccurrences = data.occurrences || [], today = limaToday(), now = Date.now(),
+      occurrences = allOccurrences.filter((item) => item.work_date <= today && new Date(item.scheduled_start).getTime() <= now),
+      byDate = new Map();
     renderCommunication(data, occurrences);
     const legacyByDate = new Map();
-    for (const mark of data.legacy_marks || []) { const date = limaDateOf(mark.occurred_at), items = legacyByDate.get(date) || []; items.push(mark); legacyByDate.set(date, items); }
+    for (const mark of data.legacy_marks || []) { const date = limaDateOf(mark.occurred_at); if (date > today) continue; const items = legacyByDate.get(date) || []; items.push(mark); legacyByDate.set(date, items); }
     for (const item of occurrences) { const items = byDate.get(item.work_date) || []; items.push(item); byDate.set(item.work_date, items); }
     for (const items of byDate.values()) items.sort((a, b) => a.turn_number - b.turn_number || a.scheduled_start.localeCompare(b.scheduled_start));
     const [year, monthNum] = currentMonth.split("-").map(Number), days = new Date(year, monthNum, 0).getDate(), offset = (new Date(year, monthNum - 1, 1).getDay() + 6) % 7;
@@ -2116,14 +2118,11 @@ async function openAttendanceHeatmap(authUserId) {
     }
     const dailyTotals = new Map();
     for (const item of occurrences) {
-      // Future occurrences are pre-created for the rolling schedule window;
-      // they are not days worked and must not dilute the daily average.
-      if (item.work_date > limaToday() || new Date(item.scheduled_start).getTime() > Date.now()) continue;
       dailyTotals.set(item.work_date, (dailyTotals.get(item.work_date) || 0) + attendanceRealMinutes(item));
     }
     const totalMinutes = [...dailyTotals.values()].reduce((sum, minutes) => sum + minutes, 0);
     const rate = Number(data.hourly_rate || 0), rateConfigured = data.hourly_rate !== null && typeof data.hourly_rate !== "undefined", weekTotals = new Map();
-    for (const item of occurrences) { if (item.work_date > limaToday() || new Date(item.scheduled_start).getTime() > Date.now()) continue; const start = new Date(item.work_date + "T12:00:00"), week = Math.ceil((start.getDate() + ((new Date(start.getFullYear(), start.getMonth(), 1).getDay() + 6) % 7)) / 7), key = `Semana ${week}`; const real = attendanceRealMinutes(item); weekTotals.set(key, (weekTotals.get(key) || 0) + real); }
+    for (const item of occurrences) { const start = new Date(item.work_date + "T12:00:00"), week = Math.ceil((start.getDate() + ((new Date(start.getFullYear(), start.getMonth(), 1).getDay() + 6) % 7)) / 7), key = `Semana ${week}`; const real = attendanceRealMinutes(item); weekTotals.set(key, (weekTotals.get(key) || 0) + real); }
     const feeSummary = s.restaurantSettings?.employee_fee_calculation_enabled
       ? `<span><strong>${rateConfigured ? money(totalMinutes / 60 * rate) : "Sin tarifa"}</strong><small>Progreso estimado</small></span>`
       : "";
