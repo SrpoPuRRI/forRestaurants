@@ -2092,6 +2092,64 @@
 .promotion-add-placeholder:hover{border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 10%,transparent);color:var(--text)}
 .promotion-workspace-section>.btn{justify-self:start}
 @media(max-width:600px){.promotion-add-placeholder{min-height:50px}}
+.catalog-promotion-dialog{width:min(900px,calc(100vw - 24px));max-width:900px;max-height:min(90dvh,920px);padding:clamp(16px,2.5vw,26px);overflow:auto;border:1px solid var(--line);border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 28px 90px #0005}
+.catalog-promotion-dialog::backdrop{background:rgba(10,11,10,.62);backdrop-filter:blur(3px)}
+.catalog-promotion-dialog form{display:grid;gap:14px;min-width:0}
+.catalog-promotion-dialog .dialog-label{display:grid;gap:6px;min-width:0;color:var(--ink);font-size:11px;font-weight:700}
+.catalog-promotion-dialog input:not([type=checkbox]),.catalog-promotion-dialog select,.catalog-promotion-dialog textarea{width:100%;min-width:0;min-height:40px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);font:inherit;font-size:12px}
+.catalog-promotion-dialog textarea{min-height:76px;resize:vertical;line-height:1.45}
+.catalog-promotion-dialog input:focus-visible,.catalog-promotion-dialog select:focus-visible,.catalog-promotion-dialog textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--coffee) 70%,transparent);outline-offset:1px}
+.promotion-editor-section,.promotion-limit-card,.promotion-rule-card{display:grid;gap:11px;padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--white) 92%,var(--coffee) 8%)}
+.promotion-section-heading,.promotion-rule-card-head,.promotion-limit-card{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.promotion-section-heading>div{display:flex;align-items:center;gap:8px;min-width:0}
+.promotion-condition-list{display:grid;gap:9px}
+.promotion-rule-card{background:var(--white)}
+.promotion-rule-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.promotion-weekday-list{display:flex;flex-wrap:wrap;gap:7px}
+.promotion-weekday-list label,.promotion-addon-picks label{display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--white) 85%,var(--coffee) 15%);color:var(--ink);font-size:11px}
+.promotion-product-editor{display:grid;gap:8px;max-height:300px;overflow:auto;padding:2px 3px 5px 1px}
+.promotion-product-config{display:grid;grid-template-columns:minmax(120px,1.2fr) minmax(120px,1fr) repeat(2,minmax(55px,.5fr)) minmax(90px,.7fr);align-items:center;gap:8px;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--white)}
+.promotion-product-pick{display:flex;align-items:center;gap:7px;min-width:0;color:var(--ink);font-size:11px;font-weight:700}
+.promotion-product-pick span{overflow:hidden;text-overflow:ellipsis}
+.promotion-product-config select,.promotion-product-config input{min-height:34px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);font:inherit;font-size:10px}
+.promotion-product-config>label:not(.promotion-product-pick){display:grid;gap:3px;color:var(--muted);font-size:9px}
+.promotion-addon-picks{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.promotion-addon-picks summary{width:100%;color:var(--muted);font-size:10px;cursor:pointer}
+.promotion-inline-check{display:flex;align-items:center;gap:7px;color:var(--ink);font-size:11px}
+.promotion-coming-soon{margin:0;padding:8px 10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:10px}
+.promotion-limit-card{align-items:center;background:color-mix(in srgb,var(--white) 92%,var(--coffee) 8%)}
+.promotion-limit-card p{margin:3px 0 0}
+.promotion-limit-control{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--white)}
+.promotion-limit-control button{min-width:34px;min-height:34px;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--ink);font:inherit;font-size:11px;font-weight:750;cursor:pointer}
+.promotion-limit-control button.active{background:var(--coffee);color:#fff}
+.promotion-definition-row,.promotion-code-row{align-items:flex-start;gap:14px}
+.promotion-definition-copy{display:grid;gap:5px;min-width:0;flex:1}
+.promotion-definition-title,.promotion-candidate-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.promotion-state{padding:4px 7px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:9px;font-weight:750;white-space:nowrap}
+.promotion-state.active{border-color:color-mix(in srgb,#398b62 40%,var(--line));background:color-mix(in srgb,#398b62 12%,var(--white));color:#398b62}
+.promotion-state.invalid{border-color:color-mix(in srgb,#bd5147 40%,var(--line));background:color-mix(in srgb,#bd5147 10%,var(--white));color:#bd5147}
+.promotion-note{margin:0;color:var(--muted);font-size:11px;line-height:1.45;white-space:pre-wrap}
+.promotion-code-value{font:700 13px ui-monospace,Consolas,monospace;letter-spacing:.07em}
+.promotion-coupon-form{display:flex;align-items:end;gap:8px}
+.promotion-coupon-form .dialog-label{flex:1}
+.promotion-candidate-list{display:grid;gap:10px;max-height:60dvh;overflow:auto}
+.promotion-candidate{display:grid;gap:8px;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--white)}
+.promotion-candidate-discount{color:var(--coffee);font-size:14px;white-space:nowrap}
+.promotion-candidate .btn{justify-self:end}
+.promotion-authorization-dialog{width:min(480px,calc(100vw - 24px));max-height:88dvh;padding:22px;overflow:auto;border:1px solid var(--line);border-radius:16px;background:var(--white);color:var(--ink)}
+@media(max-width:680px){
+  .catalog-promotion-dialog{width:calc(100vw - 16px);max-height:94dvh;padding:14px;border-radius:14px}
+  .promotion-section-heading,.promotion-limit-card{align-items:stretch;flex-direction:column}
+  .promotion-section-heading>div{flex-wrap:wrap}
+  .promotion-rule-grid{grid-template-columns:1fr}
+  .promotion-product-config{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .promotion-product-pick,.promotion-addon-picks{grid-column:1/-1}
+  .promotion-limit-control{width:100%;justify-content:space-between}
+  .promotion-limit-control button{flex:1;min-width:0}
+  .promotion-definition-row,.promotion-code-row{flex-direction:column}
+  .promotion-definition-row>.catalog-actions,.promotion-code-row>.catalog-actions{width:100%;justify-content:flex-end}
+  .promotion-coupon-form{align-items:stretch;flex-direction:column}
+}
 .note-icon svg,.notes-dialog-title svg{
     width:23px;
     height:23px;

@@ -30,8 +30,8 @@ Flujo de pedidos siempre está disponible. Las necesidades opcionales pueden cam
 
 - El encabezado muestra las acciones en este orden: **Imprimir**, **Promociones** y **Notas**, omitiendo las que no correspondan.
 - **Imprimir** solo se muestra para un pedido publicado. La acción está reservada y deshabilitada mientras se termina de pulir el algoritmo de impresión iniciado desde un pedido en Black&White; este pendiente no corresponde a BPrint ni modifica su impresión automática.
-- **Promociones** solo se muestra cuando la función de promociones está habilitada y hay al menos una promoción activa y disponible para la sede del pedido. La interfaz actual permite consultar esas promociones; su aplicación completa al pedido sigue pendiente.
-- Las reglas de promociones deben decidir si el descuento modifica el precio de una línea o el total, qué condiciones lo habilitan y cómo se calcula con cantidades mayores o varias unidades (por ejemplo, una unidad frente a cuatro o seis). No se debe asumir que cada unidad mantiene el mismo precio promocional sin definir esas reglas.
+- **Promociones** aparece en un pedido abierto cuando el motor encuentra al menos una opción elegible o cuando hay una promoción por cupón que puede verificarse al ingresar el código. El sistema vuelve a calcular después de cambios en productos, cantidades, variantes o agregados.
+- La base vuelve a evaluar la promoción al guardar y cobrar. El descuento baja el monto que se cobra; no se registra como un egreso de Caja. Si el pedido recibe productos por BCGC, esos productos quedan ligados al reclamo y se suman al total promocional.
 - **Notas** permanece disponible para pedidos nuevos y publicados.
 
 ### Métodos y canales de pago por sede
@@ -184,8 +184,20 @@ En pagos siguen pendientes la recepción de pagos automáticos, arqueo/reapertur
 
 ## Snapshots de agregados/promociones y protección de pedidos abiertos
 
-La migración `202612230005_catalog_retention_and_open_order_guards.sql` conserva la selección comercial en el momento del pago. Cada agregado pagado guarda su nombre, cantidad, precio unitario e importe en `order_item_addons`; cada promoción pagada guarda su nombre en `order_items.promotion_name_snapshot`, además del nombre/precio de variante que ya se captura. Estos campos no dependen de las tablas actuales `addons` ni `catalog_promotions`.
+Las migraciones `202612230005_catalog_retention_and_open_order_guards.sql` y `202612240001_complete_catalog_promotions.sql` conservan la selección comercial en el momento del pago. Cada agregado pagado guarda su nombre, cantidad, precio unitario e importe en `order_item_addons`. Cada reclamo de promoción pagado conserva nombre, regla, código, importe y autorización en `order_promotion_claims`; las líneas relacionadas conservan el ID y snapshot de la promoción. El historial no depende de que sigan existiendo las filas actuales de `addons` o promociones.
 
 Los pedidos abiertos mantienen los IDs de agregado y variante promocional en su JSON de líneas. La base impide apagar Agregados o Promociones mientras algún pedido abierto use esa función. También impide eliminar un agregado o pausar/eliminar una promoción concreta que esté en un pedido abierto. Al pagar o cancelar el pedido, se puede repetir el cambio. Los pedidos abiertos se validan al crear y cada vez que se actualizan, de modo que no puedan incorporar una selección después de apagar la función o quitar su vínculo con el producto.
 
 El borrado de un agregado es una operación atómica que retira vínculos activos y referencias de restauración de productos antes de borrar la fila del agregado. El historial pagado mantiene sus snapshots y su referencia opcional al agregado se separa. El borrado de una promoción elimina su variante promocional cuando no tiene pedidos abiertos que la usen; el historial pagado conserva nombre y precio, y su referencia opcional a la variante se separa. Una variante promocional usada como base por otra promoción no se puede borrar.
+
+### Cambios acordados para la interfaz de Promociones
+
+La vista deja de tener la pestaña y sección «Reglas de apilamiento». En la parte superior de la pestaña Promociones habrá un control de seis pasos: 1, 2, 3, 4, 5 o Ilimitado, que limita cuántas promociones puede reclamar un pedido. La definición detallada de condiciones y consecuencias se encuentra en `specs/Catálogo/spec_001.md`.
+
+### Evaluación y reclamo de promociones en el pedido
+
+Al cambiar líneas del pedido (agregar/quitar productos, editar cantidad/variante/agregados), las promociones aplicadas se retiran para que un descuento anterior no quede ligado a una composición distinta; el flujo informa al colaborador y vuelve a evaluar las promociones activas. Solo aparece el botón compacto con SVG de porcentaje, a la izquierda de Notas, si hay por lo menos una promoción reclamable para la composición actual. El botón abre una lista de promociones elegibles; cada entrada muestra el resumen generado de condiciones/consecuencias, la aclaración escrita por Admin y la acción Aplicar promoción.
+
+Un pedido puede reclamar una misma promoción más de una vez cuando vuelve a satisfacer sus condiciones, siempre que quede capacidad en su máximo individual por pedido y en el límite global del restaurante. El límite global prevalece y bloquea reclamos adicionales al alcanzarse. Los reclamos aplicados quedan en el pedido abierto; sus snapshots inmutables se consolidan al pagar. La base valida de nuevo condiciones, importes, productos de una tupla, códigos, agregados y límites durante el guardado y el cobro.
+
+El periodo de vigencia usa instantes con minuto: el inicio se activa al llegar al minuto configurado y la caducidad deja de estar vigente al llegar a su minuto. El inicio debe quedar al menos cinco minutos después del instante actual; la interfaz recalcula este mínimo continuamente y reajusta la selección si el paso del tiempo la hace inválida. La caducidad se programa al menos veinte minutos después del inicio. Los lapsos dentro de un día solo comparan la hora del momento y no usan ese margen de programación.

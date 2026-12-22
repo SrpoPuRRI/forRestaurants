@@ -1,6 +1,6 @@
 # Black&White POS — Catálogo 001
 
-**Estado:** Interfaz inicial de catálogo y consulta de promociones documentadas. La aplicación efectiva de promociones dentro del pedido es el siguiente foco de trabajo. El estado de migraciones de este módulo debe confirmarse en Supabase antes de afirmar que la versión desplegada está sincronizada.
+**Estado:** Motor de promociones implementado en interfaz, RPC y migración `202612240001_complete_catalog_promotions.sql`. Falta recorrer un flujo real con pedidos y datos de un restaurante antes de darlo por probado en operación.
 **Tipo:** Sección fija para todos los restaurantes.
 
 ## Propósito
@@ -54,28 +54,72 @@ El formato de comprobante se guarda por restaurante en `printing_ticket_template
 
 ## Pendientes
 
-### Siguiente foco: motor de promociones
-
-Implementar la aplicación efectiva de una promoción en el pedido y definir cómo se calculan sus importes. Quedan por resolver las condiciones por cantidad/selección, si se combinan promociones, acumulación y límites por pedido, y cómo se reflejan los impuestos. La interfaz actual permite consultar promociones; esa consulta no implica que ya se apliquen al pedido.
-
 ### Catálogo
 
 Definir aparte los modificadores, combos, precios por canal/sede, impuestos y compatibilidad entre productos y sedes. Falta concretar cómo se manejan referencias existentes cuando se elimina una categoría o etiqueta.
 
 ## Promociones
 
-La primera versión implementa precios promocionales por variante estándar:
+### Composición y condiciones
 
-- El administrador crea una promoción con nombre, variante base, precio menor al normal y vigencia opcional.
-- La variante promocional se ofrece en las mismas sedes que la variante base. En el POS aparece con el nombre de la promoción y su precio, y el empleado elige aplicarla al agregar el producto.
-- No hay códigos promocionales, descuentos automáticos a todo el pedido, acumulación ni aplicación implícita.
-- Una RPC de servidor crea la variante promocional y su relación en una única transacción. Al registrar el pago, un trigger vuelve a validar que la promoción siga habilitada y dentro de vigencia.
-- Al pausar o vencer una promoción deja de aparecer en el menú. Un pedido abierto que ya la contiene debe actualizarse antes de pagar si venció. Los pedidos pagados mantienen los snapshots e importes históricos.
-- `catalog_promotions_enabled` debe estar habilitado para administrarla y para que el POS ofrezca sus variantes.
-- El botón de promociones del encabezado del pedido solo aparece si el módulo está habilitado y hay promociones vigentes para la sede seleccionada. En esta etapa permite consultar esas promociones; la aplicación directa desde el pedido sigue pendiente.
-- Falta definir promociones que alteren el total, condiciones por cantidad, qué ocurre al combinar varios productos promocionables, acumulación y límites por pedido. No se debe asumir que un precio promocional unitario se mantiene igual para cantidades mayores.
+Una promoción puede combinar varias condiciones; todas se unen con **AND**. No hay OR dentro de una promoción: para representar alternativas se crean promociones separadas. La condición **Arbitraria** es excluyente y no admite condiciones adicionales.
 
-La migración `202612080001_catalog_promotions.sql` crea el registro de promociones, las RPC administrativas y la validación de pago.
+Las condiciones disponibles o previstas son:
+
+- **Arbitraria:** excepción que el sistema no puede verificar. Al usarla desde un pedido abierto, se solicita la contraseña del administrador y se advierte que el pedido pagado guardará que ese administrador autorizó la promoción.
+- **Por cupón:** requiere un código activo dentro de su periodo. Una promoción puede indexar un código; su disponibilidad forma parte de la validez de la promoción.
+- **Periodo de vigencia:** inicio y caducidad con hora, minuto, día, mes y año.
+- **Día de la semana:** restringe a uno o más días elegidos.
+- **Lapso diario:** restringe a un intervalo horario que se aplica a todos los días. Se puede combinar con días de semana y con el periodo de vigencia mediante AND. Ejemplo: miércoles AND todos los días entre 17:00 y 23:00 AND dentro de las fechas configuradas.
+- **Tupla específica de productos (Fixed Bundle):** es un tipo primario, no una condición adicional. Exige una combinación exacta de productos, variantes y, opcionalmente, agregados concretos por producto. Su consecuencia es fijar un nuevo precio para esa combinación. Solo se puede configurar si Agregados está habilitado cuando se incluyen agregados. Si se elimina o desactiva un producto, variante o agregado requerido, o se apaga Agregados cuando la tupla depende de agregados, la promoción queda invalidada. Reactivar el objeto o la función restaura la validez si ya no falta ninguna dependencia.
+- **Canal de venta:** queda contemplada como condición futura y se muestra como no disponible hasta que ese concepto exista en los módulos de canales.
+- **Compra cierta, recibe cierta (BCGC, Buy Certain Get Certain):** especifica productos de compra, cada uno con un rango de cantidad válido. Cumplido el conjunto de compra, la promoción puede entregar una tupla de productos a precio promocional o aplicar descuentos. En modo “recibe producto”, la tupla resultante se agrega a las líneas del pedido y debe quedar identificada como originada por la promoción; su importe especial se incluye en el total. En modo descuento se puede descontar el conjunto de compra entero con un porcentaje o importe fijo, o definir descuentos por producto. Para descuento por producto se elige porcentaje o importe fijo y si se calcula sobre el producto o sobre producto más agregado. Si una selección depende de un agregado, este debe seguir habilitado, existir y estar activo; si no, la promoción queda invalidada. Cambiar el precio vigente de un producto, variante o agregado no invalida la promoción: los porcentajes usan el precio vigente y los importes fijos permanecen fijos.
+- **Cartwide:** condición primaria basada en que el total del carrito alcance un umbral. Su consecuencia solo puede ser un descuento de importe fijo o porcentual.
+
+Hay tres tipos primarios y son mutuamente excluyentes dentro de una promoción: **Compra cierta, recibe cierta (BCGC)**, **Cartwide** y **Tupla específica de productos (Fixed Bundle)**. Elegir uno impide agregar los otros dos. Las condiciones temporales, cupón y otras condiciones AND compatibles se agregan aparte, excepto con Arbitraria. Fixed Bundle es la propia tupla específica y no se añade como segunda condición. La consecuencia queda restringida por el tipo primario: Cartwide admite importe fijo o porcentaje; Fixed Bundle admite un precio final fijo para la combinación exacta; BCGC admite producto/tupla o descuento global/por producto conforme a las opciones descritas.
+
+Cada promoción tiene un máximo de usos **por pedido**. El uso se consume al pagar el pedido, no por el mero hecho de previsualizar o aplicar la promoción en un pedido todavía abierto. Si la composición vuelve a cumplir la condición, se puede reclamar otra vez mientras el límite individual y el límite global lo permitan. Además, en la parte superior de Promociones habrá un control de seis pasos para el máximo global de promociones reclamables en un pedido: **1, 2, 3, 4, 5 o Ilimitado**. El máximo global prevalece sobre los límites individuales; si se alcanza, bloquea más reclamos aunque una promoción aún tenga usos individuales. Si cambia la composición del pedido después de aplicar promociones, el sistema las retira y vuelve a calcular las elegibles; el colaborador debe revisar y volver a aplicar las que correspondan. Se elimina de la interfaz y del diseño la pestaña o concepto **Reglas de apilamiento**.
+
+Para fechas de vigencia, el inicio debe estar al menos cinco minutos después de la hora actual. No se puede crear ni guardar un periodo cuyo inicio ya pasó, esté ocurriendo ahora o quede a menos de cinco minutos. La caducidad debe estar como mínimo veinte minutos después del inicio elegido. El selector de inicio recalcula continuamente el límite mínimo; si el tiempo pasa y el valor elegido deja de cumplir la regla, la interfaz lo reajusta al primer momento válido. La comparación de activación/caducidad se hace por igualdad del instante configurado, con precisión de minuto: el inicio activa al llegar ese minuto y la caducidad deja de activar al llegar su minuto. Los lapsos de hora dentro del día (por ejemplo 17:00–23:00) no tienen la restricción de cinco minutos; solo comparan la hora del momento con el intervalo elegido.
+
+### Evaluación en pedido y presentación
+
+Cuando se agregan productos o cambian las líneas (agregar, quitar, editar cantidad, variante o agregados), el flujo evalúa las promociones activas del restaurante contra el pedido actual. Si ninguna condición se cumple o no queda cupo individual/global, no aparece la acción de promociones. Si hay al menos una reclamable, aparece un botón compacto con SVG de porcentaje a la izquierda del botón de notas del pedido. Al abrirlo se muestra una lista de las promociones que el pedido puede reclamar, con su composición completa de condiciones y consecuencias y una acción **Aplicar promoción** para cada una.
+
+Cada promoción tiene una nota aclaratoria editable por Admin. Su placeholder es: «Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama». En la lista de promociones, junto con el resumen generado por el sistema de condiciones y consecuencias, se muestra esta aclaración. En la vista de Cocinero o Mesero, si está vacía se muestra «No hay aclaraciones puntuales»; si tiene texto se muestra el texto del Admin. La nota orienta a los colaboradores y no cambia el cálculo ni las condiciones.
+
+### Códigos de promoción
+
+- Solo Admin puede generar códigos; el texto lo escribe manualmente, no lo genera un algoritmo.
+- El código tiene entre 3 y 16 caracteres alfanuméricos, sin espacios, símbolos ni tildes. La comparación no distingue mayúsculas de minúsculas; se debe normalizar para que cada valor represente un único código.
+- Al crearlo se define nombre, fecha de inicio de circulación y fecha de caducidad. Dentro de ese periodo se puede activar o desactivar. No se puede cambiar el nombre, el texto ni extender o editar la caducidad después de creado.
+- Al vencer, el código se elimina permanentemente. Mientras está dentro del periodo, Admin puede eliminarlo manualmente.
+- El restaurante conserva el conjunto de códigos activos y sus propiedades actuales en una columna JSON. Desactivar o eliminar un código actualiza esa lista; borrar retira definitivamente sus propiedades.
+- Por ahora los códigos solo se consultan en Catálogo. Cuando CRM esté disponible, Social Manager verá allí los códigos activos de su sede; en Catálogo Admin tendrá el detalle completo.
+
+La columna JSON del restaurante contiene la proyección de los códigos activos con sus propiedades vigentes. Desactivar un código lo retira de esa lista y reactivarlo dentro de su periodo lo vuelve a incluir. Al eliminarlo o al vencer, se elimina permanentemente del JSON. Una promoción que lo referencie queda Invalidada mientras el código esté inactivo o ausente; reactivarlo quita la invalidación, pero un código vencido/eliminado requiere crear otro código y rehacer la promoción.
+
+### Referencias e invalidación
+
+Regla propia de Promociones: cuando un objeto referenciado se desactiva o elimina, la promoción que lo indexa pasa a **Invalidada** y no se puede aplicar. Si el objeto solo fue desactivado, reactivarlo quita la invalidación de la promoción. Si se eliminó, la promoción permanece invalidada; se elimina y se crea otra para referenciar un objeto vigente. El borrado exige confirmación y debe advertir que invalida las promociones que dependan del objeto. Esta regla se aplica en este ámbito de promociones y códigos, no se generaliza al resto del Catálogo.
+
+La lista JSON de códigos activos es la lista operativa actual de códigos; no conserva códigos borrados ni sustituye los snapshots de pedidos pagados. Las promociones inválidas permanecen identificables para administración hasta que Admin las elimine o reemplace.
+
+### Compatibilidad con promociones antiguas por variante
+
+La migración `202612080001_catalog_promotions.sql` introdujo promociones como variantes con precio reducido. Ese modelo queda conservado para leer pedidos históricos y proteger pedidos abiertos anteriores, pero ya no se ofrecen esas variantes en pedidos nuevos. Las promociones nuevas se crean en `catalog_promotion_definitions`, se reclaman desde el pedido y guardan reglas y snapshots independientes. La tabla anterior no es el editor ni el motor de las promociones nuevas.
+
+La migración `202612240001_complete_catalog_promotions.sql` implementa el modelo actual. Los precios de catálogo siguen siendo precios finales; el pedido pagado conserva el total neto de promociones y el detalle de promociones autorizadas. El IGV incluido en los precios se muestra al restaurante según la regla de detalle de pedido pagado; no se añade al cobro del cliente.
+
+### Aplicación y validación
+
+- La interfaz vuelve a calcular la elegibilidad al cambiar el pedido y la base vuelve a calcular reglas, precios, dependencias y límites al guardar el pedido abierto y al cobrarlo. Lo que calcula el navegador solo sirve para presentar candidatos.
+- Cada reclamo añade su descuento al pedido. Una promoción BCGC que entrega productos agrega sus líneas y las vincula al reclamo. El pago cubre el total neto; el descuento no crea una transacción de egreso en Caja.
+- Los descuentos se acumulan hasta el máximo global configurado, pero nunca pueden reducir el pedido por debajo de cero. Si una nueva promoción supera el saldo que queda, se limita a ese saldo; si ya no queda saldo, no se ofrece como reclamable.
+- Se guarda una instantánea por reclamo pagado con nombre, regla, código, importe y administrador que autorizó una excepción arbitraria. El historial no depende de las filas vigentes de promociones, códigos, productos ni agregados.
+- `catalog_promotions_per_order` guarda 1–5 o 6, donde 6 representa Ilimitado. El máximo individual se valida por promoción dentro del pedido. Los reclamos se conservan en el pedido abierto; el historial de claims inmutables se crea al pagar.
+- Los cambios de promoción/código y de configuración se serializan con cambios de pedidos abiertos. No se puede pausar, borrar o invalidar una promoción ya aplicada a un pedido abierto, ni apagar Promociones o Agregados si un pedido abierto usa la función.
+- El canal de venta se muestra como Próximamente y todavía no se puede seleccionar.
 
 ## Conservación y borrado seguro de agregados y promociones
 
