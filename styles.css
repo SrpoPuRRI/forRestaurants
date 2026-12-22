@@ -3157,3 +3157,8 @@ body.connection-blocked{overflow:hidden}
 .promotion-coupon-choice input{flex:none}
 .promotion-coupon-choice span{display:grid;gap:4px;min-width:0}
 .promotion-coupon-choice small{color:var(--muted);font-size:10px}
+.promotion-condition-picker-list section>small{margin:-2px 1px 3px;color:var(--muted);font-size:10px;line-height:1.4}
+.promotion-condition-dialog .promotion-rule-card.is-open>:not(.promotion-rule-card-head){display:grid}
+.promotion-condition-dialog .promotion-rule-card.is-open>p.meta{display:block}
+.promotion-condition-dialog .promotion-rule-card.is-open>.promotion-coupon-list{display:grid}
+.promotion-condition-dialog .promotion-rule-card.is-open>.dialog-label{display:grid}
