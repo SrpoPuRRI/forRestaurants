@@ -2229,8 +2229,39 @@ export default function createOrderFlow({
       return `${buy}<div class="promotion-rule-card"><label class="dialog-label">Recibe<select name="get_type"><option value="bundle" ${builder.get === "bundle" ? "selected" : ""}>Una tupla de productos</option><option value="discount_all" ${builder.get === "discount_all" ? "selected" : ""}>Descuento global a la compra</option><option value="discount_each" ${builder.get === "discount_each" ? "selected" : ""}>Descuento por cada producto</option></select></label></div>${get}`;
     };
     const draw = () => {
-      d.innerHTML = `<form method="dialog"><div class="panel-title">Crear promoción</div><p class="meta">Todas las condiciones se unen con AND. Para alternativas, crea otra promoción.</p><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="100" step="1" value="1" required></label><section class="promotion-editor-section"><div class="promotion-section-heading"><strong>Condiciones adicionales</strong><div><select data-condition-choice aria-label="Añadir condición"><option value="coupon">Por cupón</option><option value="period">Periodo de vigencia</option><option value="weekday">Día de la semana</option><option value="daily_window">Lapso diario</option><option value="arbitrary">Arbitraria</option></select><button type="button" class="btn secondary" data-add-condition>Añadir condición</button></div></div><div class="promotion-condition-list">${builder.conditions.map((type,index) => conditionHtml(type,index)).join("") || '<p class="meta">Sin condiciones adicionales. Elige una condición para agregarla.</p>'}</div><p class="promotion-coming-soon">Canal de venta · Próximamente</p></section><section class="promotion-editor-section"><label class="dialog-label">Tipo principal<select data-primary-type><option value="cartwide" ${builder.primary === "cartwide" ? "selected" : ""}>Descuento por carrito</option><option value="fixed_bundle" ${builder.primary === "fixed_bundle" ? "selected" : ""}>Tupla específica de productos</option><option value="bcgc" ${builder.primary === "bcgc" ? "selected" : ""}>Compra cierta, recibe cierta (BCGC)</option></select></label>${primaryHtml()}</section><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary">Crear promoción</button></div></form>`;
+      d.innerHTML = `<form method="dialog"><div class="panel-title">Crear promoción</div><p class="meta">Todas las condiciones se unen con AND. Para alternativas, crea otra promoción.</p><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required></label><section class="promotion-editor-section"><div class="promotion-section-heading"><strong>Condiciones adicionales</strong><div><select data-condition-choice aria-label="Añadir condición"><option value="coupon">Por cupón</option><option value="period">Periodo de vigencia</option><option value="weekday">Día de la semana</option><option value="daily_window">Lapso diario</option><option value="arbitrary">Arbitraria</option></select><button type="button" class="btn secondary" data-add-condition>Añadir condición</button></div></div><div class="promotion-condition-list">${builder.conditions.map((type,index) => conditionHtml(type,index)).join("") || '<p class="meta">Sin condiciones adicionales. Elige una condición para agregarla.</p>'}</div><p class="promotion-coming-soon">Canal de venta · Próximamente</p></section><section class="promotion-editor-section"><label class="dialog-label">Tipo principal<select data-primary-type><option value="cartwide" ${builder.primary === "cartwide" ? "selected" : ""}>Descuento por carrito</option><option value="fixed_bundle" ${builder.primary === "fixed_bundle" ? "selected" : ""}>Tupla específica de productos</option><option value="bcgc" ${builder.primary === "bcgc" ? "selected" : ""}>Compra cierta, recibe cierta (BCGC)</option></select></label>${primaryHtml()}</section><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>Crear promoción</button></div></form>`;
       restore();
+      const maxClaimsInput = d.querySelector('[name="max_claims"]');
+      if (maxClaimsInput) {
+        const control = document.createElement("span");
+        control.className = "promotion-number-control";
+        maxClaimsInput.parentNode.insertBefore(control, maxClaimsInput);
+        control.append(maxClaimsInput);
+        const steppers = document.createElement("span");
+        steppers.className = "promotion-number-steppers";
+        steppers.innerHTML = '<button type="button" data-step="1" aria-label="Aumentar usos">▲</button><button type="button" data-step="-1" aria-label="Reducir usos">▼</button>';
+        control.append(steppers);
+        const syncSteppers = () => {
+          const current = Number(maxClaimsInput.value);
+          steppers.querySelector('[data-step="1"]').disabled = !Number.isFinite(current) || current >= 5;
+          steppers.querySelector('[data-step="-1"]').disabled = !Number.isFinite(current) || current <= 1;
+        };
+        steppers.addEventListener("click", (event) => {
+          const button = event.target.closest("[data-step]");
+          if (!button || button.disabled) return;
+          maxClaimsInput.value = String(Math.max(1, Math.min(5, Number(maxClaimsInput.value) + Number(button.dataset.step))));
+          maxClaimsInput.dispatchEvent(new Event("input", { bubbles: true }));
+          maxClaimsInput.dispatchEvent(new Event("change", { bubbles: true }));
+          syncSteppers();
+        });
+        maxClaimsInput.addEventListener("input", syncSteppers);
+        maxClaimsInput.addEventListener("change", () => {
+          const current = Number(maxClaimsInput.value);
+          if (Number.isFinite(current)) maxClaimsInput.value = String(Math.max(1, Math.min(5, Math.round(current))));
+          syncSteppers();
+        });
+        syncSteppers();
+      }
       const updatePeriodLimits = () => {
         const minimumStart = new Date(Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000);
         d.querySelectorAll('[name$="_start"][type="datetime-local"]').forEach((start) => {
@@ -2246,6 +2277,14 @@ export default function createOrderFlow({
         });
       };
       updatePeriodLimits();
+      const updateSaveState = () => {
+        const form = d.querySelector("form");
+        const submit = form?.querySelector('button[type="submit"]');
+        if (submit) submit.disabled = !form.checkValidity();
+      };
+      d.querySelector("form").addEventListener("input", updateSaveState);
+      d.querySelector("form").addEventListener("change", updateSaveState);
+      updateSaveState();
       if (periodTimer) clearInterval(periodTimer);
       periodTimer = setInterval(updatePeriodLimits, 60000);
       d.querySelectorAll('[name$="_start"][type="datetime-local"]').forEach((start) =>
@@ -2318,7 +2357,7 @@ export default function createOrderFlow({
             primary = { type: "bcgc", buy, get };
           }
           const name = value("name"); const note = value("note"); const maxClaims = Number(value("max_claims"));
-          if (!name || maxClaims < 1 || maxClaims > 100) throw new Error("Completa el nombre y un máximo de usos válido.");
+          if (!name || maxClaims < 1 || maxClaims > 5) throw new Error("Completa el nombre y elige un máximo de usos entre 1 y 5.");
           const submit = d.querySelector('button[type="submit"]'); submit.disabled = true;
           const { error } = await supabase.rpc("create_catalog_promotion_definition", { p_name: name, p_note: note, p_rule: { conditions, primary }, p_max_claims: maxClaims });
           if (error) { submit.disabled = false; throw error; }
