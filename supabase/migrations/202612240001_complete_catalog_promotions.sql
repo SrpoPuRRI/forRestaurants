@@ -539,7 +539,7 @@ begin
   end if;
   v_discount:=least(v_discount_base,greatest(0,round(v_discount,2)));
   if v_discount<=0 then return jsonb_build_object('eligible',false,'reason','discount_not_positive'); end if;
-  return jsonb_build_object('eligible',true,'discount',v_discount,'total',v_total,'required_items',case when v_rule #>> '{get,type}'='bundle' then v_rule #> '{get,items}' else '[]'::jsonb);
+  return jsonb_build_object('eligible',true,'discount',v_discount,'total',v_total,'required_items',case when v_rule #>> '{get,type}'='bundle' then v_rule #> '{get,items}' else '[]'::jsonb end);
 exception when others then return jsonb_build_object('eligible',false,'reason','promotion_rule_invalid');
 end; $$;
 create or replace function public.create_catalog_promotion_definition(p_name text,p_note text,p_rule jsonb,p_max_claims integer default 1)
@@ -811,6 +811,3 @@ begin
   return null;
 exception when others then return 'promotion_rule_invalid';
 end; $$;
-
-
-\n
