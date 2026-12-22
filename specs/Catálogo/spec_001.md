@@ -157,7 +157,7 @@ Al elegir cualquier condición en el menú agrupado, se abre encima del editor u
 
 - **Arbitraria:** switch exclusivo. Al activarlo oculta las demás condiciones y no permite combinarlas. La promoción sigue necesitando una consecuencia; al aplicarse en pedido solicita contraseña de Admin.
 - **Por cupón:** lista de códigos activos y programados que todavía no vencieron. Se elige un código; no se escribe el código libremente dentro de la regla. La condición solo se guarda con un código elegido.
-- **Periodo de vigencia:** dos selectores de fecha y hora, Desde y Caduca. Desde debe quedar al menos cinco minutos adelante y Caduca al menos veinte minutos después de Desde. Si el tiempo actual vuelve inválido Desde mientras se edita, el selector corrige el mínimo y la fecha elegida.
+- **Periodo de vigencia:** usa el selector visual BNW de fecha y hora, no el calendario nativo del navegador. Desde y Caduca abren una interfaz propia con calendario, hora y minuto, estados claros para hover/selección/deshabilitado y acciones Cancelar/Usar fecha. Desde debe quedar al menos cinco minutos adelante y Caduca al menos veinte minutos después de Desde. Los mínimos se recalculan mientras se edita; si el tiempo actual vuelve inválida la selección, esta se mueve al primer momento válido.
 - **Día de la semana:** casillas de domingo a sábado; se exige al menos un día. Si hay varias condiciones, este grupo también se une por AND.
 - **Lapso diario:** selectores de hora Desde y Hasta; deben ser diferentes. El lapso se aplica todos los días y se puede combinar con Día de la semana y Periodo de vigencia.
 - **Canal de venta:** aparece en Secundarias con el aviso Próximamente; no se puede seleccionar ni guardar hasta que exista el módulo de canales.

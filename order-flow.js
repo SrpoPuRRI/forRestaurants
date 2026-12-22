@@ -2231,7 +2231,6 @@ export default function createOrderFlow({
         }
       }
     }
-    let periodTimer = null;
     const availableCodes = data.promotionCodes.filter((code) => code.active && Date.parse(code.ends_at) > Date.now());
     const capture = () => {
       const form = d.querySelector("form");
@@ -2264,7 +2263,7 @@ export default function createOrderFlow({
       const prefix = `condition_${index}`;
       if (type === "arbitrary") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Autorización arbitraria</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><p class="meta">Anula las demás condiciones. Al aplicar en un pedido, se pedirá la contraseña del administrador y el pedido pagado conservará quién autorizó la excepción.</p></article>`;
       if (type === "coupon") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lista de cupones activos</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div>${availableCodes.length ? `<div class="promotion-coupon-list">${availableCodes.map((code) => `<label class="promotion-coupon-choice"><input type="radio" name="${prefix}_code" value="${esc(code.id)}" required><span><strong>${esc(code.name)}</strong><small>Código: ${esc(code.code)} · Caduca: ${esc(new Date(code.ends_at).toLocaleString("es-PE"))}</small></span></label>`).join("")}</div>` : '<p class="meta">No hay cupones activos o programados. Crea uno en la pestaña Código de Promoción para usar esta condición.</p>'}</article>`;
-      if (type === "period") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Periodo de vigencia</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid"><label class="dialog-label">Desde<input type="datetime-local" name="${prefix}_start" required></label><label class="dialog-label">Caduca<input type="datetime-local" name="${prefix}_end" required></label></div><p class="meta">El inicio debe estar al menos cinco minutos en el futuro; la caducidad, al menos veinte minutos después del inicio.</p></article>`;
+      if (type === "period") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Periodo de vigencia</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid promotion-period-fields">${promotionDateTimeField(`${prefix}_start`, "Desde")}${promotionDateTimeField(`${prefix}_end`, "Caduca")}</div><p class="meta">El inicio debe quedar al menos cinco minutos en el futuro. La caducidad debe estar veinte minutos después como mínimo.</p></article>`;
       if (type === "weekday") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Día de la semana</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-weekday-list">${[[0,"Domingo"],[1,"Lunes"],[2,"Martes"],[3,"Miércoles"],[4,"Jueves"],[5,"Viernes"],[6,"Sábado"]].map(([day,name]) => `<label><input type="checkbox" name="${prefix}_day" value="${day}">${name}</label>`).join("")}</div></article>`;
       if (type === "daily_window") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lapso diario</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid"><label class="dialog-label">Desde<input type="time" name="${prefix}_start" required></label><label class="dialog-label">Hasta<input type="time" name="${prefix}_end" required></label></div><p class="meta">Este lapso se evalúa todos los días y puede combinarse con días de semana.</p></article>`;
       return "";
@@ -2322,25 +2321,112 @@ export default function createOrderFlow({
         if (field.type === "checkbox" || field.type === "radio") field.checked = saved.includes(field.value);
         else field.value = saved;
       }
-      const adjustPeriod = () => {
-        const start = form.querySelector('[type="datetime-local"][name$="_start"]');
-        const end = form.querySelector('[type="datetime-local"][name$="_end"]');
-        if (!start || !end) return;
-        const minStart = new Date(Math.ceil((Date.now()+5*60000+1)/60000)*60000);
-        start.min = dateTimeLocalValue(minStart);
-        if (!start.value || new Date(start.value) < minStart) start.value = dateTimeLocalValue(minStart);
-        const minEnd = new Date(new Date(start.value).getTime()+20*60000);
-        end.min = dateTimeLocalValue(minEnd);
-        if (!end.value || new Date(end.value) < minEnd) end.value = dateTimeLocalValue(minEnd);
+      const dateFields = type === "period" ? [...form.querySelectorAll("[data-promotion-date-value]")] : [];
+      const dateValue = (field) => field?.value ? new Date(field.value) : null;
+      const minimumFor = (field) => {
+        if (field.name.endsWith("_end")) {
+          const start = form.querySelector(`[name="${CSS.escape(field.name.replace(/_end$/, "_start"))}"]`);
+          const startValue = dateValue(start);
+          const minimumStart = new Date(Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000);
+          return new Date(Math.max(startValue?.getTime() || minimumStart.getTime(), minimumStart.getTime()) + 20 * 60000);
+        }
+        return new Date(Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000);
       };
+      const refreshDateLabel = (field) => {
+        const label = field.closest(".promotion-date-field")?.querySelector("[data-promotion-date-label]");
+        const value = dateValue(field);
+        if (label) label.textContent = value && Number.isFinite(value.getTime())
+          ? value.toLocaleString("es-PE", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+          : "Elige fecha y hora";
+      };
+      const adjustPeriod = () => {
+        if (type !== "period") return;
+        const start = form.querySelector('[data-promotion-date-value][name$="_start"]');
+        const end = form.querySelector('[data-promotion-date-value][name$="_end"]');
+        if (!start || !end) return;
+        const minStart = minimumFor(start);
+        if (editingExisting && dateValue(start) && dateValue(start) < minStart) {
+          dateFields.forEach(refreshDateLabel);
+          return;
+        }
+        if (!dateValue(start) || dateValue(start) < minStart) start.value = dateTimeLocalValue(minStart);
+        const minEnd = minimumFor(end);
+        if (!dateValue(end) || dateValue(end) < minEnd) end.value = dateTimeLocalValue(minEnd);
+        dateFields.forEach(refreshDateLabel);
+      };
+      const openDatePicker = (field) => {
+        const minValue = minimumFor(field);
+        const current = dateValue(field);
+        let selected = current && current >= minValue ? new Date(current) : new Date(minValue);
+        let month = new Date(selected.getFullYear(), selected.getMonth(), 1);
+        const picker = document.createElement("dialog");
+        picker.className = "promotion-datetime-picker";
+        const drawPicker = () => {
+          if (selected < minimumFor(field)) {
+            selected = new Date(minimumFor(field));
+            month = new Date(selected.getFullYear(), selected.getMonth(), 1);
+          }
+          const year = month.getFullYear();
+          const monthIndex = month.getMonth();
+          const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
+          const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+          const monthName = month.toLocaleDateString("es-PE", { month: "long", year: "numeric" });
+          const startBoundary = minimumFor(field);
+          const weekdays = ["L", "M", "X", "J", "V", "S", "D"];
+          const dayButtons = Array.from({ length: firstWeekday + daysInMonth }, (_, index) => {
+            if (index < firstWeekday) return '<span class="promotion-date-empty" aria-hidden="true"></span>';
+            const day = index - firstWeekday + 1;
+            const dayDate = new Date(year, monthIndex, day);
+            const disabled = new Date(year, monthIndex, day, 23, 59) < startBoundary;
+            const active = selected.getFullYear() === year && selected.getMonth() === monthIndex && selected.getDate() === day;
+            const today = new Date().toDateString() === dayDate.toDateString();
+            return `<button type="button" class="promotion-date-day ${active ? "selected" : ""} ${today ? "today" : ""}" data-promotion-day="${day}" ${disabled ? "disabled" : ""} aria-pressed="${active}">${day}</button>`;
+          }).join("");
+          const sameMinDay = selected.toDateString() === startBoundary.toDateString();
+          const hours = Array.from({ length: 24 }, (_, hour) => `<option value="${hour}" ${selected.getHours() === hour ? "selected" : ""} ${sameMinDay && hour < startBoundary.getHours() ? "disabled" : ""}>${String(hour).padStart(2, "0")}</option>`).join("");
+          const minutes = Array.from({ length: 60 }, (_, minute) => `<option value="${minute}" ${selected.getMinutes() === minute ? "selected" : ""} ${sameMinDay && selected.getHours() === startBoundary.getHours() && minute < startBoundary.getMinutes() ? "disabled" : ""}>${String(minute).padStart(2, "0")}</option>`).join("");
+          picker.innerHTML = `<div class="promotion-datetime-head"><div><span class="eyebrow">Seleccionar</span><h2>${esc(field.closest(".promotion-date-field")?.querySelector("span")?.textContent || "Fecha y hora")}</h2></div><button type="button" class="icon" data-date-picker-close aria-label="Cerrar selector">×</button></div><div class="promotion-date-calendar"><div class="promotion-date-month"><button type="button" data-month-step="-1" aria-label="Mes anterior">‹</button><strong>${esc(monthName.charAt(0).toLocaleUpperCase("es-PE") + monthName.slice(1))}</strong><button type="button" data-month-step="1" aria-label="Mes siguiente">›</button></div><div class="promotion-date-grid">${weekdays.map((day) => `<span class="promotion-date-weekday">${day}</span>`).join("")}${dayButtons}</div></div><div class="promotion-date-time"><label>Hora<select data-promotion-hour>${hours}</select></label><label>Minuto<select data-promotion-minute>${minutes}</select></label></div><p class="promotion-date-minimum">Disponible desde ${esc(startBoundary.toLocaleString("es-PE", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }))}</p><div class="promotion-date-actions"><button type="button" class="btn secondary" data-date-picker-cancel>Cancelar</button><button type="button" class="btn primary" data-date-picker-apply>Usar fecha</button></div>`;
+          picker.querySelector("[data-date-picker-close]").onclick = () => picker.close();
+          picker.querySelector("[data-date-picker-cancel]").onclick = () => picker.close();
+          picker.querySelectorAll("[data-month-step]").forEach((button) => button.onclick = () => {
+            month = new Date(year, monthIndex + Number(button.dataset.monthStep), 1);
+            const day = Math.min(selected.getDate(), new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate());
+            selected = new Date(month.getFullYear(), month.getMonth(), day, selected.getHours(), selected.getMinutes());
+            drawPicker();
+          });
+          picker.querySelectorAll("[data-promotion-day]").forEach((button) => button.onclick = () => { selected.setDate(Number(button.dataset.promotionDay)); drawPicker(); });
+          picker.querySelector("[data-promotion-hour]").onchange = (event) => { selected.setHours(Number(event.target.value)); drawPicker(); };
+          picker.querySelector("[data-promotion-minute]").onchange = (event) => { selected.setMinutes(Number(event.target.value)); drawPicker(); };
+          picker.querySelector("[data-date-picker-apply]").onclick = () => {
+            selected.setSeconds(0, 0);
+            if (selected < minimumFor(field)) { selected = new Date(minimumFor(field)); drawPicker(); return; }
+            field.value = dateTimeLocalValue(selected);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+            adjustPeriod(); syncConditionSave(); picker.close();
+          };
+        };
+        drawPicker();
+        document.body.append(picker);
+        picker.showModal();
+        const timer = setInterval(() => { if (!picker.open) return; if (selected < minimumFor(field)) selected = new Date(minimumFor(field)); drawPicker(); }, 15000);
+        picker.addEventListener("close", () => { clearInterval(timer); picker.remove(); }, { once: true });
+      };
+      dateFields.forEach((field) => {
+        field.closest(".promotion-date-field")?.querySelector("[data-promotion-date-trigger]")?.addEventListener("click", () => openDatePicker(field));
+      });
       adjustPeriod();
-      form.querySelector('[name$="_start"]')?.addEventListener("change", adjustPeriod);
       const conditionTimer = setInterval(adjustPeriod, 15000);
       const syncConditionSave = () => {
         const save = form.querySelector('button[type="submit"]');
         let complete = form.checkValidity();
         if (type === "coupon" && !form.querySelector('[name$="_code"]:checked')) complete = false;
         if (type === "weekday" && !form.querySelector('[name$="_day"]:checked')) complete = false;
+        if (type === "period") {
+          const start = dateValue(form.querySelector('[data-promotion-date-value][name$="_start"]'));
+          const end = dateValue(form.querySelector('[data-promotion-date-value][name$="_end"]'));
+          if (!start || !end || start < minimumFor(form.querySelector('[data-promotion-date-value][name$="_start"]')) || end < new Date(start.getTime() + 20 * 60000)) complete = false;
+        }
         if (type === "daily_window" && form.querySelector('[name$="_start"]')?.value === form.querySelector('[name$="_end"]')?.value) complete = false;
         if (primary && type === "cartwide" && Number(form.elements.cart_threshold?.value) <= 0) complete = false;
         if (primary && type === "fixed_bundle") {
@@ -2366,7 +2452,7 @@ export default function createOrderFlow({
         if (type === "period") {
           const start = new Date(form.querySelector('[name$="_start"]').value);
           const end = new Date(form.querySelector('[name$="_end"]').value);
-          if (start.getTime() < Date.now()+5*60000 || end.getTime() < start.getTime()+20*60000) { error.textContent = "El inicio debe quedar al menos cinco minutos adelante y la caducidad veinte minutos después."; return; }
+          if (start.getTime() < minimumFor(form.querySelector('[data-promotion-date-value][name$="_start"]')).getTime() || end.getTime() < start.getTime()+20*60000) { error.textContent = "El inicio debe quedar al menos cinco minutos adelante y la caducidad veinte minutos después."; return; }
         }
         if (type === "daily_window" && form.querySelector('[name$="_start"]').value === form.querySelector('[name$="_end"]').value) { error.textContent = "Elige horas distintas para el inicio y el final del lapso."; return; }
         if (primary && type === "cartwide" && Number(form.elements.cart_threshold.value) <= 0) { error.textContent = "El total mínimo debe ser mayor que cero."; return; }
@@ -2496,21 +2582,6 @@ export default function createOrderFlow({
         });
         syncSteppers();
       }
-      const updatePeriodLimits = () => {
-        const minimumStart = new Date(Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000);
-        d.querySelectorAll('[name$="_start"][type="datetime-local"]').forEach((start) => {
-          const end = d.querySelector(`[name="${CSS.escape(start.name.replace(/_start$/, "_end"))}"]`);
-          start.min = dateTimeLocalValue(minimumStart);
-          if (start.value && new Date(start.value) < minimumStart) start.value = dateTimeLocalValue(minimumStart);
-          const reference = start.value ? new Date(start.value) : minimumStart;
-          if (end) {
-            const minimumEnd = new Date(reference.getTime() + 20 * 60000);
-            end.min = dateTimeLocalValue(minimumEnd);
-            if (end.value && new Date(end.value) < minimumEnd) end.value = dateTimeLocalValue(minimumEnd);
-          }
-        });
-      };
-      updatePeriodLimits();
       const updateSaveState = () => {
         const form = d.querySelector("form");
         const submit = form?.querySelector('button[type="submit"]');
@@ -2552,11 +2623,6 @@ export default function createOrderFlow({
       if (window.matchMedia("(max-width: 900px)").matches) {
         d.querySelector('[data-editor-panel="consequences"]').hidden = true;
       }
-      if (periodTimer) clearInterval(periodTimer);
-      periodTimer = setInterval(updatePeriodLimits, 60000);
-      d.querySelectorAll('[name$="_start"][type="datetime-local"]').forEach((start) =>
-        start.addEventListener("change", updatePeriodLimits),
-      );
       d.querySelector("[data-cancel-promotion]").onclick = () => d.close();
       d.querySelector("[name=get_type]")?.addEventListener("change", (event) => { capture(); builder.get = event.target.value; draw(); });
       d.querySelector("form").onsubmit = async (event) => {
@@ -2621,7 +2687,7 @@ export default function createOrderFlow({
     draw();
     document.body.appendChild(d);
     d.showModal();
-    d.addEventListener("close", () => { if (periodTimer) clearInterval(periodTimer); d.remove(); }, { once: true });
+    d.addEventListener("close", () => d.remove(), { once: true });
   }
 
   function openPromotionCodeEditor() {
@@ -3658,6 +3724,10 @@ export default function createOrderFlow({
   function dateTimeLocalValue(date) {
     const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
     return d.toISOString().slice(0, 16);
+  }
+
+  function promotionDateTimeField(name, label) {
+    return `<label class="dialog-label promotion-date-field"><span>${esc(label)}</span><input type="hidden" name="${esc(name)}" data-promotion-date-value><button type="button" class="promotion-date-trigger" data-promotion-date-trigger aria-haspopup="dialog"><span data-promotion-date-label>Elige fecha y hora</span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17"/></svg></button></label>`;
   }
 
   // Obtiene los productos relacionados con un agregado.
