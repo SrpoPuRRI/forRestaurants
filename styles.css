@@ -2091,6 +2091,12 @@
 .promotion-add-placeholder{width:100%;min-height:56px;border:1px dashed color-mix(in srgb,var(--text) 30%,transparent);border-radius:12px;background:color-mix(in srgb,var(--surface-2) 45%,transparent);color:color-mix(in srgb,var(--text) 72%,transparent);font:inherit;font-weight:650;cursor:pointer;transition:border-color .16s ease,background .16s ease,color .16s ease}
 .promotion-add-placeholder:hover{border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 10%,transparent);color:var(--text)}
 .promotion-workspace-section>.btn{justify-self:start}
+.catalog-promotion-dialog{width:min(1120px,92vw);max-width:1120px}
+.promotion-editor-layout{display:grid;grid-template-columns:minmax(240px,.72fr) minmax(0,1.6fr);gap:16px;align-items:start}
+.promotion-editor-basics,.promotion-editor-panels{display:grid;gap:12px;min-width:0}
+.promotion-editor-panels>.promotion-editor-section{min-width:0}
+.promotion-editor-tabs{display:none}
+.promotion-editor-panels [hidden]{display:none!important}
 .catalog-promotion-dialog input[type=number][name=max_claims]{appearance:textfield;-moz-appearance:textfield;width:100%;padding-right:48px;font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none}
 .catalog-promotion-dialog input[type=number][name=max_claims]::-webkit-inner-spin-button,.catalog-promotion-dialog input[type=number][name=max_claims]::-webkit-outer-spin-button{appearance:none;-webkit-appearance:none;margin:0}
 .promotion-number-control{position:relative;display:block}
@@ -2103,6 +2109,7 @@
 .promotion-number-steppers button:disabled{opacity:.35;cursor:not-allowed}
 .catalog-promotion-dialog button[type=submit]:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.55)}
 @media(max-width:600px){.promotion-add-placeholder{min-height:50px}}
+@media(max-width:900px){.catalog-promotion-dialog{width:min(760px,calc(100vw - 20px));max-width:760px}.promotion-editor-layout{display:block}.promotion-editor-basics,.promotion-editor-panels{display:contents}.promotion-editor-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.promotion-editor-tabs button{min-height:42px;border:1px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);font:inherit;font-weight:700}.promotion-editor-tabs button.active{border-color:var(--coffee);background:var(--coffee);color:#fff}.promotion-editor-panels{display:grid;margin-top:12px}.promotion-editor-panels [data-editor-panel][hidden]{display:none!important}}
 .catalog-promotion-dialog{width:min(900px,calc(100vw - 24px));max-width:900px;max-height:min(90dvh,920px);padding:clamp(16px,2.5vw,26px);overflow:auto;border:1px solid var(--line);border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 28px 90px #0005}
 .catalog-promotion-dialog::backdrop{background:rgba(10,11,10,.62);backdrop-filter:blur(3px)}
 .catalog-promotion-dialog form{display:grid;gap:14px;min-width:0}
