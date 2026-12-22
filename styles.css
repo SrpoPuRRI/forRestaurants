@@ -2111,6 +2111,7 @@
 @media(max-width:600px){.promotion-add-placeholder{min-height:50px}}
 @media(max-width:900px){.catalog-promotion-dialog{width:min(760px,calc(100vw - 20px));max-width:760px}.promotion-editor-layout{display:block}.promotion-editor-basics,.promotion-editor-panels{display:contents}.promotion-editor-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.promotion-editor-tabs button{min-height:42px;border:1px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);font:inherit;font-weight:700}.promotion-editor-tabs button.active{border-color:var(--coffee);background:var(--coffee);color:#fff}.promotion-editor-panels{display:grid;margin-top:12px}.promotion-editor-panels [data-editor-panel][hidden]{display:none!important}}
 .catalog-promotion-dialog{width:min(900px,calc(100vw - 24px));max-width:900px;max-height:min(90dvh,920px);padding:clamp(16px,2.5vw,26px);overflow:auto;border:1px solid var(--line);border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 28px 90px #0005}
+.catalog-promotion-dialog{width:75vw;max-width:75vw}
 .catalog-promotion-dialog::backdrop{background:rgba(10,11,10,.62);backdrop-filter:blur(3px)}
 .catalog-promotion-dialog form{display:grid;gap:14px;min-width:0}
 .catalog-promotion-dialog .dialog-label{display:grid;gap:6px;min-width:0;color:var(--ink);font-size:11px;font-weight:700}
