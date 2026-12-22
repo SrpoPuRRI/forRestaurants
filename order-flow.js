@@ -2517,7 +2517,7 @@ export default function createOrderFlow({
     const draw = () => {
       const conditionCards = builder.conditions.map((type,index) => `<article class="promotion-condition-card"><strong>${esc({coupon:"Por cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type] || type)}</strong><span class="meta">${esc(conditionSummary(type,index))}</span><button type="button" class="rowaction" data-condition-edit="${index}">Ver / editar</button><button type="button" class="rowaction danger-action" data-condition-remove="${index}">Eliminar</button></article>`).join("");
       const primaryName = { cartwide: "Monto específico del total del carrito", fixed_bundle: "Tupla específica de productos", bcgc: "Compra ciertos ítems, recibe ciertos ítems" }[builder.primary];
-      d.innerHTML = `<form method="dialog"><div class="panel-title">${existing ? "Editar promoción" : "Crear promoción"}</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>Consecuencia · ${esc(primaryName || "")}</strong><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button>${primaryHtml()}</article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>${existing ? "Guardar cambios" : "Crear promoción"}</button></div></form>`;
+      d.innerHTML = `<form method="dialog"><div class="panel-title">${existing ? "Editar promoción" : "Crear promoción"}</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>${esc({cartwide:"Descuento por carrito",fixed_bundle:"Precio fijo para la tupla",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[builder.primary] || "Consecuencia")}</strong><span class="meta">Una consecuencia configurada</span><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button></article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>${existing ? "Guardar cambios" : "Crear promoción"}</button></div></form>`;
       restore();
       const basics = d.querySelector(".promotion-editor-basics");
       const actions = d.querySelector(".dialog-actions");
@@ -2572,25 +2572,47 @@ export default function createOrderFlow({
           draw();
         };
       }
-      const addConsequence = consequencePanel?.querySelector("[data-add-consequence]");
-      if (addConsequence) addConsequence.onclick = () => {
-        if (!builder.primary) {
-          const menu = document.createElement("div"); menu.className = "promotion-condition-menu";
-          menu.innerHTML = `<strong>Consecuencia</strong><button type="button" data-consequence-type="cartwide">Descuento por total del carrito</button><button type="button" data-consequence-type="fixed_bundle">Tupla a precio fijo</button><button type="button" data-consequence-type="bcgc">Compra ciertos ítems, recibe ciertos ítems</button>`;
-          addConsequence.after(menu);
-          menu.querySelectorAll("[data-consequence-type]").forEach((option) => option.onclick = () => { builder.primary = option.dataset.consequenceType; builder.primaryCondition = false; builder.consequenceSelected = true; draw(); });
-        } else { capture(); builder.consequenceSelected = true; draw(); }
+      const openConsequenceConfig = (type, readOnly = false) => {
+        const previousType = builder.primary;
+        const previousGet = builder.get;
+        builder.primary = type;
+        const modal = document.createElement("dialog");
+        modal.className = "password-dialog entity-dialog promotion-condition-dialog promotion-consequence-config";
+        modal.innerHTML = `<form method="dialog"><div class="panel-title">${readOnly ? "Ver consecuencia" : builder.consequenceSelected ? "Editar consecuencia" : "Configurar consecuencia"}</div><div class="promotion-condition-dialog-body">${primaryHtml()}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-consequence-cancel>Cerrar</button>${readOnly ? "" : '<button type="button" class="btn primary" data-consequence-save>Guardar</button>'}</div></form>`;
+        for (const field of modal.querySelectorAll("[name]")) {
+          const value = builder.values.get(field.name);
+          if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value;
+          if (readOnly) field.disabled = true;
+        }
+        const getType = modal.querySelector('[name="get_type"]');
+        getType?.addEventListener("change", () => { builder.get = getType.value; const values = new FormData(modal.querySelector("form")); for (const [name,value] of values) builder.values.set(name, value); modal.querySelector(".promotion-condition-dialog-body").innerHTML = primaryHtml(); });
+        modal.querySelector("[data-consequence-cancel]").onclick = () => { builder.primary = previousType; builder.get = previousGet; modal.close(); };
+        modal.querySelector("[data-consequence-save]")?.addEventListener("click", () => {
+          const form = modal.querySelector("form");
+          if (!form.checkValidity()) { form.reportValidity(); return; }
+          const picked = [...form.querySelectorAll('[name$="_product"]:checked')];
+          if ((type === "fixed_bundle" && !picked.length) || (type === "bcgc" && getType?.value === "bundle" && !form.querySelectorAll('[name="get_product"]:checked').length) || (type === "bcgc" && !form.querySelectorAll('[name="buy_product"]:checked').length)) { modal.querySelector(".password-error").textContent = "Selecciona los productos requeridos para esta consecuencia."; return; }
+          for (const field of form.querySelectorAll("[name]")) {
+            if (field.type === "checkbox" || field.type === "radio") builder.values.set(field.name, [...form.querySelectorAll(`[name="${CSS.escape(field.name)}"]:checked`)].map((item) => item.value));
+            else builder.values.set(field.name, field.value);
+          }
+          builder.primary = type; builder.get = getType?.value || builder.get; builder.consequenceSelected = true; modal.close(); draw();
+        });
+        modal.addEventListener("close", () => modal.remove(), { once: true });
+        document.body.append(modal); modal.showModal();
       };
-      d.querySelector("[data-view-consequence]")?.addEventListener("click", () => {
-        const card = d.querySelector(".promotion-consequence-card");
-        card?.classList.add("is-editing");
-        card?.querySelectorAll(".promotion-rule-card").forEach((section) => { section.classList.add("is-open"); section.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = true; }); });
+      const addConsequence = consequencePanel?.querySelector("[data-add-consequence]");
+      addConsequence?.addEventListener("click", () => {
+        const picker = document.createElement("dialog"); picker.className = "password-dialog entity-dialog promotion-condition-picker";
+        const locked = builder.primaryCondition;
+        const option = (type, label) => `<button type="button" data-consequence-choice="${type}" ${locked && builder.primary !== type ? "disabled" : ""}>${label}</button>`;
+        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Consecuencia</strong><small>Elige una sola. Su tipo debe coincidir con la condición primaria cuando hayas elegido una.</small>${option("cartwide","Descuento por monto específico del carrito")}${option("fixed_bundle","Precio fijo para la tupla de productos")}${option("bcgc","Beneficio por compra de ciertos ítems")}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
+        picker.querySelector(".promotion-picker-close").onclick = () => picker.close();
+        picker.querySelectorAll("[data-consequence-choice]").forEach((button) => button.onclick = () => { picker.close(); openConsequenceConfig(button.dataset.consequenceChoice); });
+        picker.addEventListener("close", () => picker.remove(), { once: true }); document.body.append(picker); picker.showModal();
       });
-      d.querySelector("[data-edit-consequence]")?.addEventListener("click", () => {
-        const card = d.querySelector(".promotion-consequence-card");
-        card?.classList.add("is-editing");
-        card?.querySelectorAll(".promotion-rule-card").forEach((section) => { section.classList.add("is-open"); section.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = false; }); });
-      });
+      d.querySelector("[data-view-consequence]")?.addEventListener("click", () => openConsequenceConfig(builder.primary, true));
+      d.querySelector("[data-edit-consequence]")?.addEventListener("click", () => openConsequenceConfig(builder.primary));
       d.querySelector("[data-remove-consequence]")?.addEventListener("click", () => { capture(); builder.consequenceSelected = false; draw(); });
       const maxClaimsInput = d.querySelector('[name="max_claims"]');
       if (maxClaimsInput) {
