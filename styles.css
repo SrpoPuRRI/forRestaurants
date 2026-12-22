@@ -3136,3 +3136,8 @@ body.connection-blocked{overflow:hidden}
 .promotion-consequence-card.is-editing>.promotion-rule-card{display:grid}
 .promotion-condition-list[hidden],.promotion-editor-section [hidden]{display:none!important}
 .promotion-condition-menu>strong:not(:first-child){margin-top:5px;border-top:1px solid var(--line)}
+.promotion-condition-dialog{width:min(620px,calc(100vw - 24px));max-width:620px;max-height:min(88dvh,860px);padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--white);color:var(--ink);box-shadow:0 26px 90px #0006}
+.promotion-condition-dialog::backdrop{background:rgba(8,9,8,.58);backdrop-filter:blur(3px)}
+.promotion-condition-dialog form{display:grid;gap:14px;max-height:calc(88dvh - 36px);overflow:auto;overscroll-behavior:contain}
+.promotion-condition-dialog .dialog-actions{position:sticky;bottom:0;display:flex;justify-content:flex-end;padding-top:10px;background:var(--white)}
+.promotion-condition-dialog .promotion-rule-card{display:grid;gap:11px;padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--white) 92%,var(--coffee) 8%)}

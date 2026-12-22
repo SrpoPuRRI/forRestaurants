@@ -2234,10 +2234,90 @@ export default function createOrderFlow({
           : `<div class="promotion-rule-card"><strong>Descuento por producto</strong><p class="meta">El importe fijo se aplica por unidad; el porcentaje usa el precio vigente.</p><div class="promotion-product-editor">${promoProducts().map((product) => { const variants = promoVariants(product.id); const addons = catalogFeatureEnabled("catalog_addons_enabled") ? data.productAddons.filter((link) => link.product_id === product.id).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active) : []; return `<div class="promotion-product-config"><label class="promotion-product-pick"><input type="checkbox" name="each_product" value="${esc(product.id)}"><span>${esc(product.name)}</span></label><select name="each_variant_${esc(product.id)}"><option value="">Cualquier variante</option>${variants.map((variant) => `<option value="${esc(variant.id)}">${esc(variant.name)} · ${money(variant.price)}</option>`).join("")}</select><select name="each_type_${esc(product.id)}"><option value="amount">Monto fijo por unidad</option><option value="percent">Porcentaje</option></select><label>Valor<input type="number" name="each_value_${esc(product.id)}" min="0.01" step="0.01" value="1"></label>${addons.length ? `<details class="promotion-addon-picks"><summary>Agregados que también se descuentan</summary>${addons.map((addon) => `<label><input type="checkbox" name="each_addon_${esc(product.id)}" value="${esc(addon.id)}">${esc(addon.name)}</label>`).join("")}</details>` : ""}</div>`; }).join("") || '<p class="meta">Crea productos antes de configurar esta promoción.</p>'}</div></div>`;
       return `<div class="promotion-rule-card"><label class="dialog-label">Tipo de beneficio<select name="get_type"><option value="bundle" ${builder.get === "bundle" ? "selected" : ""}>Producto o tupla a precio especial</option><option value="discount_all" ${builder.get === "discount_all" ? "selected" : ""}>Descuento global</option><option value="discount_each" ${builder.get === "discount_each" ? "selected" : ""}>Descuento por producto</option></select></label></div>${get}`;
     };
+    const storedRuleInputs = () => [...builder.values.entries()]
+      .filter(([name]) => name.startsWith("condition_") || (builder.primaryCondition && /^(cart_threshold|fixed_|buy_)/.test(name)))
+      .flatMap(([name, raw]) => (Array.isArray(raw) ? raw : [raw]).map((value) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`)).join("");
+    const conditionSummary = (type, index) => {
+      const prefix = `condition_${index}`;
+      if (type === "coupon") { const id = builder.values.get(`${prefix}_code`); return data.promotionCodes.find((code) => code.id === id)?.name || "Cupón"; }
+      if (type === "period") return `${builder.values.get(`${prefix}_start`) || "Inicio pendiente"} → ${builder.values.get(`${prefix}_end`) || "Caducidad pendiente"}`;
+      if (type === "weekday") return "Días: " + (builder.values.get(`${prefix}_day`) || []).map((day) => ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][Number(day)]).join(", ");
+      if (type === "daily_window") return `${builder.values.get(`${prefix}_start`) || "--:--"}–${builder.values.get(`${prefix}_end`) || "--:--"}`;
+      return type;
+    };
+    const saveEditorFields = (form) => {
+      const seen = new Set();
+      for (const field of form.querySelectorAll("[name]")) {
+        if (seen.has(field.name)) continue;
+        seen.add(field.name);
+        if (field.type === "checkbox" || field.type === "radio") builder.values.set(field.name, new FormData(form).getAll(field.name));
+        else builder.values.set(field.name, field.value);
+      }
+    };
+    const openConditionConfig = (type, index = builder.conditions.length, primary = false) => {
+      const previousPrimary = builder.primary;
+      const editingExisting = !primary && index < builder.conditions.length;
+      if (primary) builder.primary = type;
+      const modal = document.createElement("dialog");
+      modal.className = "password-dialog entity-dialog promotion-condition-dialog";
+      const raw = primary ? primaryConditionHtml() : conditionHtml(type, index).replace(/<div class="promotion-rule-card-head">[\s\S]*?<\/div>/, "");
+      modal.innerHTML = `<form method="dialog"><div class="panel-title">${primary ? ({cartwide:"Cart Wide",fixed_bundle:"Tupla específica de productos",bcgc:"Compra cierta, recibe cierta (BCG C)"}[type]) : ({coupon:"Cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type])}</div><div class="promotion-condition-dialog-body">${raw}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-condition-close>Cerrar</button><button type="submit" class="btn primary">Guardar</button></div></form>`;
+      document.body.append(modal);
+      const form = modal.querySelector("form");
+      for (const field of form.querySelectorAll("[name]")) {
+        const saved = builder.values.get(field.name);
+        if (saved === undefined) continue;
+        if (field.type === "checkbox" || field.type === "radio") field.checked = saved.includes(field.value);
+        else field.value = saved;
+      }
+      const adjustPeriod = () => {
+        const start = form.querySelector('[type="datetime-local"][name$="_start"]');
+        const end = form.querySelector('[type="datetime-local"][name$="_end"]');
+        if (!start || !end) return;
+        const minStart = new Date(Math.ceil((Date.now()+5*60000+1)/60000)*60000);
+        start.min = dateTimeLocalValue(minStart);
+        if (!start.value || new Date(start.value) < minStart) start.value = dateTimeLocalValue(minStart);
+        const minEnd = new Date(new Date(start.value).getTime()+20*60000);
+        end.min = dateTimeLocalValue(minEnd);
+        if (!end.value || new Date(end.value) < minEnd) end.value = dateTimeLocalValue(minEnd);
+      };
+      adjustPeriod();
+      form.querySelector('[name$="_start"]')?.addEventListener("change", adjustPeriod);
+      const conditionTimer = setInterval(adjustPeriod, 15000);
+      modal.querySelector("[data-condition-close]").onclick = () => modal.close();
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const error = modal.querySelector(".password-error");
+        if (!form.checkValidity()) { form.reportValidity(); return; }
+        if (type === "weekday" && !form.querySelector('[name$="_day"]:checked')) { error.textContent = "Elige al menos un día de la semana."; return; }
+        if (type === "period") {
+          const start = new Date(form.querySelector('[name$="_start"]').value);
+          const end = new Date(form.querySelector('[name$="_end"]').value);
+          if (start.getTime() < Date.now()+5*60000 || end.getTime() < start.getTime()+20*60000) { error.textContent = "El inicio debe quedar al menos cinco minutos adelante y la caducidad veinte minutos después."; return; }
+        }
+        if (type === "daily_window" && form.querySelector('[name$="_start"]').value === form.querySelector('[name$="_end"]').value) { error.textContent = "Elige horas distintas para el inicio y el final del lapso."; return; }
+        if (primary && type === "cartwide" && Number(form.elements.cart_threshold.value) <= 0) { error.textContent = "El total mínimo debe ser mayor que cero."; return; }
+        if (primary && type === "fixed_bundle") {
+          const selected = [...form.querySelectorAll('[name="fixed_product"]:checked')];
+          if (!selected.length || selected.some((item) => !item.closest("[data-promo-product-row]")?.querySelector("select")?.value)) { error.textContent = "Selecciona al menos un producto y una variante para la tupla."; return; }
+        }
+        if (primary && type === "bcgc") {
+          const selected = [...form.querySelectorAll('[name="buy_product"]:checked')];
+          if (!selected.length) { error.textContent = "Selecciona al menos un producto en Compra."; return; }
+          if (selected.some((item) => { const row = item.closest("[data-promo-product-row]"); return Number(row?.querySelector('[name^="buy_min_"]')?.value) < 1 || Number(row?.querySelector('[name^="buy_max_"]')?.value) < Number(row?.querySelector('[name^="buy_min_"]')?.value); })) { error.textContent = "Revisa el rango de cantidades de cada producto."; return; }
+        }
+        saveEditorFields(form);
+        if (primary) { builder.primary = type; builder.primaryCondition = true; if (previousPrimary !== type) builder.consequenceSelected = false; }
+        else if (!editingExisting) builder.conditions.push(type);
+        modal.close(); draw();
+      };
+      modal.addEventListener("close", () => { clearInterval(conditionTimer); if (primary && !builder.primaryCondition) builder.primary = previousPrimary; modal.remove(); }, {once:true});
+      modal.showModal();
+    };
     const draw = () => {
-      const conditionCards = builder.conditions.map((type,index) => conditionHtml(type,index)).join("");
+      const conditionCards = builder.conditions.map((type,index) => `<article class="promotion-condition-card"><strong>${esc({coupon:"Por cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type] || type)}</strong><span class="meta">${esc(conditionSummary(type,index))}</span><button type="button" class="rowaction" data-condition-edit="${index}">Ver / editar</button><button type="button" class="rowaction danger-action" data-condition-remove="${index}">Eliminar</button></article>`).join("");
       const primaryName = { cartwide: "Cart Wide", fixed_bundle: "Tupla específica de productos", bcgc: "Compra cierta, recibe cierta (BCGC)" }[builder.primary];
-      d.innerHTML = `<form method="dialog"><div class="panel-title">Crear promoción</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button><p class="promotion-coming-soon" ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>Canal de venta · Próximamente</p></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>Consecuencia · ${esc(primaryName || "")}</strong><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button>${primaryHtml()}</article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>Crear promoción</button></div></form>`;
+      d.innerHTML = `<form method="dialog"><div class="panel-title">Crear promoción</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button><p class="promotion-coming-soon" ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>Canal de venta · Próximamente</p></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>Consecuencia · ${esc(primaryName || "")}</strong><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button>${primaryHtml()}</article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>Crear promoción</button></div></form>`;
       restore();
       const basics = d.querySelector(".promotion-editor-basics");
       const actions = d.querySelector(".dialog-actions");
@@ -2249,11 +2329,11 @@ export default function createOrderFlow({
         menu.innerHTML = `<strong>Primarias</strong><button type="button" data-condition-primary="bcgc" ${builder.primaryCondition ? "disabled" : ""}>Compra cierta, recibe cierta (BCGC)</button><button type="button" data-condition-primary="cartwide" ${builder.primaryCondition ? "disabled" : ""}>Cart Wide</button><button type="button" data-condition-primary="fixed_bundle" ${builder.primaryCondition ? "disabled" : ""}>Tupla específica de productos</button><strong>Secundarias</strong><button type="button" data-condition-secondary="period">Periodo de vigencia</button><button type="button" data-condition-secondary="weekday">Día de la semana</button><button type="button" data-condition-secondary="daily_window">Lapso diario</button><strong>Cupón</strong><button type="button" data-condition-secondary="coupon" ${builder.conditions.includes("coupon") ? "disabled" : ""}>Por cupón</button>`;
         menu.querySelectorAll("[data-condition-primary]").forEach((option) => option.onclick = () => {
           if (builder.primaryCondition) return;
-          capture(); builder.primary = option.dataset.conditionPrimary; builder.primaryCondition = true; builder.consequenceSelected = false; draw();
+          openConditionConfig(option.dataset.conditionPrimary, 0, true);
         });
         menu.querySelectorAll("[data-condition-secondary]").forEach((option) => option.onclick = () => {
           if (option.disabled) return;
-          capture(); builder.conditions.push(option.dataset.conditionSecondary); draw();
+          openConditionConfig(option.dataset.conditionSecondary, builder.conditions.length, false);
         });
       };
       if (conditionPanel) {
@@ -2265,19 +2345,23 @@ export default function createOrderFlow({
           const card = document.createElement("article"); card.className = "promotion-condition-card";
           card.innerHTML = `<div class="promotion-rule-card-head"><strong>${esc(primaryName)}</strong><span class="meta">Condición primaria</span><button type="button" class="rowaction" data-view-primary>Ver</button><button type="button" class="rowaction" data-edit-primary>Editar</button><button type="button" class="rowaction danger-action" data-remove-primary>Eliminar</button></div>${primaryConditionHtml()}`;
           list.append(card);
-          card.querySelector("[data-view-primary]").onclick = () => { card.classList.add("is-open"); const section = card.querySelector(".promotion-rule-card"); section?.classList.add("is-open"); section?.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = true; }); };
-          card.querySelector("[data-edit-primary]").onclick = () => { card.classList.add("is-open"); const section = card.querySelector(".promotion-rule-card"); section?.classList.add("is-open"); section?.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = false; }); card.querySelector("input,select")?.focus(); };
+          card.querySelector("[data-view-primary]").onclick = () => openConditionConfig(builder.primary, 0, true);
+          card.querySelector("[data-edit-primary]").onclick = () => openConditionConfig(builder.primary, 0, true);
           card.querySelector("[data-remove-primary]").onclick = () => { capture(); builder.primary = null; builder.primaryCondition = false; builder.consequenceSelected = false; draw(); };
         }
-        list?.querySelectorAll("[data-remove-condition]").forEach((button) => button.addEventListener("click", () => { capture(); builder.conditions.splice(Number(button.dataset.removeCondition),1); draw(); }));
-        list?.querySelectorAll(".promotion-rule-card").forEach((card) => {
-          const head = card.querySelector(".promotion-rule-card-head");
-          if (!head) return;
-          const view = document.createElement("button"); view.type = "button"; view.className = "rowaction"; view.textContent = "Ver";
-          const edit = document.createElement("button"); edit.type = "button"; edit.className = "rowaction"; edit.textContent = "Editar";
-          head.insertBefore(view, head.lastElementChild); head.insertBefore(edit, head.lastElementChild);
-          view.onclick = () => { card.classList.add("is-open"); card.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = true; }); };
-          edit.onclick = () => { card.classList.add("is-open"); card.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = false; }); card.querySelector("input,select,textarea")?.focus(); };
+        list?.querySelectorAll("[data-condition-edit]").forEach((button) => button.onclick = () => openConditionConfig(builder.conditions[Number(button.dataset.conditionEdit)], Number(button.dataset.conditionEdit), false));
+        list?.querySelectorAll("[data-condition-remove]").forEach((button) => button.onclick = () => {
+          const index = Number(button.dataset.conditionRemove); const prefix = `condition_${index}_`;
+          builder.conditions.splice(index,1);
+          const next = new Map();
+          for (const [name,value] of builder.values.entries()) {
+            const match = name.match(/^condition_(\d+)_(.*)$/);
+            if (!match) { next.set(name,value); continue; }
+            const current = Number(match[1]);
+            if (current < index) next.set(name,value);
+            else if (current > index) next.set(`condition_${current-1}_${match[2]}`,value);
+          }
+          builder.values = next; draw();
         });
         arbitraryToggle.onchange = () => {
           capture();
