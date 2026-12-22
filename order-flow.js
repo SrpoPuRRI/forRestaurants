@@ -2188,6 +2188,7 @@ export default function createOrderFlow({
       if (!form) return;
       const values = new FormData(form);
       for (const element of form.querySelectorAll("[name]")) {
+        if (element.type === "hidden") continue;
         if (element.type === "checkbox" || element.type === "radio") {
           builder.values.set(element.name, values.getAll(element.name));
         } else builder.values.set(element.name, element.value);
@@ -2197,6 +2198,7 @@ export default function createOrderFlow({
       const form = d.querySelector("form");
       if (!form) return;
       for (const element of form.querySelectorAll("[name]")) {
+        if (element.type === "hidden") continue;
         const value = builder.values.get(element.name);
         if (value === undefined) continue;
         if (element.type === "checkbox" || element.type === "radio") element.checked = value.includes(element.value);
@@ -2235,7 +2237,7 @@ export default function createOrderFlow({
       return `<div class="promotion-rule-card"><label class="dialog-label">Tipo de beneficio<select name="get_type"><option value="bundle" ${builder.get === "bundle" ? "selected" : ""}>Producto o tupla a precio especial</option><option value="discount_all" ${builder.get === "discount_all" ? "selected" : ""}>Descuento global</option><option value="discount_each" ${builder.get === "discount_each" ? "selected" : ""}>Descuento por producto</option></select></label></div>${get}`;
     };
     const storedRuleInputs = () => [...builder.values.entries()]
-      .filter(([name]) => name.startsWith("condition_") || (builder.primaryCondition && /^(cart_threshold|fixed_(product$|variant_|qty_|addon_)|buy_)/.test(name)))
+      .filter(([name]) => name.startsWith("condition_"))
       .flatMap(([name, raw]) => (Array.isArray(raw) ? raw : [raw]).map((value) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`)).join("");
     const conditionSummary = (type, index) => {
       const prefix = `condition_${index}`;
