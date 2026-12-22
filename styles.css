@@ -3119,3 +3119,5 @@ body.connection-blocked{overflow:hidden}
 
 @media(min-width:901px){.catalog-promotion-dialog .promotion-editor-basics{margin-top:-13px}.catalog-promotion-dialog .promotion-editor-basics>.dialog-label{margin:0}}
 @media(min-width:901px){.catalog-promotion-dialog .promotion-editor-basics input[name="name"]{min-height:40px}.catalog-promotion-dialog .promotion-editor-basics textarea[name="note"]{min-height:190px}}
+.catalog-promotion-dialog .promotion-editor-basics>.dialog-actions{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:10px}
+.catalog-promotion-dialog .promotion-editor-basics>.dialog-actions>.btn{width:100%;min-width:0;justify-content:center;text-align:center}
