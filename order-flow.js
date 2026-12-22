@@ -2579,14 +2579,15 @@ export default function createOrderFlow({
         builder.primary = type;
         const modal = document.createElement("dialog");
         modal.className = "password-dialog entity-dialog promotion-condition-dialog promotion-consequence-config";
-        modal.innerHTML = `<form method="dialog"><div class="panel-title">${readOnly ? "Ver consecuencia" : builder.consequenceSelected ? "Editar consecuencia" : "Configurar consecuencia"}</div><div class="promotion-condition-dialog-body">${primaryHtml()}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-consequence-cancel>Cerrar</button>${readOnly ? "" : '<button type="button" class="btn primary" data-consequence-save>Guardar</button>'}</div></form>`;
+        const openConsequenceFields = () => primaryHtml().replaceAll('class="promotion-rule-card"', 'class="promotion-rule-card is-open"');
+        modal.innerHTML = `<form method="dialog"><div class="panel-title">${readOnly ? "Ver consecuencia" : builder.consequenceSelected ? "Editar consecuencia" : "Configurar consecuencia"}</div><div class="promotion-condition-dialog-body">${openConsequenceFields()}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-consequence-cancel>Cerrar</button>${readOnly ? "" : '<button type="button" class="btn primary" data-consequence-save>Guardar</button>'}</div></form>`;
         for (const field of modal.querySelectorAll("[name]")) {
           const value = builder.values.get(field.name);
           if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value;
           if (readOnly) field.disabled = true;
         }
         const getType = modal.querySelector('[name="get_type"]');
-        getType?.addEventListener("change", () => { builder.get = getType.value; const values = new FormData(modal.querySelector("form")); for (const [name,value] of values) builder.values.set(name, value); modal.querySelector(".promotion-condition-dialog-body").innerHTML = primaryHtml(); });
+        getType?.addEventListener("change", () => { builder.get = getType.value; const values = new FormData(modal.querySelector("form")); for (const [name,value] of values) builder.values.set(name, value); modal.querySelector(".promotion-condition-dialog-body").innerHTML = openConsequenceFields(); for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) { const value = builder.values.get(field.name); if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value; } });
         modal.querySelector("[data-consequence-cancel]").onclick = () => { builder.primary = previousType; builder.get = previousGet; modal.close(); };
         modal.querySelector("[data-consequence-save]")?.addEventListener("click", () => {
           const form = modal.querySelector("form");
