@@ -161,7 +161,7 @@ Al elegir cualquier condición en el menú agrupado, se abre encima del editor u
 - **Día de la semana:** casillas de domingo a sábado; se exige al menos un día. Si hay varias condiciones, este grupo también se une por AND.
 - **Lapso diario:** selectores de hora Desde y Hasta; deben ser diferentes. El lapso se aplica todos los días y se puede combinar con Día de la semana y Periodo de vigencia.
 - **Canal de venta:** aparece en Secundarias con el aviso Próximamente; no se puede seleccionar ni guardar hasta que exista el módulo de canales.
-- **Monto específico del total del carrito:** condición primaria con un total mínimo en soles. Su consecuencia admite solo descuento de monto fijo o porcentaje.
+- **Monto específico del total del carrito:** condición primaria con un mínimo requerido y un máximo opcional en soles. El carrito debe quedar dentro del rango, incluidos ambos límites. Su única consecuencia es un descuento, expresado como monto fijo en soles o porcentaje; cambiar la forma cambia cómo se representa/aplica el mismo beneficio, no añade otro tipo de beneficio.
 - **Tupla específica de productos:** condición primaria con uno o más productos, variante obligatoria y cantidad por producto; se pueden asociar agregados permitidos por producto. La consecuencia define un precio final para toda la tupla.
 - **Compra ciertos ítems, recibe ciertos ítems:** condición primaria con uno o más productos de compra y rango mínimo/máximo de cantidad por cada uno; variante opcional. La consecuencia permite una tupla a precio especial, descuento global a la compra o descuento por producto. El descuento global permite elegir si incluye agregados; el descuento por producto deja escoger variante, forma de descuento y agregados que se descuentan.
 

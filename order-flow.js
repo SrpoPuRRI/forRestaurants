@@ -2215,7 +2215,8 @@ export default function createOrderFlow({
       builder.primaryCondition = Boolean(builder.primary);
       builder.consequenceSelected = Boolean(builder.primary);
       if (primary.type === "cartwide") {
-        seed("cart_threshold", primary.threshold);
+        seed("cart_threshold", primary.min_total ?? primary.threshold);
+        seed("cart_max_threshold", primary.max_total ?? "");
         seed("cart_discount_type", primary.discount?.type || "amount");
         seed("cart_discount_value", primary.discount?.value || 1);
       } else if (primary.type === "fixed_bundle") {
@@ -2270,7 +2271,7 @@ export default function createOrderFlow({
       return "";
     };
     const primaryConditionHtml = () => {
-      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Monto específico del total del carrito</strong><label class="dialog-label">Total mínimo del carrito (S/)<input type="number" min="0.01" step="0.01" name="cart_threshold" value="1" required></label></div>`;
+      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Monto específico del total del carrito</strong><div class="promotion-rule-grid"><label class="dialog-label">Total mínimo (S/)<input type="number" min="0.01" step="0.01" name="cart_threshold" value="1" required></label><label class="dialog-label">Total máximo (S/)<input type="number" min="0.01" step="0.01" name="cart_max_threshold" placeholder="Sin máximo"></label></div><p class="meta">La promoción se cumple dentro del rango, incluidos ambos límites.</p></div>`;
       if (builder.primary === "fixed_bundle") return `<div class="promotion-rule-card"><strong>Tupla específica de productos</strong><p class="meta">Selecciona productos y, si corresponde, sus agregados.</p><div class="promotion-product-editor">${itemFields("fixed", { addons: true })}</div></div>`;
       if (builder.primary === "bcgc") return `<div class="promotion-rule-card"><strong>Compra cierta</strong><p class="meta">Cada producto admite un rango de cantidades.</p><div class="promotion-product-editor">${itemFields("buy", { ranges: true, optionalVariant: true })}</div></div>`;
       return "";
@@ -2469,7 +2470,7 @@ export default function createOrderFlow({
           const end = form.querySelector('[data-promotion-clock-value][name$="_end"]')?.value || "";
           if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || start === end) complete = false;
         }
-        if (primary && type === "cartwide" && Number(form.elements.cart_threshold?.value) <= 0) complete = false;
+        if (primary && type === "cartwide") { const min = Number(form.elements.cart_threshold?.value); const max = Number(form.elements.cart_max_threshold?.value); if (min <= 0 || (form.elements.cart_max_threshold?.value && max < min)) complete = false; }
         if (primary && type === "fixed_bundle") {
           const items = [...form.querySelectorAll('[name="fixed_product"]:checked')];
           if (!items.length || items.some((item) => !item.closest("[data-promo-product-row]")?.querySelector("select")?.value)) complete = false;
@@ -2664,7 +2665,7 @@ export default function createOrderFlow({
           if (type === "weekday" && !selected(`condition_${index}_day`)) complete = false;
           if (type === "coupon" && !new FormData(form).get(`condition_${index}_code`)) complete = false;
         }
-        if (builder.primaryCondition && builder.primary === "cartwide" && Number(form?.elements.cart_threshold?.value) <= 0) complete = false;
+        if (builder.primaryCondition && builder.primary === "cartwide") { const min = Number(form?.elements.cart_threshold?.value); const max = Number(form?.elements.cart_max_threshold?.value); if (min <= 0 || (form?.elements.cart_max_threshold?.value && max < min)) complete = false; }
         if (builder.primaryCondition && builder.primary === "fixed_bundle" && !itemsReady("fixed", true)) complete = false;
         if (builder.primaryCondition && builder.primary === "bcgc" && !selected("buy_product")) complete = false;
         if (builder.consequenceSelected && builder.primary === "fixed_bundle" && Number(form?.elements.fixed_price?.value) < 0) complete = false;
@@ -2720,8 +2721,8 @@ export default function createOrderFlow({
           if (conditions.some((condition) => condition.type === "arbitrary") && conditions.length !== 1) throw new Error("La condición arbitraria no se combina con otras condiciones.");
           let primary;
           if (builder.primary === "cartwide") {
-            primary = { type: "cartwide", threshold: Number(value("cart_threshold")), discount: { type: value("cart_discount_type"), value: Number(value("cart_discount_value")) } };
-            if (primary.threshold <= 0 || primary.discount.value <= 0 || (primary.discount.type === "percent" && primary.discount.value > 100)) throw new Error("Revisa el mínimo del carrito y el valor del descuento.");
+            primary = { type: "cartwide", min_total: Number(value("cart_threshold")), max_total: value("cart_max_threshold") ? Number(value("cart_max_threshold")) : null, threshold: Number(value("cart_threshold")), discount: { type: value("cart_discount_type"), value: Number(value("cart_discount_value")) } };
+            if (primary.min_total <= 0 || (primary.max_total !== null && primary.max_total < primary.min_total) || primary.discount.value <= 0 || (primary.discount.type === "percent" && primary.discount.value > 100)) throw new Error("Revisa el rango mínimo y máximo del carrito y el valor del descuento.");
           } else if (builder.primary === "fixed_bundle") {
             const items = selectedItems("fixed"); if (!items.length) throw new Error("Selecciona al menos un producto para la tupla.");
             primary = { type: "fixed_bundle", items, price: Number(value("fixed_price")) }; if (primary.price < 0) throw new Error("El precio final de la tupla no puede ser negativo.");
@@ -3757,7 +3758,7 @@ export default function createOrderFlow({
     });
     const primary = rule.primary || {};
     let consequence = "";
-    if (primary.type === "cartwide") consequence = `Carrito desde ${money(primary.threshold)} · ${primary.discount.type === "percent" ? `${primary.discount.value}%` : money(primary.discount.value)} de descuento`;
+    if (primary.type === "cartwide") consequence = `Carrito entre ${money(primary.min_total ?? primary.threshold)}${primary.max_total == null ? " o más" : ` y ${money(primary.max_total)}`} · ${primary.discount.type === "percent" ? `${primary.discount.value}%` : money(primary.discount.value)} de descuento`;
     if (primary.type === "fixed_bundle") consequence = `Tupla por ${money(primary.price)}`;
     if (primary.type === "bcgc") consequence = primary.get.type === "bundle" ? `Recibe productos por ${money(primary.get.price)}` : primary.get.type === "discount_all" ? `Descuento global a productos de compra: ${primary.get.value}${primary.get.discount_type === "percent" ? "%" : " soles"}` : "Descuento definido para cada producto de compra";
     return `${conditions.length ? conditions.join(" Y ") : "Sin condiciones adicionales"} · ${consequence}`;
@@ -3803,7 +3804,9 @@ export default function createOrderFlow({
     let consequence = "";
     if (primary.type === "cartwide") {
       primaryTitle = "Monto específico del total del carrito";
-      primaryLines = [`El total del carrito debe ser al menos ${money(primary.threshold)}.`];
+      const minimum = primary.min_total ?? primary.threshold;
+      const maximum = primary.max_total;
+      primaryLines = [maximum == null ? `El total del carrito debe ser al menos ${money(minimum)}.` : `El total del carrito debe estar entre ${money(minimum)} y ${money(maximum)}, incluidos ambos límites.`];
       consequence = `Descuento: ${primary.discount?.type === "percent" ? `${primary.discount.value}%` : money(primary.discount?.value)}.`;
     } else if (primary.type === "fixed_bundle") {
       primaryTitle = "Tupla específica de productos";
