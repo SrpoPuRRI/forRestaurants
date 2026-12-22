@@ -3110,3 +3110,5 @@ body.connection-blocked{overflow:hidden}
   .location-period .location-next-day-caption{grid-row:3}
   .location-bnw-hour select{height:42px;padding-inline:6px}
 }
+
+@media(min-width:901px){dialog.catalog-promotion-dialog{width:75vw!important;max-width:75vw!important}}
