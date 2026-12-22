@@ -3162,3 +3162,7 @@ body.connection-blocked{overflow:hidden}
 .promotion-condition-dialog .promotion-rule-card.is-open>p.meta{display:block}
 .promotion-condition-dialog .promotion-rule-card.is-open>.promotion-coupon-list{display:grid}
 .promotion-condition-dialog .promotion-rule-card.is-open>.dialog-label{display:grid}
+.promotion-condition-picker{overflow-y:auto;overscroll-behavior:contain;align-content:start}
+.promotion-condition-picker-list{overflow:visible;max-height:none;min-height:0}
+.promotion-condition-dialog{overflow-y:auto;overscroll-behavior:contain}
+.promotion-condition-dialog form{max-height:none;overflow:visible;overscroll-behavior:auto}
