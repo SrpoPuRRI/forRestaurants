@@ -135,7 +135,7 @@ La migración `202612230005_catalog_retention_and_open_order_guards.sql` impleme
 
 ### Editor de promociones (estructura actual)
 
-El editor presenta un selector único de condiciones agrupado visualmente por **Primarias**, **Secundarias** y **Cupón**. Solo se admite una condición primaria por promoción; se pueden combinar condiciones secundarias y un cupón mediante AND. La condición arbitraria es exclusiva y oculta el selector de condiciones. Cada condición se representa en una tarjeta con acciones para ver, editar o quitarla.
+El editor presenta un selector único de condiciones agrupado visualmente por **Primarias**, **Secundarias** y **Cupón**. Las primarias son incompatibles entre sí y solo se permite una; cualquiera puede combinarse con cualquier secundaria y con cupón. Secundarias y cupón son compatibles entre sí y con cualquier primaria; todas las condiciones elegidas se combinan mediante AND. La condición arbitraria es exclusiva y oculta el selector de condiciones. Cada condición se representa en una tarjeta con acciones para ver, editar o quitarla.
 
 La consecuencia se configura en su propia pestaña y admite una sola tarjeta. El guardado requiere nombre, una condición primaria/secundaria o condición arbitraria, y una consecuencia configurada. La nota para el equipo es opcional. El límite individual se ajusta entre 1 y 5 usos por pedido; el límite global del restaurante conserva su escala independiente de 1–5 e Ilimitado.
 
