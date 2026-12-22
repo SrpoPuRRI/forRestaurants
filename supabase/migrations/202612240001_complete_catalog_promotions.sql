@@ -651,7 +651,6 @@ end; $$;
 revoke all on function public.catalog_promotion_rule_valid(jsonb) from public,anon,authenticated;
 revoke all on function public.catalog_promotion_code_valid(uuid,text,text) from public,anon,authenticated;
 revoke all on function public.catalog_promotion_compute(uuid,uuid,jsonb,jsonb,text) from public,anon,authenticated;
-revoke all on function public.catalog_promotion_invalidation_reason(uuid) from public,anon,authenticated;
 revoke all on function public.create_catalog_promotion_definition(text,text,jsonb,integer) from public,anon;
 grant execute on function public.create_catalog_promotion_definition(text,text,jsonb,integer) to authenticated;
 revoke all on function public.set_catalog_promotion_definition_enabled(uuid,boolean) from public,anon;
@@ -811,3 +810,4 @@ begin
   return null;
 exception when others then return 'promotion_rule_invalid';
 end; $$;
+revoke all on function public.catalog_promotion_invalidation_reason(uuid) from public,anon,authenticated;
