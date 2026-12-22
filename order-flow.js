@@ -2358,7 +2358,32 @@ export default function createOrderFlow({
         const form = d.querySelector("form");
         const submit = form?.querySelector('button[type="submit"]');
         const hasCondition = builder.conditions.includes("arbitrary") || builder.conditions.length > 0 || builder.primaryCondition;
-        if (submit) submit.disabled = !form.checkValidity() || !hasCondition || !builder.consequenceSelected || !builder.primary;
+        const selected = (name) => form?.querySelectorAll(`[name="${name}"]:checked`).length || 0;
+        const itemsReady = (prefix, variantRequired = false) => {
+          const items = [...(form?.querySelectorAll(`[name="${prefix}_product"]:checked`) || [])];
+          return items.length > 0 && items.every((item) => {
+            const row = item.closest("[data-promo-product-row]");
+            const quantity = row?.querySelector('input[type="number"]');
+            const variant = row?.querySelector("select");
+            return Number(quantity?.value || 1) >= 1 && (!variantRequired || Boolean(variant?.value));
+          });
+        };
+        let complete = Boolean(form?.checkValidity() && String(new FormData(form).get("name") || "").trim() && hasCondition && builder.consequenceSelected && builder.primary);
+        for (const [index, type] of builder.conditions.entries()) {
+          if (type === "weekday" && !selected(`condition_${index}_day`)) complete = false;
+          if (type === "coupon" && !new FormData(form).get(`condition_${index}_code`)) complete = false;
+        }
+        if (builder.primaryCondition && builder.primary === "cartwide" && Number(form?.elements.cart_threshold?.value) <= 0) complete = false;
+        if (builder.primaryCondition && builder.primary === "fixed_bundle" && !itemsReady("fixed", true)) complete = false;
+        if (builder.primaryCondition && builder.primary === "bcgc" && !selected("buy_product")) complete = false;
+        if (builder.consequenceSelected && builder.primary === "fixed_bundle" && Number(form?.elements.fixed_price?.value) < 0) complete = false;
+        if (builder.consequenceSelected && builder.primary === "bcgc") {
+          if (builder.get === "bundle" && (!itemsReady("get", true) || Number(form?.elements.get_price?.value) < 0)) complete = false;
+          if (builder.get === "discount_all" && (Number(form?.elements.all_discount_value?.value) <= 0 || (form?.elements.all_discount_type?.value === "percent" && Number(form?.elements.all_discount_value?.value) > 100))) complete = false;
+          if (builder.get === "discount_each" && !selected("each_product")) complete = false;
+        }
+        if (builder.consequenceSelected && builder.primary === "cartwide" && (Number(form?.elements.cart_discount_value?.value) <= 0 || (form?.elements.cart_discount_type?.value === "percent" && Number(form?.elements.cart_discount_value?.value) > 100))) complete = false;
+        if (submit) submit.disabled = !complete;
       };
       d.querySelector("form").addEventListener("input", updateSaveState);
       d.querySelector("form").addEventListener("change", updateSaveState);
