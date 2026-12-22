@@ -119,7 +119,7 @@ La migración `202612240001_complete_catalog_promotions.sql` implementa el model
 - Se guarda una instantánea por reclamo pagado con nombre, regla, código, importe y administrador que autorizó una excepción arbitraria. El historial no depende de las filas vigentes de promociones, códigos, productos ni agregados.
 - `catalog_promotions_per_order` guarda 1–5 o 6, donde 6 representa Ilimitado. El máximo individual se valida por promoción dentro del pedido. Los reclamos se conservan en el pedido abierto; el historial de claims inmutables se crea al pagar.
 - Los cambios de promoción/código y de configuración se serializan con cambios de pedidos abiertos. No se puede pausar, borrar o invalidar una promoción ya aplicada a un pedido abierto, ni apagar Promociones o Agregados si un pedido abierto usa la función.
-- El canal de venta se muestra como Próximamente y todavía no se puede seleccionar.
+- Canal de venta aparece dentro de Secundarias como «Próximamente» y permanece desactivado hasta que el concepto exista en los módulos de canales.
 
 ## Conservación y borrado seguro de agregados y promociones
 
