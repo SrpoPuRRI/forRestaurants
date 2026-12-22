@@ -3113,3 +3113,6 @@ body.connection-blocked{overflow:hidden}
 
 @media(min-width:901px){dialog.catalog-promotion-dialog{width:75vw!important;max-width:75vw!important}}
 @media(min-width:901px){.catalog-promotion-dialog form{position:relative}.catalog-promotion-dialog form>.panel-title{margin:0 190px 14px 0}.catalog-promotion-dialog .promotion-editor-basics{padding-top:24px}.catalog-promotion-dialog form>.dialog-actions{position:absolute;top:0;right:0;display:flex;justify-content:flex-end;margin:0;padding:0;border:0;background:transparent}}
+
+@media(min-width:901px){.catalog-promotion-dialog .promotion-editor-basics{padding-top:0}.catalog-promotion-dialog .promotion-editor-basics>.dialog-actions{position:static;justify-content:flex-start;margin:0;padding:0;border:0;background:transparent}}
+@media(max-width:900px){.catalog-promotion-dialog .promotion-editor-basics>.dialog-actions{order:5;justify-content:flex-end}}
