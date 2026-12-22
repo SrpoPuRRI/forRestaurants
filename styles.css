@@ -3210,6 +3210,10 @@ body.connection-blocked{overflow:hidden}
 .promotion-condition-dialog .promotion-rule-card.is-open>:not(.promotion-rule-card-head){display:grid}
 .promotion-condition-dialog .promotion-rule-card.is-open>p.meta{display:block}
 .promotion-condition-dialog .promotion-rule-card.is-open>.promotion-coupon-list{display:grid}
+.promotion-code-format{display:block;margin-top:1px;color:var(--muted);font-size:11px;line-height:1.5}
+.promotion-code-format.is-valid{color:var(--green,#52694c)}
+.promotion-code-format.is-invalid{color:var(--red,#a65347)}
+.promotion-code-dialog .dialog-actions button:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.55)}
 .promotion-condition-dialog .promotion-rule-card.is-open>.dialog-label{display:grid}
 .promotion-condition-picker{overflow-y:auto;overscroll-behavior:contain;align-content:start}
 .promotion-condition-picker-list{overflow:visible;max-height:none;min-height:0}

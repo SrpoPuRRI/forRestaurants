@@ -2734,30 +2734,105 @@ export default function createOrderFlow({
     if (!isAdmin() || !catalogFeatureEnabled("catalog_promotions_enabled")) return;
     const d = document.createElement("dialog");
     d.className = "password-dialog entity-dialog catalog-promotion-dialog promotion-code-dialog";
-    const initialStart = new Date(Math.ceil((Date.now() + 6 * 60000) / 60000) * 60000);
-    const initialEnd = new Date(initialStart.getTime() + 20 * 60000);
-    d.innerHTML = `<form method="dialog"><div class="panel-title">Generar código de promoción</div><p class="meta">El código se escribe manualmente. No distingue mayúsculas de minúsculas; solo admite letras y números.</p><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Campaña de mayo"></label><label class="dialog-label">Código<input name="code" minlength="3" maxlength="16" pattern="[A-Za-z0-9]{3,16}" autocapitalize="characters" autocomplete="off" required placeholder="MAYO2026"></label><div class="promotion-rule-grid"><label class="dialog-label">Entra en circulación<input type="datetime-local" name="start" min="${dateTimeLocalValue(new Date(Date.now() + 5 * 60000))}" value="${dateTimeLocalValue(initialStart)}" required></label><label class="dialog-label">Caduca<input type="datetime-local" name="end" min="${dateTimeLocalValue(new Date(initialStart.getTime() + 20 * 60000))}" value="${dateTimeLocalValue(initialEnd)}" required></label></div><p class="meta">El inicio debe estar al menos cinco minutos en el futuro y el código debe durar al menos veinte minutos. El nombre, el código y las fechas no se pueden editar después.</p><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-code>Cancelar</button><button type="submit" class="btn primary">Crear código</button></div></form>`;
-    const start = d.querySelector('[name="start"]'); const end = d.querySelector('[name="end"]');
+    d.innerHTML = `<form method="dialog"><div class="panel-title">Generar código de promoción</div><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Campaña de mayo"></label><label class="dialog-label">Código<input name="code" minlength="3" maxlength="16" pattern="[A-Za-z0-9]{3,16}" autocapitalize="characters" autocomplete="off" required placeholder="MAYO2026"><span class="promotion-code-format" data-code-format role="status">El código debe tener entre 3 y 16 caracteres: solo letras de la A a la Z y números del 0 al 9. No uses espacios, tildes ni símbolos. No distingue mayúsculas de minúsculas.</span></label><div class="promotion-rule-grid">${promotionDateTimeField("start", "Entra en circulación")}${promotionDateTimeField("end", "Caduca")}</div><p class="meta">El inicio debe estar al menos cinco minutos en el futuro y el código debe durar al menos veinte minutos. El nombre, el código y las fechas no se pueden editar después.</p><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-code>Cancelar</button><button type="submit" class="btn primary" disabled>Crear código</button></div></form>`;
+    const form = d.querySelector("form"); const nameInput = form.elements.name; const codeInput = form.elements.code;
+    const start = form.elements.start; const end = form.elements.end; const submit = form.querySelector('button[type="submit"]');
+    const codeFormat = d.querySelector("[data-code-format]");
+    const codePattern = /^[A-Za-z0-9]{3,16}$/;
+    const refreshValidity = () => {
+      const validCode = codePattern.test(codeInput.value);
+      codeInput.setAttribute("aria-invalid", codeInput.value && !validCode ? "true" : "false");
+      codeFormat.classList.toggle("is-valid", validCode);
+      codeFormat.classList.toggle("is-invalid", Boolean(codeInput.value) && !validCode);
+      const startsAt = new Date(start.value);
+      const endsAt = new Date(end.value);
+      const minStart = new Date(Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000);
+      submit.disabled = !(nameInput.value.trim() && validCode && Number.isFinite(startsAt.getTime()) && startsAt >= minStart && Number.isFinite(endsAt.getTime()) && endsAt >= new Date(startsAt.getTime() + 20 * 60000));
+    };
     const adjust = () => {
       const minStart = new Date(Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000); start.min = dateTimeLocalValue(minStart);
       if (!start.value || new Date(start.value) < minStart) start.value = dateTimeLocalValue(minStart);
       const minEnd = new Date(new Date(start.value).getTime() + 20 * 60000); end.min = dateTimeLocalValue(minEnd);
       if (!end.value || new Date(end.value) < minEnd) end.value = dateTimeLocalValue(minEnd);
+      d.querySelectorAll("[data-promotion-date-label]").forEach((label) => {
+        const field = label.closest(".promotion-date-field")?.querySelector("[data-promotion-date-value]");
+        const value = field?.value ? new Date(field.value) : null;
+        label.textContent = value && Number.isFinite(value.getTime()) ? value.toLocaleString("es-PE", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "Elige fecha y hora";
+      });
+      refreshValidity();
+    };
+    const minimumFor = (field) => {
+      const minStart = new Date(Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000);
+      if (field === end) return new Date(Math.max(new Date(start.value).getTime() || minStart.getTime(), minStart.getTime()) + 20 * 60000);
+      return minStart;
+    };
+    const openDatePicker = (field) => {
+      const minValue = minimumFor(field);
+      const current = field.value ? new Date(field.value) : null;
+      let selected = current && current >= minValue ? new Date(current) : new Date(minValue);
+      let month = new Date(selected.getFullYear(), selected.getMonth(), 1);
+      const picker = document.createElement("dialog");
+      picker.className = "promotion-datetime-picker";
+      const drawPicker = () => {
+        const boundary = minimumFor(field);
+        if (selected < boundary) { selected = new Date(boundary); month = new Date(selected.getFullYear(), selected.getMonth(), 1); }
+        const year = month.getFullYear(); const monthIndex = month.getMonth();
+        const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
+        const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+        const monthName = new Date(year, monthIndex, 1).toLocaleDateString("es-PE", { month: "long", year: "numeric" });
+        const weekdays = ["L", "M", "X", "J", "V", "S", "D"];
+        const dayButtons = Array.from({ length: firstWeekday + daysInMonth }, (_, index) => {
+          if (index < firstWeekday) return '<span class="promotion-date-empty" aria-hidden="true"></span>';
+          const day = index - firstWeekday + 1; const dayDate = new Date(year, monthIndex, day);
+          const disabled = new Date(year, monthIndex, day, 23, 59) < boundary;
+          const active = selected.getFullYear() === year && selected.getMonth() === monthIndex && selected.getDate() === day;
+          const today = new Date().toDateString() === dayDate.toDateString();
+          return `<button type="button" class="promotion-date-day ${active ? "selected" : ""} ${today ? "today" : ""}" data-promotion-day="${day}" ${disabled ? "disabled" : ""} aria-pressed="${active}">${day}</button>`;
+        }).join("");
+        const sameMinDay = selected.toDateString() === boundary.toDateString();
+        const hours = Array.from({ length: 24 }, (_, hour) => hour).filter((hour) => !sameMinDay || hour >= boundary.getHours()).map((hour) => `<option value="${hour}" ${selected.getHours() === hour ? "selected" : ""}>${String(hour).padStart(2, "0")}</option>`).join("");
+        const minutes = Array.from({ length: 60 }, (_, minute) => minute).filter((minute) => !sameMinDay || selected.getHours() !== boundary.getHours() || minute >= boundary.getMinutes()).map((minute) => `<option value="${minute}" ${selected.getMinutes() === minute ? "selected" : ""}>${String(minute).padStart(2, "0")}</option>`).join("");
+        picker.innerHTML = `<div class="promotion-datetime-head"><div><span class="eyebrow">Seleccionar</span><h2>${esc(field === start ? "Entra en circulación" : "Caduca")}</h2></div><button type="button" class="icon" data-date-picker-close aria-label="Cerrar selector">×</button></div><div class="promotion-date-calendar"><div class="promotion-date-month"><button type="button" data-month-step="-1" aria-label="Mes anterior">‹</button><strong>${esc(monthName.charAt(0).toLocaleUpperCase("es-PE") + monthName.slice(1))}</strong><button type="button" data-month-step="1" aria-label="Mes siguiente">›</button></div><div class="promotion-date-grid">${weekdays.map((day) => `<span class="promotion-date-weekday">${day}</span>`).join("")}${dayButtons}</div></div><div class="promotion-date-time"><label>Hora<select data-promotion-hour>${hours}</select></label><label>Minuto<select data-promotion-minute>${minutes}</select></label></div><p class="promotion-date-minimum">Disponible desde ${esc(boundary.toLocaleString("es-PE", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }))}</p><div class="promotion-date-actions"><button type="button" class="btn secondary" data-date-picker-cancel>Cancelar</button><button type="button" class="btn primary" data-date-picker-apply>Usar fecha</button></div>`;
+        picker.querySelector("[data-date-picker-close]").onclick = () => picker.close();
+        picker.querySelector("[data-date-picker-cancel]").onclick = () => picker.close();
+        picker.querySelectorAll("[data-month-step]").forEach((button) => button.onclick = () => { month = new Date(year, monthIndex + Number(button.dataset.monthStep), 1); const day = Math.min(selected.getDate(), new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()); selected = new Date(month.getFullYear(), month.getMonth(), day, selected.getHours(), selected.getMinutes()); drawPicker(); });
+        picker.querySelectorAll("[data-promotion-day]").forEach((button) => button.onclick = () => { selected.setDate(Number(button.dataset.promotionDay)); drawPicker(); });
+        picker.querySelector("[data-promotion-hour]").onchange = (event) => { selected.setHours(Number(event.target.value)); drawPicker(); };
+        picker.querySelector("[data-promotion-minute]").onchange = (event) => { selected.setMinutes(Number(event.target.value)); drawPicker(); };
+        picker.querySelector("[data-date-picker-apply]").onclick = () => {
+          selected.setSeconds(0, 0);
+          if (selected < minimumFor(field)) { selected = new Date(minimumFor(field)); drawPicker(); return; }
+          field.value = dateTimeLocalValue(selected);
+          field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
+          adjust(); picker.close();
+        };
+      };
+      drawPicker(); document.body.append(picker); picker.showModal();
+      const pickerTimer = setInterval(() => { if (picker.open && selected < minimumFor(field)) drawPicker(); }, 15000);
+      picker.addEventListener("close", () => { clearInterval(pickerTimer); picker.remove(); }, { once: true });
     };
     const timer = setInterval(adjust, 15000);
+    d.querySelectorAll("[data-promotion-date-trigger]").forEach((button) => {
+      const field = button.closest(".promotion-date-field")?.querySelector("[data-promotion-date-value]");
+      if (field) button.addEventListener("click", () => openDatePicker(field));
+    });
     start.addEventListener("change", adjust);
+    end.addEventListener("change", refreshValidity);
+    nameInput.addEventListener("input", refreshValidity);
+    codeInput.addEventListener("input", refreshValidity);
     d.querySelector("[data-cancel-code]").onclick = () => d.close();
-    d.querySelector("form").onsubmit = async (event) => {
+    form.onsubmit = async (event) => {
       event.preventDefault(); adjust();
-      const values = new FormData(event.currentTarget); const name = String(values.get("name") || "").trim(); const code = String(values.get("code") || "").trim().toUpperCase();
+      const values = new FormData(event.currentTarget); const name = String(values.get("name") || "").trim(); const rawCode = String(values.get("code") || ""); const code = rawCode.toUpperCase();
       const startsAt = new Date(String(values.get("start") || "")); const endsAt = new Date(String(values.get("end") || "")); const errorBox = d.querySelector(".password-error");
-      if (!name || !/^[A-Z0-9]{3,16}$/.test(code)) { errorBox.textContent = "El código requiere entre 3 y 16 letras o números, sin espacios ni símbolos."; return; }
+      if (!name || !codePattern.test(rawCode)) { errorBox.textContent = "Completa el nombre y escribe un código de 3 a 16 caracteres, solo con letras de la A a la Z y números del 0 al 9."; refreshValidity(); return; }
       if (!Number.isFinite(startsAt.getTime()) || startsAt.getTime() < Math.ceil((Date.now() + 5 * 60000 + 1) / 60000) * 60000 || !Number.isFinite(endsAt.getTime()) || endsAt.getTime() < startsAt.getTime() + 20 * 60000) { errorBox.textContent = "Revisa el inicio y la caducidad del código."; return; }
-      const submit = d.querySelector('button[type="submit"]'); submit.disabled = true;
+      submit.disabled = true;
       const { error } = await supabase.rpc("create_catalog_promotion_code", { p_name: name, p_code: code, p_starts_at: startsAt.toISOString(), p_ends_at: endsAt.toISOString() });
       if (error) { submit.disabled = false; errorBox.textContent = explainOrderOperationError(error) || "No se pudo crear el código."; return; }
       d.close(); await loadCatalog(); toast("Código creado.");
     };
+    adjust();
     document.body.appendChild(d); d.showModal();
     d.addEventListener("close", () => { clearInterval(timer); d.remove(); });
   }
