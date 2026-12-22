@@ -2235,7 +2235,7 @@ export default function createOrderFlow({
       return `<div class="promotion-rule-card"><label class="dialog-label">Tipo de beneficio<select name="get_type"><option value="bundle" ${builder.get === "bundle" ? "selected" : ""}>Producto o tupla a precio especial</option><option value="discount_all" ${builder.get === "discount_all" ? "selected" : ""}>Descuento global</option><option value="discount_each" ${builder.get === "discount_each" ? "selected" : ""}>Descuento por producto</option></select></label></div>${get}`;
     };
     const storedRuleInputs = () => [...builder.values.entries()]
-      .filter(([name]) => name.startsWith("condition_") || (builder.primaryCondition && /^(cart_threshold|fixed_|buy_)/.test(name)))
+      .filter(([name]) => name.startsWith("condition_") || (builder.primaryCondition && /^(cart_threshold|fixed_(product$|variant_|qty_|addon_)|buy_)/.test(name)))
       .flatMap(([name, raw]) => (Array.isArray(raw) ? raw : [raw]).map((value) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`)).join("");
     const conditionSummary = (type, index) => {
       const prefix = `condition_${index}`;
@@ -2261,7 +2261,7 @@ export default function createOrderFlow({
       const modal = document.createElement("dialog");
       modal.className = "password-dialog entity-dialog promotion-condition-dialog";
       const raw = primary ? primaryConditionHtml() : conditionHtml(type, index).replace(/<div class="promotion-rule-card-head">[\s\S]*?<\/div>/, "");
-      modal.innerHTML = `<form method="dialog"><div class="panel-title">${primary ? ({cartwide:"Cart Wide",fixed_bundle:"Tupla específica de productos",bcgc:"Compra cierta, recibe cierta (BCG C)"}[type]) : ({coupon:"Cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type])}</div><div class="promotion-condition-dialog-body">${raw}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-condition-close>Cerrar</button><button type="submit" class="btn primary">Guardar</button></div></form>`;
+      modal.innerHTML = `<form method="dialog"><div class="panel-title">${primary ? ({cartwide:"Cart Wide",fixed_bundle:"Tupla específica de productos",bcgc:"Compra cierta, recibe cierta (BCGC)"}[type]) : ({coupon:"Cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type])}</div><div class="promotion-condition-dialog-body">${raw}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-condition-close>Cerrar</button><button type="submit" class="btn primary">Guardar</button></div></form>`;
       document.body.append(modal);
       const form = modal.querySelector("form");
       for (const field of form.querySelectorAll("[name]")) {
