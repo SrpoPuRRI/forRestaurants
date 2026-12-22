@@ -328,7 +328,7 @@ begin
   return new;
 end; $$;
 drop trigger if exists open_orders_guard_catalog_items on public.open_orders;
-create trigger open_orders_guard_catalog_items before insert or update of items on public.open_orders when(new.status='open') execute function public.guard_open_order_catalog_items();
+create trigger open_orders_guard_catalog_items before insert or update of items on public.open_orders for each row when(new.status='open') execute function public.guard_open_order_catalog_items();
 
 create or replace function public.guard_catalog_feature_shutdown()
 returns trigger language plpgsql security definer set search_path='' as $$
