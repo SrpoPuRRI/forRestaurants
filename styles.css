@@ -3118,3 +3118,4 @@ body.connection-blocked{overflow:hidden}
 @media(max-width:900px){.catalog-promotion-dialog .promotion-editor-basics>.dialog-actions{order:5;justify-content:flex-end}}
 
 @media(min-width:901px){.catalog-promotion-dialog .promotion-editor-basics{margin-top:-13px}.catalog-promotion-dialog .promotion-editor-basics>.dialog-label{margin:0}}
+@media(min-width:901px){.catalog-promotion-dialog .promotion-editor-basics input[name="name"]{min-height:80px}}
