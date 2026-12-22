@@ -2231,7 +2231,8 @@ export default function createOrderFlow({
         }
       }
     }
-    const availableCodes = data.promotionCodes.filter((code) => code.active && Date.parse(code.ends_at) > Date.now());
+    const now = Date.now();
+    const availableCodes = data.promotionCodes.filter((code) => code.active && Date.parse(code.starts_at) <= now && Date.parse(code.ends_at) > now);
     const capture = () => {
       const form = d.querySelector("form");
       if (!form) return;
