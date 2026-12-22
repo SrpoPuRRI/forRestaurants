@@ -132,3 +132,11 @@ La migración `202612230005_catalog_retention_and_open_order_guards.sql` impleme
 - Los switches Agregados y Promociones son acciones inmediatas e independientes del botón general Guardar cambios. Cada switch llama a su RPC y solo cambia visualmente después de que el servidor acepta el cambio; si hay dependencias en pedidos abiertos, conserva el estado anterior y muestra el motivo. Los botones de eliminar también piden confirmación y la RPC detiene la eliminación si hay un pedido abierto que use ese objeto.
 - Los cambios de pedido abierto y de configuración se serializan con las operaciones del catálogo. La base vuelve a validar disponibilidad y vínculos para evitar que el pedido se guarde durante el apagado o borrado.
 - Una promoción que sirva de variante base a otra promoción no se puede eliminar hasta resolver esa dependencia.
+
+### Editor de promociones (estructura actual)
+
+El editor presenta un selector único de condiciones agrupado visualmente por **Primarias**, **Secundarias** y **Cupón**. Solo se admite una condición primaria por promoción; se pueden combinar condiciones secundarias y un cupón mediante AND. La condición arbitraria es exclusiva y oculta el selector de condiciones. Cada condición se representa en una tarjeta con acciones para ver, editar o quitarla.
+
+La consecuencia se configura en su propia pestaña y admite una sola tarjeta. El guardado requiere nombre, una condición primaria/secundaria o condición arbitraria, y una consecuencia configurada. La nota para el equipo es opcional. El límite individual se ajusta entre 1 y 5 usos por pedido; el límite global del restaurante conserva su escala independiente de 1–5 e Ilimitado.
+
+La interfaz conserva el contrato actual del motor: `rule.conditions` almacena las condiciones secundarias, el cupón y la condición arbitraria; `rule.primary` almacena el tipo primario, los datos que lo califican y la configuración del resultado. La UI separa condición y consecuencia, aunque el modelo persistido las mantiene juntas para que los RPC existentes puedan evaluarlas. La migración `202612240002_promotion_editor_cards_and_limits.sql` limita en base de datos `max_claims_per_order` a 1–5.
