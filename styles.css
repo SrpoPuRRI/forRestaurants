@@ -3196,6 +3196,10 @@ body.connection-blocked{overflow:hidden}
 :root[data-theme="light"] .promotion-date-time select{color-scheme:light}
 .promotion-date-minimum{margin:9px 1px 0;color:var(--muted);font-size:10px;line-height:1.45}
 .promotion-date-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.promotion-clock-picker{width:min(340px,calc(100vw - 24px));max-width:340px}
+.promotion-clock-preview{display:flex;align-items:center;justify-content:center;gap:5px;min-height:88px;margin:3px 0 14px;border:1px solid var(--line);border-radius:13px;background:color-mix(in srgb,var(--white) 92%,var(--coffee) 8%);font:700 42px Manrope;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.promotion-clock-preview span{color:var(--coffee);opacity:.72}
+.promotion-clock-picker .promotion-date-time{margin-top:0}
 @media(max-width:480px){.promotion-condition-dialog{padding:14px}.promotion-datetime-picker{padding:13px}.promotion-date-calendar{padding:8px}.promotion-date-grid{gap:3px}.promotion-date-day,.promotion-date-empty{border-radius:7px}}
 .promotion-coupon-list{display:grid;gap:8px;max-height:45dvh;overflow:auto;overscroll-behavior:contain}
 .promotion-coupon-choice{display:flex;align-items:center;gap:10px;cursor:pointer}

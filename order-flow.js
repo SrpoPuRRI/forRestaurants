@@ -2265,7 +2265,7 @@ export default function createOrderFlow({
       if (type === "coupon") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lista de cupones activos</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div>${availableCodes.length ? `<div class="promotion-coupon-list">${availableCodes.map((code) => `<label class="promotion-coupon-choice"><input type="radio" name="${prefix}_code" value="${esc(code.id)}" required><span><strong>${esc(code.name)}</strong><small>Código: ${esc(code.code)} · Caduca: ${esc(new Date(code.ends_at).toLocaleString("es-PE"))}</small></span></label>`).join("")}</div>` : '<p class="meta">No hay cupones activos o programados. Crea uno en la pestaña Código de Promoción para usar esta condición.</p>'}</article>`;
       if (type === "period") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Periodo de vigencia</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid promotion-period-fields">${promotionDateTimeField(`${prefix}_start`, "Desde")}${promotionDateTimeField(`${prefix}_end`, "Caduca")}</div><p class="meta">El inicio debe quedar al menos cinco minutos en el futuro. La caducidad debe estar veinte minutos después como mínimo.</p></article>`;
       if (type === "weekday") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Día de la semana</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-weekday-list">${[[0,"Domingo"],[1,"Lunes"],[2,"Martes"],[3,"Miércoles"],[4,"Jueves"],[5,"Viernes"],[6,"Sábado"]].map(([day,name]) => `<label><input type="checkbox" name="${prefix}_day" value="${day}">${name}</label>`).join("")}</div></article>`;
-      if (type === "daily_window") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lapso diario</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid"><label class="dialog-label">Desde<input type="time" name="${prefix}_start" required></label><label class="dialog-label">Hasta<input type="time" name="${prefix}_end" required></label></div><p class="meta">Este lapso se evalúa todos los días y puede combinarse con días de semana.</p></article>`;
+      if (type === "daily_window") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lapso diario</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid promotion-period-fields">${promotionClockTimeField(`${prefix}_start`, "Desde")}${promotionClockTimeField(`${prefix}_end`, "Hasta")}</div><p class="meta">Este lapso se evalúa todos los días y puede combinarse con días de semana. Puedes elegir cualquier hora y minuto.</p></article>`;
       return "";
     };
     const primaryConditionHtml = () => {
@@ -2322,6 +2322,38 @@ export default function createOrderFlow({
         else field.value = saved;
       }
       const dateFields = type === "period" ? [...form.querySelectorAll("[data-promotion-date-value]")] : [];
+      const clockFields = type === "daily_window" ? [...form.querySelectorAll("[data-promotion-clock-value]")] : [];
+      const refreshClockLabel = (field) => {
+        const label = field.closest(".promotion-date-field")?.querySelector("[data-promotion-clock-label]");
+        if (label) label.textContent = /^\d{2}:\d{2}$/.test(field.value) ? field.value : "Elige hora";
+      };
+      clockFields.forEach(refreshClockLabel);
+      const openClockPicker = (field) => {
+        const isStart = field.name.endsWith("_start");
+        const [rawHour, rawMinute] = /^\d{2}:\d{2}$/.test(field.value) ? field.value.split(":").map(Number) : (isStart ? [9, 0] : [17, 0]);
+        let selectedHour = rawHour;
+        let selectedMinute = rawMinute;
+        const picker = document.createElement("dialog");
+        picker.className = "promotion-datetime-picker promotion-clock-picker";
+        const drawClockPicker = () => {
+          picker.innerHTML = `<div class="promotion-datetime-head"><div><span class="eyebrow">Lapso diario</span><h2>${esc(field.closest(".promotion-date-field")?.querySelector("span")?.textContent || "Hora")}</h2></div><button type="button" class="icon" data-clock-close aria-label="Cerrar selector">×</button></div><div class="promotion-clock-preview" aria-live="polite">${String(selectedHour).padStart(2, "0")}<span>:</span>${String(selectedMinute).padStart(2, "0")}</div><div class="promotion-date-time"><label>Hora<select data-clock-hour>${Array.from({ length: 24 }, (_, hour) => `<option value="${hour}" ${hour === selectedHour ? "selected" : ""}>${String(hour).padStart(2, "0")}</option>`).join("")}</select></label><label>Minuto<select data-clock-minute>${Array.from({ length: 60 }, (_, minute) => `<option value="${minute}" ${minute === selectedMinute ? "selected" : ""}>${String(minute).padStart(2, "0")}</option>`).join("")}</select></label></div><p class="promotion-date-minimum">Todos los minutos están disponibles. Este horario se aplica cada día.</p><div class="promotion-date-actions"><button type="button" class="btn secondary" data-clock-cancel>Cancelar</button><button type="button" class="btn primary" data-clock-apply>Usar hora</button></div>`;
+          picker.querySelector("[data-clock-close]").onclick = () => picker.close();
+          picker.querySelector("[data-clock-cancel]").onclick = () => picker.close();
+          picker.querySelector("[data-clock-hour]").onchange = (event) => { selectedHour = Number(event.target.value); drawClockPicker(); };
+          picker.querySelector("[data-clock-minute]").onchange = (event) => { selectedMinute = Number(event.target.value); drawClockPicker(); };
+          picker.querySelector("[data-clock-apply]").onclick = () => {
+            field.value = `${String(selectedHour).padStart(2, "0")}:${String(selectedMinute).padStart(2, "0")}`;
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+            refreshClockLabel(field); syncConditionSave(); picker.close();
+          };
+        };
+        drawClockPicker();
+        document.body.append(picker);
+        picker.showModal();
+        picker.addEventListener("close", () => picker.remove(), { once: true });
+      };
+      clockFields.forEach((field) => field.closest(".promotion-date-field")?.querySelector("[data-promotion-clock-trigger]")?.addEventListener("click", () => openClockPicker(field)));
       const dateValue = (field) => field?.value ? new Date(field.value) : null;
       const minimumFor = (field) => {
         if (field.name.endsWith("_end")) {
@@ -2431,7 +2463,11 @@ export default function createOrderFlow({
           const end = dateValue(form.querySelector('[data-promotion-date-value][name$="_end"]'));
           if (!start || !end || start < minimumFor(form.querySelector('[data-promotion-date-value][name$="_start"]')) || end < new Date(start.getTime() + 20 * 60000)) complete = false;
         }
-        if (type === "daily_window" && form.querySelector('[name$="_start"]')?.value === form.querySelector('[name$="_end"]')?.value) complete = false;
+        if (type === "daily_window") {
+          const start = form.querySelector('[data-promotion-clock-value][name$="_start"]')?.value || "";
+          const end = form.querySelector('[data-promotion-clock-value][name$="_end"]')?.value || "";
+          if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || start === end) complete = false;
+        }
         if (primary && type === "cartwide" && Number(form.elements.cart_threshold?.value) <= 0) complete = false;
         if (primary && type === "fixed_bundle") {
           const items = [...form.querySelectorAll('[name="fixed_product"]:checked')];
@@ -2492,7 +2528,7 @@ export default function createOrderFlow({
         const picker = document.createElement("dialog");
         picker.className = "password-dialog entity-dialog promotion-condition-picker";
         const option = (label, type, primary = false, disabled = false) => `<button type="button" data-picker-type="${type}" data-picker-primary="${primary}" ${disabled ? "disabled" : ""}>${label}</button>`;
-        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Primarias</strong><small>Solo puedes elegir una; es compatible con secundarias y cupón.</small>${option("Compra ciertos ítems, recibe ciertos ítems","bcgc",true,builder.primaryCondition)}${option("Monto específico del total del carrito","cartwide",true,builder.primaryCondition)}${option("Tupla específica de productos","fixed_bundle",true,builder.primaryCondition)}</section><section><strong>Secundarias</strong><small>Puedes combinar varias entre sí y con una primaria y un cupón.</small>${option("Periodo de vigencia","period")}${option("Día de la semana","weekday")}${option("Lapso diario","daily_window")}${option("Canal de venta · Próximamente","channel",false,true)}</section><section><strong>Cupón</strong>${option("Por cupón","coupon",false,builder.conditions.includes("coupon"))}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
+        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Primarias</strong><small>Solo puedes elegir una; es compatible con secundarias y cupón.</small>${option("Compra ciertos ítems, recibe ciertos ítems","bcgc",true,builder.primaryCondition)}${option("Monto específico del total del carrito","cartwide",true,builder.primaryCondition)}${option("Tupla específica de productos","fixed_bundle",true,builder.primaryCondition)}</section><section><strong>Secundarias</strong><small>Puedes combinar varias entre sí y con una primaria y un cupón.</small>${option("Periodo de vigencia","period",false,builder.conditions.includes("period"))}${option("Día de la semana","weekday",false,builder.conditions.includes("weekday"))}${option("Lapso diario","daily_window",false,builder.conditions.includes("daily_window"))}${option("Canal de venta · Próximamente","channel",false,true)}</section><section><strong>Cupón</strong>${option("Por cupón","coupon",false,builder.conditions.includes("coupon"))}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
         document.body.append(picker);
         picker.querySelector(".promotion-picker-close").onclick = () => picker.close();
         picker.querySelectorAll("[data-picker-type]").forEach((button) => button.onclick = () => {
@@ -3732,6 +3768,10 @@ export default function createOrderFlow({
 
   function promotionDateTimeField(name, label) {
     return `<label class="dialog-label promotion-date-field"><span>${esc(label)}</span><input type="hidden" name="${esc(name)}" data-promotion-date-value><button type="button" class="promotion-date-trigger" data-promotion-date-trigger aria-haspopup="dialog"><span data-promotion-date-label>Elige fecha y hora</span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17"/></svg></button></label>`;
+  }
+
+  function promotionClockTimeField(name, label) {
+    return `<label class="dialog-label promotion-date-field"><span>${esc(label)}</span><input type="hidden" name="${esc(name)}" data-promotion-clock-value><button type="button" class="promotion-date-trigger" data-promotion-clock-trigger aria-haspopup="dialog"><span data-promotion-clock-label>Elige hora</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></button></label>`;
   }
 
   // Obtiene los productos relacionados con un agregado.
