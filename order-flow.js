@@ -2213,7 +2213,7 @@ export default function createOrderFlow({
     const conditionHtml = (type, index) => {
       const prefix = `condition_${index}`;
       if (type === "arbitrary") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Autorización arbitraria</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><p class="meta">Anula las demás condiciones. Al aplicar en un pedido, se pedirá la contraseña del administrador y el pedido pagado conservará quién autorizó la excepción.</p></article>`;
-      if (type === "coupon") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Por cupón</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><label class="dialog-label">Código requerido<select name="${prefix}_code" required><option value="">Seleccionar código</option>${availableCodes.map((code) => `<option value="${esc(code.id)}">${esc(code.name)} · ${esc(code.code)}</option>`).join("")}</select></label>${availableCodes.length ? "" : '<p class="meta">Crea primero un código vigente o programado en la pestaña Código de Promoción.</p>'}</article>`;
+      if (type === "coupon") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lista de cupones activos</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div>${availableCodes.length ? `<div class="promotion-coupon-list">${availableCodes.map((code) => `<label class="promotion-coupon-choice"><input type="radio" name="${prefix}_code" value="${esc(code.id)}" required><span><strong>${esc(code.name)}</strong><small>Código: ${esc(code.code)} · Caduca: ${esc(new Date(code.ends_at).toLocaleString("es-PE"))}</small></span></label>`).join("")}</div>` : '<p class="meta">No hay cupones activos o programados. Crea uno en la pestaña Código de Promoción para usar esta condición.</p>'}</article>`;
       if (type === "period") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Periodo de vigencia</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid"><label class="dialog-label">Desde<input type="datetime-local" name="${prefix}_start" required></label><label class="dialog-label">Caduca<input type="datetime-local" name="${prefix}_end" required></label></div><p class="meta">El inicio debe estar al menos cinco minutos en el futuro; la caducidad, al menos veinte minutos después del inicio.</p></article>`;
       if (type === "weekday") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Día de la semana</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-weekday-list">${[[0,"Domingo"],[1,"Lunes"],[2,"Martes"],[3,"Miércoles"],[4,"Jueves"],[5,"Viernes"],[6,"Sábado"]].map(([day,name]) => `<label><input type="checkbox" name="${prefix}_day" value="${day}">${name}</label>`).join("")}</div></article>`;
       if (type === "daily_window") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lapso diario</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid"><label class="dialog-label">Desde<input type="time" name="${prefix}_start" required></label><label class="dialog-label">Hasta<input type="time" name="${prefix}_end" required></label></div><p class="meta">Este lapso se evalúa todos los días y puede combinarse con días de semana.</p></article>`;
@@ -2256,7 +2256,7 @@ export default function createOrderFlow({
         else builder.values.set(field.name, field.value);
       }
     };
-    const openConditionConfig = (type, index = builder.conditions.length, primary = false) => {
+    const openConditionConfig = (type, index = builder.conditions.length, primary = false, onSaved = null) => {
       const previousPrimary = builder.primary;
       const editingExisting = !primary && index < builder.conditions.length;
       if (primary) builder.primary = type;
@@ -2286,11 +2286,32 @@ export default function createOrderFlow({
       adjustPeriod();
       form.querySelector('[name$="_start"]')?.addEventListener("change", adjustPeriod);
       const conditionTimer = setInterval(adjustPeriod, 15000);
+      const syncConditionSave = () => {
+        const save = form.querySelector('button[type="submit"]');
+        let complete = form.checkValidity();
+        if (type === "coupon" && !form.querySelector('[name$="_code"]:checked')) complete = false;
+        if (type === "weekday" && !form.querySelector('[name$="_day"]:checked')) complete = false;
+        if (type === "daily_window" && form.querySelector('[name$="_start"]')?.value === form.querySelector('[name$="_end"]')?.value) complete = false;
+        if (primary && type === "cartwide" && Number(form.elements.cart_threshold?.value) <= 0) complete = false;
+        if (primary && type === "fixed_bundle") {
+          const items = [...form.querySelectorAll('[name="fixed_product"]:checked')];
+          if (!items.length || items.some((item) => !item.closest("[data-promo-product-row]")?.querySelector("select")?.value)) complete = false;
+        }
+        if (primary && type === "bcgc") {
+          const items = [...form.querySelectorAll('[name="buy_product"]:checked')];
+          if (!items.length || items.some((item) => { const row = item.closest("[data-promo-product-row]"); return Number(row?.querySelector('[name^="buy_min_"]')?.value) < 1 || Number(row?.querySelector('[name^="buy_max_"]')?.value) < Number(row?.querySelector('[name^="buy_min_"]')?.value); })) complete = false;
+        }
+        if (save) save.disabled = !complete;
+      };
+      form.addEventListener("input", syncConditionSave);
+      form.addEventListener("change", syncConditionSave);
+      syncConditionSave();
       modal.querySelector("[data-condition-close]").onclick = () => modal.close();
       form.onsubmit = (event) => {
         event.preventDefault();
         const error = modal.querySelector(".password-error");
         if (!form.checkValidity()) { form.reportValidity(); return; }
+        if (type === "coupon" && !form.querySelector('[name$="_code"]:checked')) { error.textContent = "Selecciona un cupón activo para continuar."; return; }
         if (type === "weekday" && !form.querySelector('[name$="_day"]:checked')) { error.textContent = "Elige al menos un día de la semana."; return; }
         if (type === "period") {
           const start = new Date(form.querySelector('[name$="_start"]').value);
@@ -2311,7 +2332,7 @@ export default function createOrderFlow({
         saveEditorFields(form);
         if (primary) { builder.primary = type; builder.primaryCondition = true; if (previousPrimary !== type) builder.consequenceSelected = false; }
         else if (!editingExisting) builder.conditions.push(type);
-        modal.close(); draw();
+        modal.close(); draw(); onSaved?.();
       };
       modal.addEventListener("close", () => { clearInterval(conditionTimer); if (primary && !builder.primaryCondition) builder.primary = previousPrimary; modal.remove(); }, {once:true});
       modal.showModal();
@@ -2327,22 +2348,24 @@ export default function createOrderFlow({
       const conditionPanel = d.querySelector('[data-editor-panel="conditions"]');
       const consequencePanel = d.querySelector('[data-editor-panel="consequences"]');
       const arbitraryToggle = d.querySelector("[data-arbitrary-toggle]");
-      const updateMenu = (menu) => {
-        menu.innerHTML = `<strong>Primarias</strong><button type="button" data-condition-primary="bcgc" ${builder.primaryCondition ? "disabled" : ""}>Compra cierta, recibe cierta (BCGC)</button><button type="button" data-condition-primary="cartwide" ${builder.primaryCondition ? "disabled" : ""}>Cart Wide</button><button type="button" data-condition-primary="fixed_bundle" ${builder.primaryCondition ? "disabled" : ""}>Tupla específica de productos</button><strong>Secundarias</strong><button type="button" data-condition-secondary="period">Periodo de vigencia</button><button type="button" data-condition-secondary="weekday">Día de la semana</button><button type="button" data-condition-secondary="daily_window">Lapso diario</button><strong>Cupón</strong><button type="button" data-condition-secondary="coupon" ${builder.conditions.includes("coupon") ? "disabled" : ""}>Por cupón</button>`;
-        menu.querySelectorAll("[data-condition-primary]").forEach((option) => option.onclick = () => {
-          if (builder.primaryCondition) return;
-          openConditionConfig(option.dataset.conditionPrimary, 0, true);
+      const openConditionPicker = () => {
+        const picker = document.createElement("dialog");
+        picker.className = "password-dialog entity-dialog promotion-condition-picker";
+        const option = (label, type, primary = false, disabled = false) => `<button type="button" data-picker-type="${type}" data-picker-primary="${primary}" ${disabled ? "disabled" : ""}>${label}</button>`;
+        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Primarias</strong>${option("Compra cierta, recibe cierta (BCGC)","bcgc",true,builder.primaryCondition)}${option("Cart Wide","cartwide",true,builder.primaryCondition)}${option("Tupla específica de productos","fixed_bundle",true,builder.primaryCondition)}</section><section><strong>Secundarias</strong>${option("Periodo de vigencia","period")}${option("Día de la semana","weekday")}${option("Lapso diario","daily_window")}</section><section><strong>Cupón</strong>${option("Por cupón","coupon",false,builder.conditions.includes("coupon"))}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
+        document.body.append(picker);
+        picker.querySelector(".promotion-picker-close").onclick = () => picker.close();
+        picker.querySelectorAll("[data-picker-type]").forEach((button) => button.onclick = () => {
+          const type = button.dataset.pickerType; const primary = button.dataset.pickerPrimary === "true";
+          openConditionConfig(type, primary ? 0 : builder.conditions.length, primary, () => picker.close());
         });
-        menu.querySelectorAll("[data-condition-secondary]").forEach((option) => option.onclick = () => {
-          if (option.disabled) return;
-          openConditionConfig(option.dataset.conditionSecondary, builder.conditions.length, false);
-        });
+        picker.addEventListener("close", () => picker.remove(), {once:true});
+        picker.showModal();
       };
       if (conditionPanel) {
         const list = conditionPanel.querySelector("[data-condition-list]");
         const add = conditionPanel.querySelector("[data-add-condition]");
-        const menu = document.createElement("div"); menu.className = "promotion-condition-menu"; menu.hidden = true; add.after(menu); updateMenu(menu);
-        add.onclick = () => { menu.hidden = !menu.hidden; };
+        add.onclick = openConditionPicker;
         if (builder.primary && builder.primaryCondition) {
           const card = document.createElement("article"); card.className = "promotion-condition-card";
           card.innerHTML = `<div class="promotion-rule-card-head"><strong>${esc(primaryName)}</strong><span class="meta">Condición primaria</span><button type="button" class="rowaction" data-view-primary>Ver</button><button type="button" class="rowaction" data-edit-primary>Editar</button><button type="button" class="rowaction danger-action" data-remove-primary>Eliminar</button></div>${primaryConditionHtml()}`;

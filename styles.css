@@ -3141,3 +3141,19 @@ body.connection-blocked{overflow:hidden}
 .promotion-condition-dialog form{display:grid;gap:14px;max-height:calc(88dvh - 36px);overflow:auto;overscroll-behavior:contain}
 .promotion-condition-dialog .dialog-actions{position:sticky;bottom:0;display:flex;justify-content:flex-end;padding-top:10px;background:var(--white)}
 .promotion-condition-dialog .promotion-rule-card{display:grid;gap:11px;padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--white) 92%,var(--coffee) 8%)}
+.promotion-condition-picker{width:min(560px,calc(100vw - 24px));max-width:560px;max-height:min(88dvh,820px);display:grid;gap:12px;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--white);color:var(--ink);box-shadow:0 28px 100px #0008;z-index:10000}
+.promotion-condition-picker::backdrop{background:rgba(7,8,7,.68);backdrop-filter:blur(4px)}
+.promotion-condition-picker-list{display:grid;gap:11px;overflow:auto;overscroll-behavior:contain;padding:2px 3px}
+.promotion-condition-picker-list section{display:grid;gap:6px}
+.promotion-condition-picker-list section+section{padding-top:10px;border-top:1px solid var(--line)}
+.promotion-condition-picker-list section>strong{padding:2px 1px;color:var(--muted);font-size:10px;letter-spacing:.07em;text-transform:uppercase}
+.promotion-condition-picker-list button,.promotion-coupon-choice{width:100%;min-height:42px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);font:inherit;text-align:left}
+.promotion-condition-picker-list button:hover:not(:disabled),.promotion-coupon-choice:has(input:checked){border-color:var(--coffee);background:color-mix(in srgb,var(--coffee) 10%,var(--white))}
+.promotion-condition-picker-list button:disabled{opacity:.45;cursor:not-allowed}
+.promotion-picker-close{width:100%}
+.promotion-condition-dialog{z-index:10001}
+.promotion-coupon-list{display:grid;gap:8px;max-height:45dvh;overflow:auto;overscroll-behavior:contain}
+.promotion-coupon-choice{display:flex;align-items:center;gap:10px;cursor:pointer}
+.promotion-coupon-choice input{flex:none}
+.promotion-coupon-choice span{display:grid;gap:4px;min-width:0}
+.promotion-coupon-choice small{color:var(--muted);font-size:10px}
