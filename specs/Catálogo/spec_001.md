@@ -1,6 +1,6 @@
 # Black&White POS — Catálogo 001
 
-**Estado:** Motor de promociones implementado en interfaz, RPC y migración `202612240001_complete_catalog_promotions.sql`. Falta recorrer un flujo real con pedidos y datos de un restaurante antes de darlo por probado en operación.
+**Estado:** Motor y editor de promociones implementados en interfaz y RPC. La migración `202612240003_promotion_detail_edit_contract.sql` añade el snapshot independiente del detalle, elimina la pausa manual y habilita edición segura. Falta recorrer un flujo real con pedidos y datos de un restaurante antes de darlo por probado en operación.
 **Tipo:** Sección fija para todos los restaurantes.
 
 ## Propósito
@@ -23,7 +23,7 @@ Catálogo siempre está disponible. Las necesidades opcionales pueden cambiar di
 
 El acceso de **Cocinero** incluye Catálogo. Los permisos dentro de Catálogo se separan por tipo de objeto y operación:
 
-- **Promociones:** solo Admin puede crearlas, añadirlas al catálogo y deshabilitarlas. Cocinero puede abrir la sección y consultar sus datos, pero no cambiar su estado ni administrarlas. La lectura de promociones no concede permiso para modificarlas.
+- **Promociones:** Admin puede crearlas, verlas, editarlas y eliminarlas. El resto del personal con acceso a Catálogo puede ver el detalle; no puede crear, editar ni eliminar. Las promociones no tienen acción de pausa o desactivación. Una promoción Invalidada solo se puede consultar y eliminar.
 - **Clasificación:** Cocinero y cualquier otra cuenta de personal que tenga acceso efectivo a Catálogo pueden crear, editar y eliminar categorías, etiquetas y sus relaciones de clasificación. Esto incluye clasificar los productos de comida. Admin conserva estas facultades.
 - **Productos y precios:** el personal no puede crear ni eliminar productos, ni editar precios de productos, variantes, agregados o promociones. El personal tampoco obtiene permiso de gestión de productos por poder clasificar o cambiar stock. Los demás campos editables de producto no quedan autorizados por esta regla.
 - **Disponibilidad de stock:** el personal con acceso a Catálogo puede marcar como fuera de stock y volver a marcar disponible cualquier elemento que el POS exponga como vendible (producto, variante o agregado). Admin conserva la administración completa.
@@ -84,7 +84,7 @@ Para fechas de vigencia, el inicio debe estar al menos cinco minutos después de
 
 ### Evaluación en pedido y presentación
 
-Cuando se agregan productos o cambian las líneas (agregar, quitar, editar cantidad, variante o agregados), el flujo evalúa las promociones activas del restaurante contra el pedido actual. Si ninguna condición se cumple o no queda cupo individual/global, no aparece la acción de promociones. Si hay al menos una reclamable, aparece un botón compacto con SVG de porcentaje a la izquierda del botón de notas del pedido. Al abrirlo se muestra una lista de las promociones que el pedido puede reclamar, con su composición completa de condiciones y consecuencias y una acción **Aplicar promoción** para cada una.
+Cuando se agregan productos o cambian las líneas (agregar, quitar, editar cantidad, variante o agregados), el flujo evalúa las promociones del restaurante contra el pedido actual. Si ninguna condición se cumple o no queda cupo individual/global, no aparece la acción de promociones. Si hay al menos una reclamable, aparece un botón compacto con SVG de porcentaje a la izquierda del botón de notas del pedido. Al abrirlo se muestra una lista de las promociones que el pedido puede reclamar. Cada tarjeta ofrece solo **Ver detalle** y **Aplicar**. Ver detalle abre una interfaz compartida con Catálogo y muestra el mismo contenido completo, incluida la composición de condiciones y consecuencias y la aclaración del Admin. Aplicar vuelve a comprobar las reglas y dependencias en el servidor.
 
 Cada promoción tiene una nota aclaratoria editable por Admin. Su placeholder es: «Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama». En la lista de promociones, junto con el resumen generado por el sistema de condiciones y consecuencias, se muestra esta aclaración. En la vista de Cocinero o Mesero, si está vacía se muestra «No hay aclaraciones puntuales»; si tiene texto se muestra el texto del Admin. La nota orienta a los colaboradores y no cambia el cálculo ni las condiciones.
 
@@ -101,7 +101,17 @@ La columna JSON del restaurante contiene la proyección de los códigos activos 
 
 ### Referencias e invalidación
 
-Regla propia de Promociones: cuando un objeto referenciado se desactiva o elimina, la promoción que lo indexa pasa a **Invalidada** y no se puede aplicar. Si el objeto solo fue desactivado, reactivarlo quita la invalidación de la promoción. Si se eliminó, la promoción permanece invalidada; se elimina y se crea otra para referenciar un objeto vigente. El borrado exige confirmación y debe advertir que invalida las promociones que dependan del objeto. Esta regla se aplica en este ámbito de promociones y códigos, no se generaliza al resto del Catálogo.
+Regla propia de Promociones: cuando un objeto referenciado se desactiva o elimina, la promoción que lo indexa pasa a **Invalidada** y no se puede aplicar. Si el objeto solo fue desactivado, reactivarlo quita la invalidación de la promoción. Si se eliminó, la promoción permanece invalidada; se elimina y se crea otra para referenciar un objeto vigente. Las promociones no se desactivan manualmente: Invalidada es el único estado no aplicable y solo surge de dependencias rotas o de reglas guardadas que ya no se validan. Una promoción aplicada en un pedido abierto no se puede editar ni eliminar hasta que ese pedido se pague o cancele. El borrado de un producto, agregado o código exige confirmación y debe advertir que invalida las promociones que dependan del objeto. Esta regla se aplica en este ámbito de promociones y códigos, no se generaliza al resto del Catálogo.
+
+Cada promoción conserva `detail_snapshot`, una instantánea de nombre, aclaración, regla, límite y nombres visibles de productos, variantes, agregados y cupones. La interfaz usa esa instantánea para representar el detalle aunque una referencia ya no se pueda resolver; el motor comprueba las referencias vigentes por separado y bloquea Aplicar cuando hay una dependencia rota. El detalle no depende de que el objeto referenciado siga existiendo.
+
+### Acciones y detalle
+
+- En Catálogo, toda cuenta que pueda abrir Promociones puede abrir **Ver detalle**. Solo Admin ve **Editar** y **Eliminar**. No existe Pausar/Activar para promociones.
+- Una promoción válida permite a Admin editar nombre, aclaración, máximo por pedido, condiciones y consecuencia. El guardado revalida la regla y las dependencias en base. Si la promoción está Invalidada, Admin solo puede ver detalle y eliminarla; debe eliminarla y crear otra para reemplazar referencias borradas.
+- En un pedido abierto, las tarjetas reclamables ofrecen únicamente **Ver detalle** y **Aplicar**, incluso a Admin. No muestran edición ni eliminación. La interfaz de detalle es la misma que en Catálogo.
+- El detalle presenta nombre, condiciones AND completas, condición primaria y sus productos/cantidades/variantes/agregados, consecuencia completa, máximo individual y aclaración del Admin. Si la aclaración está vacía se lee **No hay aclaraciones puntuales**. Para una promoción Invalidada también se explica el motivo y se muestra que no se puede aplicar.
+- El máximo individual se limita a 1–5 usos por pedido. El máximo global del restaurante es independiente.
 
 La lista JSON de códigos activos es la lista operativa actual de códigos; no conserva códigos borrados ni sustituye los snapshots de pedidos pagados. Las promociones inválidas permanecen identificables para administración hasta que Admin las elimine o reemplace.
 
@@ -128,7 +138,7 @@ La migración `202612230005_catalog_retention_and_open_order_guards.sql` impleme
 - `products.last_addons_settings` guarda los IDs de agregados asignados a cada producto. Se actualiza con cada alta o baja de relación. Al apagar Agregados se copia el estado actual y se eliminan las filas de `product_addons`, sin eliminar filas de `addons`. Al reactivar se reconstruyen los vínculos desde los IDs guardados.
 - Si se elimina un agregado, la operación es atómica: comprueba que ningún pedido abierto lo use, quita sus vínculos y su ID de los respaldos de producto, y elimina el agregado. Los pedidos pagados conservan nombre, cantidad y precio en `order_item_addons`; al eliminar el agregado, solo se pone en nulo el vínculo opcional `addon_id`.
 - Al pagar una promoción se conserva una instantánea explícita de su nombre, además del nombre de variante, cantidad y precio de la línea. Borrar una promoción puede borrar su variante promocional; la línea pagada conserva sus valores y el vínculo opcional a esa variante pasa a nulo.
-- No se puede apagar Agregados o Promociones mientras un pedido abierto use la función. Tampoco se puede eliminar un agregado ni pausar/eliminar una promoción específica mientras un pedido abierto la use. Primero se paga o cancela el pedido.
+- No se puede apagar Agregados o Promociones mientras un pedido abierto use la función. Tampoco se puede eliminar un agregado ni editar/eliminar una promoción específica mientras un pedido abierto la use. Primero se paga o cancela el pedido.
 - Los switches Agregados y Promociones son acciones inmediatas e independientes del botón general Guardar cambios. Cada switch llama a su RPC y solo cambia visualmente después de que el servidor acepta el cambio; si hay dependencias en pedidos abiertos, conserva el estado anterior y muestra el motivo. Los botones de eliminar también piden confirmación y la RPC detiene la eliminación si hay un pedido abierto que use ese objeto.
 - Los cambios de pedido abierto y de configuración se serializan con las operaciones del catálogo. La base vuelve a validar disponibilidad y vínculos para evitar que el pedido se guarde durante el apagado o borrado.
 - Una promoción que sirva de variante base a otra promoción no se puede eliminar hasta resolver esa dependencia.
@@ -142,3 +152,17 @@ La consecuencia se configura en su propia pestaña y admite una sola tarjeta. El
 La interfaz conserva el contrato actual del motor: `rule.conditions` almacena las condiciones secundarias, el cupón y la condición arbitraria; `rule.primary` almacena el tipo primario, los datos que lo califican y la configuración del resultado. La UI separa condición y consecuencia, aunque el modelo persistido las mantiene juntas para que los RPC existentes puedan evaluarlas. La migración `202612240002_promotion_editor_cards_and_limits.sql` limita en base de datos `max_claims_per_order` a 1–5.
 
 Al elegir cualquier condición en el menú agrupado, se abre encima del editor una interfaz propia para ese tipo. **Cerrar** descarta lo que se editó allí; **Guardar** incorpora la condición a la lista solo cuando sus campos están completos y pasan sus validaciones. Ver o editar una tarjeta existente vuelve a abrir su interfaz y conserva los valores guardados. Las condiciones de periodo recalculan sus límites mientras su interfaz permanece abierta.
+
+### Contenido de las interfaces de condición
+
+- **Arbitraria:** switch exclusivo. Al activarlo oculta las demás condiciones y no permite combinarlas. La promoción sigue necesitando una consecuencia; al aplicarse en pedido solicita contraseña de Admin.
+- **Por cupón:** lista de códigos activos y programados que todavía no vencieron. Se elige un código; no se escribe el código libremente dentro de la regla. La condición solo se guarda con un código elegido.
+- **Periodo de vigencia:** dos selectores de fecha y hora, Desde y Caduca. Desde debe quedar al menos cinco minutos adelante y Caduca al menos veinte minutos después de Desde. Si el tiempo actual vuelve inválido Desde mientras se edita, el selector corrige el mínimo y la fecha elegida.
+- **Día de la semana:** casillas de domingo a sábado; se exige al menos un día. Si hay varias condiciones, este grupo también se une por AND.
+- **Lapso diario:** selectores de hora Desde y Hasta; deben ser diferentes. El lapso se aplica todos los días y se puede combinar con Día de la semana y Periodo de vigencia.
+- **Canal de venta:** aparece en Secundarias con el aviso Próximamente; no se puede seleccionar ni guardar hasta que exista el módulo de canales.
+- **Monto específico del total del carrito:** condición primaria con un total mínimo en soles. Su consecuencia admite solo descuento de monto fijo o porcentaje.
+- **Tupla específica de productos:** condición primaria con uno o más productos, variante obligatoria y cantidad por producto; se pueden asociar agregados permitidos por producto. La consecuencia define un precio final para toda la tupla.
+- **Compra ciertos ítems, recibe ciertos ítems:** condición primaria con uno o más productos de compra y rango mínimo/máximo de cantidad por cada uno; variante opcional. La consecuencia permite una tupla a precio especial, descuento global a la compra o descuento por producto. El descuento global permite elegir si incluye agregados; el descuento por producto deja escoger variante, forma de descuento y agregados que se descuentan.
+
+La interfaz superpuesta de cada condición separa **Cerrar** de **Guardar**. Cerrar cancela la edición temporal. Guardar solo incorpora o reemplaza la tarjeta cuando sus datos pasan la validación. La consecuencia tiene su propia tarjeta e interfaz, se admite una consecuencia por promoción y sus opciones dependen de la primaria elegida.

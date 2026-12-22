@@ -74,7 +74,7 @@ export default function createOrderFlow({
     if (message.includes("cash_session_closed")) return "Abre la caja antes de crear o pagar pedidos.";
     if (message.includes("cash_manual_method_unavailable_at_location")) return "Ese método de pago no está habilitado para esta sede. Actualiza la configuración e inténtalo otra vez.";
     if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
-    if (message.includes("catalog_promotion_not_current")) return "La promoción venció, fue pausada o cambió. Actualiza el pedido y revisa las promociones disponibles.";
+    if (message.includes("catalog_promotion_not_current")) return "La promoción cambió o dejó de estar disponible. Actualiza el pedido y revisa las promociones disponibles.";
     if (message.includes("catalog_promotions_disabled")) return "Las promociones están desactivadas en la configuración del restaurante.";
     if (message.includes("catalog_addons_disabled")) return "Los agregados están desactivados en la configuración del restaurante.";
     if (message.includes("catalog_addons_in_use_by_open_order")) return "No se pueden desactivar los agregados mientras un pedido abierto los esté usando. Paga o cancela ese pedido y vuelve a intentarlo.";
@@ -85,7 +85,7 @@ export default function createOrderFlow({
     if (message.includes("catalog_promotion_variant_unavailable")) return "La variante elegida ya no está disponible para crear una promoción.";
     if (message.includes("catalog_promotion_variant_has_no_locations")) return "La variante seleccionada no tiene sedes disponibles.";
     if (message.includes("catalog_promotion_dates_invalid")) return "La fecha de fin debe ser posterior al inicio.";
-    if (message.includes("catalog_promotion_in_use_by_open_order")) return "No se puede pausar, eliminar o invalidar esta promoción mientras un pedido abierto la tenga aplicada. Paga o cancela ese pedido primero.";
+    if (message.includes("catalog_promotion_in_use_by_open_order")) return "No se puede editar ni eliminar esta promoción mientras un pedido abierto la tenga aplicada. Paga o cancela ese pedido primero.";
     if (message.includes("catalog_promotions_limit_reached")) return "El pedido ya alcanzó el máximo de promociones permitidas.";
     if (message.includes("catalog_promotion_claim_limit_reached")) return "Esta promoción ya alcanzó su máximo de usos en el pedido.";
     if (message.includes("catalog_promotion_invalidated")) return "La promoción depende de un código, producto o agregado que ya no está disponible.";
@@ -401,7 +401,7 @@ export default function createOrderFlow({
         .select("id,name,base_variant_id,promotional_variant_id,starts_at,ends_at,enabled,created_at")
         .order("created_at", { ascending: false }),
       supabase.from("catalog_promotion_definitions")
-        .select("id,restaurant_id,name,note,rule,max_claims_per_order,enabled,created_at,updated_at")
+        .select("id,restaurant_id,name,note,rule,detail_snapshot,max_claims_per_order,enabled,created_at,updated_at")
         .eq("restaurant_id", state.restaurantId)
         .order("created_at", { ascending: false }),
       supabase.rpc("catalog_list_promotion_codes"),
@@ -1197,7 +1197,7 @@ export default function createOrderFlow({
       && (promotion.rule?.conditions || []).some((condition) => condition.type === "coupon")
       && !promotionInvalidReason(promotion));
     const draw = () => {
-      d.innerHTML = `<div class="panel-title">Promociones disponibles</div><p class="meta">${esc(currentLocationName())}. Se volverán a comprobar antes de guardar y cobrar el pedido.</p>${couponAvailable ? `<form class="promotion-coupon-form"><label class="dialog-label">Código de promoción<input name="coupon" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Escribe el código"></label><button type="submit" class="btn secondary" ${busy ? "disabled" : ""}>Comprobar código</button></form>` : ""}<div class="picker-list promotion-candidate-list">${rows.map((promo) => `<article class="promotion-candidate"><div class="promotion-candidate-head"><strong>${esc(promo.name)}</strong><strong class="promotion-candidate-discount">−${money(promo.discount)}</strong></div><div class="meta">${esc(promotionConditionSummary(promo.rule))}</div><p class="promotion-note">${esc(promo.note || "No hay aclaraciones puntuales")}</p><button type="button" class="btn primary" data-apply-promotion="${esc(promo.id)}" ${busy ? "disabled" : ""}>Aplicar promoción</button></article>`).join("") || '<p class="empty">No hay promociones que cumplan las condiciones del pedido. Si requiere cupón, escribe el código y compruébalo.</p>'}</div><p class="password-error" data-promotion-dialog-error role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close-promotions>Cerrar</button></div>`;
+      d.innerHTML = `<div class="panel-title">Promociones disponibles</div><p class="meta">${esc(currentLocationName())}. Se volverán a comprobar antes de guardar y cobrar el pedido.</p>${couponAvailable ? `<form class="promotion-coupon-form"><label class="dialog-label">Código de promoción<input name="coupon" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Escribe el código"></label><button type="submit" class="btn secondary" ${busy ? "disabled" : ""}>Comprobar código</button></form>` : ""}<div class="picker-list promotion-candidate-list">${rows.map((promo) => `<article class="promotion-candidate"><div class="promotion-candidate-head"><strong>${esc(promo.name)}</strong><strong class="promotion-candidate-discount">−${money(promo.discount)}</strong></div><p class="promotion-note">${esc(promo.note || "No hay aclaraciones puntuales")}</p><div class="promotion-candidate-actions"><button type="button" class="btn secondary" data-view-promotion-detail="${esc(promo.id)}">Ver detalle</button><button type="button" class="btn primary" data-apply-promotion="${esc(promo.id)}" ${busy ? "disabled" : ""}>Aplicar</button></div></article>`).join("") || '<p class="empty">No hay promociones que cumplan las condiciones del pedido. Si requiere cupón, escribe el código y compruébalo.</p>'}</div><p class="password-error" data-promotion-dialog-error role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close-promotions>Cerrar</button></div>`;
       d.querySelector("[data-close-promotions]").onclick = () => d.close();
       d.querySelector(".promotion-coupon-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -1208,6 +1208,11 @@ export default function createOrderFlow({
         busy = false; draw();
       });
       d.querySelectorAll("[data-apply-promotion]").forEach((button) => button.addEventListener("click", () => applyPromotionClaim(button.dataset.applyPromotion, rows.find((promo) => promo.id === button.dataset.applyPromotion), d)));
+      d.querySelectorAll("[data-view-promotion-detail]").forEach((button) => button.addEventListener("click", () => {
+        const promo = rows.find((item) => item.id === button.dataset.viewPromotionDetail);
+        const definition = byId(data.promotionDefinitions, button.dataset.viewPromotionDetail);
+        if (promo && definition) openPromotionDetail({ ...definition, discount: promo.discount }, { orderContext: true });
+      }));
     };
     draw();
     document.body.appendChild(d);
@@ -2170,17 +2175,62 @@ export default function createOrderFlow({
       const limitOptions = [1, 2, 3, 4, 5, 6];
       const promotionContent = data.promotionSubtab === "codes"
         ? `<section class="promotion-workspace-section"><div class="promotion-section-heading"><div><div class="panel-title">Código de Promoción</div><p class="meta">Escribe un código alfanumérico. Se puede pausar dentro de su periodo; su nombre y fechas quedan fijos.</p></div>${isAdmin() ? '<button type="button" class="btn secondary" data-new-promotion-code>＋ Generar código de promoción</button>' : ""}</div><div class="catalog-list">${codes.map((code) => { const now = Date.now(); const inPeriod = now >= Date.parse(code.starts_at) && now < Date.parse(code.ends_at); const usable = code.active && inPeriod; const stateLabel = !code.active ? "Pausado" : inPeriod ? "Activo" : Date.now() < Date.parse(code.starts_at) ? "Programado" : "Vencido"; return `<article class="catalog-row promotion-code-row"><div><strong>${esc(code.name)}</strong><div class="promotion-code-value">${esc(code.code)}</div><div class="meta">Desde ${esc(new Date(code.starts_at).toLocaleString("es-PE"))} · Caduca ${esc(new Date(code.ends_at).toLocaleString("es-PE"))} · ${stateLabel}</div></div>${isAdmin() && Date.parse(code.ends_at) > Date.now() ? `<div class="catalog-actions"><button type="button" class="rowaction" data-toggle-promotion-code="${esc(code.id)}" data-active="${Boolean(code.active)}">${code.active ? "Pausar" : "Activar"}</button><button type="button" class="rowaction danger-action" data-delete-promotion-code="${esc(code.id)}">Eliminar</button></div>` : ""}</article>`; }).join("") || '<div class="empty">No hay códigos de promoción vigentes o programados.</div>'}</div></section>`
-        : `<section class="promotion-workspace-section"><div class="promotion-limit-card"><div><strong>Máximo de promociones por pedido</strong><p class="meta">El límite global se aplica aunque una promoción permita más usos.</p></div><div class="promotion-limit-control" role="group" aria-label="Máximo de promociones por pedido">${limitOptions.map((value) => `<button type="button" data-promotion-limit="${value}" class="${Number(data.promotionLimit) === value ? "active" : ""}" aria-pressed="${Number(data.promotionLimit) === value}">${value === 6 ? "Ilimitado" : value}</button>`).join("")}</div></div><div class="catalog-list">${promos.map((promo) => { const invalid = promotionInvalidReason(promo); const stateLabel = invalid ? `Invalidada · ${invalid}` : !promo.enabled ? "Pausada" : "Activa"; return `<article class="catalog-row promotion-definition-row"><div class="promotion-definition-copy"><div class="promotion-definition-title"><strong>${esc(promo.name)}</strong><span class="promotion-state ${invalid ? "invalid" : !promo.enabled ? "paused" : "active"}">${esc(stateLabel)}</span></div><div class="meta">${esc(promotionConditionSummary(promo.rule))} · Máximo ${promo.max_claims_per_order} ${Number(promo.max_claims_per_order) === 1 ? "uso" : "usos"} por pedido</div><p class="promotion-note">${esc(promo.note || (isAdmin() ? "Sin aclaraciones puntuales." : "No hay aclaraciones puntuales."))}</p></div>${isAdmin() ? `<div class="catalog-actions"><button type="button" class="rowaction" data-toggle-promotion-definition="${esc(promo.id)}" data-enabled="${Boolean(promo.enabled)}" ${invalid && !promo.enabled ? "disabled title=\"Repara la dependencia antes de activar\"" : ""}>${promo.enabled ? "Pausar" : "Activar"}</button><button type="button" class="rowaction danger-action" data-delete-promotion-definition="${esc(promo.id)}">Eliminar</button></div>` : ""}</article>`; }).join("") || '<div class="empty">Aún no hay promociones.</div>'}${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-new-promotion>＋ Agregar promoción</button>' : ""}</div></section>`;
+        : `<section class="promotion-workspace-section"><div class="promotion-limit-card"><div><strong>Máximo de promociones por pedido</strong><p class="meta">El límite global se aplica aunque una promoción permita más usos.</p></div><div class="promotion-limit-control" role="group" aria-label="Máximo de promociones por pedido">${limitOptions.map((value) => `<button type="button" data-promotion-limit="${value}" class="${Number(data.promotionLimit) === value ? "active" : ""}" aria-pressed="${Number(data.promotionLimit) === value}">${value === 6 ? "Ilimitado" : value}</button>`).join("")}</div></div><div class="catalog-list">${promos.map((promo) => { const invalid = promotionInvalidReason(promo); const stateLabel = invalid ? `Invalidada · ${promotionInvalidLabel(invalid)}` : "Disponible"; return `<article class="catalog-row promotion-definition-row"><div class="promotion-definition-copy"><div class="promotion-definition-title"><strong>${esc(promo.name)}</strong><span class="promotion-state ${invalid ? "invalid" : "active"}">${esc(stateLabel)}</span></div><div class="meta">${esc(promotionConditionSummary(promo.rule))} · Máximo ${promo.max_claims_per_order} ${Number(promo.max_claims_per_order) === 1 ? "uso" : "usos"} por pedido</div><p class="promotion-note">${esc(promo.note || "No hay aclaraciones puntuales")}</p></div><div class="catalog-actions"><button type="button" class="rowaction" data-view-promotion-detail="${esc(promo.id)}">Ver detalle</button>${isAdmin() ? `${!invalid ? `<button type="button" class="rowaction" data-edit-promotion-definition="${esc(promo.id)}">Editar</button>` : ""}<button type="button" class="rowaction danger-action" data-delete-promotion-definition="${esc(promo.id)}">Eliminar</button>` : ""}</div></article>`; }).join("") || '<div class="empty">Aún no hay promociones.</div>'}${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-new-promotion>＋ Agregar promoción</button>' : ""}</div></section>`;
       body = `<div class="promotion-workspace"><div class="promotion-subtabs" role="tablist" aria-label="Secciones de promociones">${tabs.map(([id, label]) => `<button type="button" class="catalog-tab ${data.promotionSubtab === id ? "active" : ""}" role="tab" aria-selected="${data.promotionSubtab === id}" data-promotion-subtab="${id}">${label}</button>`).join("")}</div>${promotionContent}</div>`;
     }
     return `<section class="page-head"><div><div class="eyebrow">Administración</div><h1>Administrar catálogo</h1></div></section><div class="catalog-tabs">${tabs.map(([id, label]) => `<button class="catalog-tab ${data.catalogTab === id ? "active" : ""}" data-catalog-tab="${id}">${label}</button>`).join("")}</div><section class="panel catalog-panel">${body}</section>`;
   }
 
-  function openPromotionEditor() {
+  function openPromotionEditor(existing = null) {
     if (!isAdmin() || !catalogFeatureEnabled("catalog_promotions_enabled")) return;
+    if (existing && promotionInvalidReason(existing)) return;
     const d = document.createElement("dialog");
     d.className = "password-dialog entity-dialog catalog-promotion-dialog";
     const builder = { conditions: [], primary: null, primaryCondition: false, consequenceSelected: false, get: "bundle", values: new Map() };
+    const seed = (name, value) => builder.values.set(name, Array.isArray(value) ? value : value == null ? "" : String(value));
+    const seedItems = (prefix, items = [], { ranges = false } = {}) => {
+      seed(`${prefix}_product`, items.map((item) => item.product_id));
+      for (const item of items) {
+        seed(`${prefix}_variant_${item.product_id}`, item.variant_id || "");
+        if (ranges) {
+          seed(`${prefix}_min_${item.product_id}`, item.min_quantity || 1);
+          seed(`${prefix}_max_${item.product_id}`, item.max_quantity || Math.max(1, item.min_quantity || 1));
+        } else seed(`${prefix}_qty_${item.product_id}`, item.quantity || 1);
+        seed(`${prefix}_addon_${item.product_id}`, (item.addons || []).map((addon) => addon.addon_id));
+      }
+    };
+    if (existing) {
+      const rule = existing.rule || {};
+      seed("name", existing.name); seed("note", existing.note || ""); seed("max_claims", existing.max_claims_per_order || 1);
+      builder.conditions = (rule.conditions || []).map((condition) => condition.type);
+      for (const [index, condition] of (rule.conditions || []).entries()) {
+        const prefix = `condition_${index}`;
+        if (condition.type === "coupon") seed(`${prefix}_code`, condition.code_id);
+        if (condition.type === "period") { seed(`${prefix}_start`, dateTimeLocalValue(new Date(condition.starts_at))); seed(`${prefix}_end`, dateTimeLocalValue(new Date(condition.ends_at))); }
+        if (condition.type === "weekday") seed(`${prefix}_day`, (condition.days || []).map(String));
+        if (condition.type === "daily_window") { seed(`${prefix}_start`, condition.starts_at); seed(`${prefix}_end`, condition.ends_at); }
+      }
+      const primary = rule.primary || {};
+      builder.primary = primary.type || null;
+      builder.primaryCondition = Boolean(builder.primary);
+      builder.consequenceSelected = Boolean(builder.primary);
+      if (primary.type === "cartwide") {
+        seed("cart_threshold", primary.threshold);
+        seed("cart_discount_type", primary.discount?.type || "amount");
+        seed("cart_discount_value", primary.discount?.value || 1);
+      } else if (primary.type === "fixed_bundle") {
+        seedItems("fixed", primary.items || []); seed("fixed_price", primary.price);
+      } else if (primary.type === "bcgc") {
+        seedItems("buy", primary.buy || [], { ranges: true });
+        builder.get = primary.get?.type || "bundle";
+        if (builder.get === "bundle") { seedItems("get", primary.get?.items || []); seed("get_price", primary.get?.price); }
+        if (builder.get === "discount_all") { seed("all_discount_type", primary.get?.discount_type || "amount"); seed("all_discount_value", primary.get?.value || 1); seed("all_include_addons", primary.get?.include_addons ? ["on"] : []); }
+        if (builder.get === "discount_each") {
+          const items = primary.get?.items || []; seed("each_product", items.map((item) => item.product_id));
+          for (const item of items) { seed(`each_variant_${item.product_id}`, item.variant_id || ""); seed(`each_type_${item.product_id}`, item.discount_type || "amount"); seed(`each_value_${item.product_id}`, item.value || 1); seed(`each_addon_${item.product_id}`, (item.addons || []).map((addon) => addon.addon_id)); }
+        }
+      }
+    }
     let periodTimer = null;
     const availableCodes = data.promotionCodes.filter((code) => code.active && Date.parse(code.ends_at) > Date.now());
     const capture = () => {
@@ -2340,7 +2390,7 @@ export default function createOrderFlow({
     const draw = () => {
       const conditionCards = builder.conditions.map((type,index) => `<article class="promotion-condition-card"><strong>${esc({coupon:"Por cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type] || type)}</strong><span class="meta">${esc(conditionSummary(type,index))}</span><button type="button" class="rowaction" data-condition-edit="${index}">Ver / editar</button><button type="button" class="rowaction danger-action" data-condition-remove="${index}">Eliminar</button></article>`).join("");
       const primaryName = { cartwide: "Monto específico del total del carrito", fixed_bundle: "Tupla específica de productos", bcgc: "Compra ciertos ítems, recibe ciertos ítems" }[builder.primary];
-      d.innerHTML = `<form method="dialog"><div class="panel-title">Crear promoción</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>Consecuencia · ${esc(primaryName || "")}</strong><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button>${primaryHtml()}</article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>Crear promoción</button></div></form>`;
+      d.innerHTML = `<form method="dialog"><div class="panel-title">${existing ? "Editar promoción" : "Crear promoción"}</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>Consecuencia · ${esc(primaryName || "")}</strong><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button>${primaryHtml()}</article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>${existing ? "Guardar cambios" : "Crear promoción"}</button></div></form>`;
       restore();
       const basics = d.querySelector(".promotion-editor-basics");
       const actions = d.querySelector(".dialog-actions");
@@ -2560,9 +2610,11 @@ export default function createOrderFlow({
           const name = value("name"); const note = value("note"); const maxClaims = Number(value("max_claims"));
           if (!name || maxClaims < 1 || maxClaims > 5) throw new Error("Completa el nombre y elige un máximo de usos entre 1 y 5.");
           const submit = d.querySelector('button[type="submit"]'); submit.disabled = true;
-          const { error } = await supabase.rpc("create_catalog_promotion_definition", { p_name: name, p_note: note, p_rule: { conditions, primary }, p_max_claims: maxClaims });
+          const rule = { conditions, primary };
+          const detailSnapshot = buildPromotionDetailSnapshot(name, note, rule, maxClaims);
+          const { error } = await supabase.rpc("save_catalog_promotion_definition", { p_promotion_id: existing?.id || null, p_name: name, p_note: note, p_rule: rule, p_max_claims: maxClaims, p_detail_snapshot: detailSnapshot });
           if (error) { submit.disabled = false; throw error; }
-          d.close(); await loadCatalog(); toast("Promoción creada.");
+          d.close(); await loadCatalog(); toast(existing ? "Promoción actualizada." : "Promoción creada.");
         } catch (error) { const submit = d.querySelector('button[type="submit"]'); if (submit) submit.disabled = false; errorBox.textContent = explainOrderOperationError(error) || error.message || "No se pudo crear la promoción."; }
       };
     };
@@ -3507,6 +3559,102 @@ export default function createOrderFlow({
     return `${conditions.length ? conditions.join(" Y ") : "Sin condiciones adicionales"} · ${consequence}`;
   }
 
+  function promotionInvalidLabel(reason) {
+    return ({
+      coupon_invalidated: "el cupón requerido no está disponible",
+      product_invalidated: "un producto o variante requerido ya no está disponible",
+      addon_invalidated: "un agregado requerido ya no está disponible",
+      addons_disabled: "los agregados requeridos están desactivados",
+      promotion_missing: "la promoción ya no existe",
+      promotion_rule_invalid: "la regla guardada no es válida",
+    })[reason] || String(reason || "una dependencia dejó de estar disponible").replaceAll("_", " ");
+  }
+
+  function promotionDetailLines(promo) {
+    const snapshot = promo.detail_snapshot || {};
+    const rule = snapshot.rule || promo.rule || {};
+    const productNames = snapshot.product_names || {};
+    const variantNames = snapshot.variant_names || {};
+    const addonNames = snapshot.addon_names || {};
+    const codeNames = snapshot.code_names || {};
+    const itemText = (item) => {
+      const name = productNames[item.product_id] || byId(data.products, item.product_id)?.name || `Producto ${String(item.product_id || "").slice(0, 8)}`;
+      const variant = item.variant_id ? variantNames[item.variant_id] || byId(data.variants, item.variant_id)?.name || `variante ${String(item.variant_id).slice(0, 8)}` : "cualquier variante";
+      const qty = item.min_quantity != null ? `${item.min_quantity}–${item.max_quantity} unidades` : `${item.quantity || 1} unidad(es)`;
+      const addons = (item.addons || []).map((addon) => addonNames[addon.addon_id] || byId(data.addons, addon.addon_id)?.name || `agregado ${String(addon.addon_id).slice(0, 8)}`);
+      return `${name} · ${variant} · ${qty}${addons.length ? ` · Agregados: ${addons.join(", ")}` : ""}`;
+    };
+    const conditions = (rule.conditions || []).map((condition) => {
+      if (condition.type === "arbitrary") return "Autorización arbitraria: no requiere otras condiciones; al aplicarla exige contraseña de Admin.";
+      if (condition.type === "coupon") return `Cupón requerido: ${codeNames[condition.code_id] || data.promotionCodes.find((code) => code.id === condition.code_id)?.name || `código ${String(condition.code_id || "").slice(0, 8)}`}`;
+      if (condition.type === "period") return `Periodo de vigencia: ${new Date(condition.starts_at).toLocaleString("es-PE")} a ${new Date(condition.ends_at).toLocaleString("es-PE")}`;
+      if (condition.type === "weekday") return `Días de la semana: ${(condition.days || []).map((day) => ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][day]).join(", ")}`;
+      if (condition.type === "daily_window") return `Lapso diario: ${condition.starts_at} a ${condition.ends_at}`;
+      if (condition.type === "channel") return "Canal de venta";
+      return String(condition.type || "Condición");
+    });
+    const primary = rule.primary || {};
+    let primaryTitle = "";
+    let primaryLines = [];
+    let consequence = "";
+    if (primary.type === "cartwide") {
+      primaryTitle = "Monto específico del total del carrito";
+      primaryLines = [`El total del carrito debe ser al menos ${money(primary.threshold)}.`];
+      consequence = `Descuento: ${primary.discount?.type === "percent" ? `${primary.discount.value}%` : money(primary.discount?.value)}.`;
+    } else if (primary.type === "fixed_bundle") {
+      primaryTitle = "Tupla específica de productos";
+      primaryLines = (primary.items || []).map(itemText);
+      consequence = `Precio final de la tupla: ${money(primary.price)}.`;
+    } else if (primary.type === "bcgc") {
+      primaryTitle = "Compra ciertos ítems, recibe ciertos ítems";
+      primaryLines = (primary.buy || []).map((item) => `Compra: ${itemText(item)}`);
+      const get = primary.get || {};
+      if (get.type === "bundle") consequence = `Al cumplir la compra, recibe: ${(get.items || []).map(itemText).join("; ")}. Precio final: ${money(get.price)}.`;
+      else if (get.type === "discount_all") consequence = `Descuento global a la compra: ${get.discount_type === "percent" ? `${get.value}%` : money(get.value)}${get.include_addons ? ", incluye agregados" : ""}.`;
+      else consequence = `Descuentos por producto: ${(get.items || []).map((item) => `${itemText(item)} · ${item.discount_type === "percent" ? `${item.value}%` : money(item.value)}${item.addons?.length ? " (incluye agregados seleccionados)" : ""}`).join("; ")}.`;
+    }
+    return { rule, conditions, primaryTitle, primaryLines, consequence, snapshot };
+  }
+
+  function buildPromotionDetailSnapshot(name, note, rule, maxClaims) {
+    const snapshot = { name, note: note || "", rule: JSON.parse(JSON.stringify(rule)), max_claims_per_order: maxClaims, product_names: {}, variant_names: {}, addon_names: {}, code_names: {} };
+    const primary = rule.primary || {};
+    const items = [
+      ...(primary.items || []), ...(primary.buy || []), ...(primary.get?.items || []),
+    ];
+    for (const item of items) {
+      const product = byId(data.products, item.product_id);
+      if (product) snapshot.product_names[item.product_id] = product.name;
+      const variant = item.variant_id ? byId(data.variants, item.variant_id) : null;
+      if (variant) snapshot.variant_names[item.variant_id] = variant.name;
+      for (const addon of item.addons || []) {
+        const record = byId(data.addons, addon.addon_id);
+        if (record) snapshot.addon_names[addon.addon_id] = record.name;
+      }
+    }
+    for (const condition of rule.conditions || []) {
+      if (condition.type === "coupon") {
+        const code = data.promotionCodes.find((item) => item.id === condition.code_id);
+        if (code) snapshot.code_names[condition.code_id] = code.name;
+      }
+    }
+    return snapshot;
+  }
+
+  function openPromotionDetail(promo, { orderContext = false } = {}) {
+    if (!promo) return;
+    const invalidReason = promotionInvalidReason(promo);
+    const { conditions, primaryTitle, primaryLines, consequence, snapshot } = promotionDetailLines(promo);
+    const d = document.createElement("dialog");
+    d.className = "password-dialog entity-dialog promotion-detail-dialog";
+    const reasonLine = invalidReason ? `<p class="promotion-invalid-notice">Promoción invalidada: ${esc(promotionInvalidLabel(invalidReason))}. No se puede aplicar.</p>` : "";
+    d.innerHTML = `<div class="promotion-detail-header"><div><div class="panel-title">${esc(snapshot.name || promo.name)}</div>${orderContext ? '<p class="meta">Detalle de la promoción disponible para este pedido.</p>' : ""}</div><button type="button" class="icon" data-close-promotion-detail aria-label="Cerrar detalle">×</button></div>${reasonLine}<section class="promotion-detail-section"><h3>Condiciones</h3>${conditions.length ? `<ul>${conditions.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : '<p class="meta">Esta promoción no añade condiciones secundarias.</p>'}${primaryTitle ? `<h4>${esc(primaryTitle)}</h4>${primaryLines.length ? `<ul>${primaryLines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}` : ""}</section><section class="promotion-detail-section"><h3>Consecuencia</h3><p>${esc(consequence || "No hay una consecuencia disponible en la regla guardada.")}</p></section><section class="promotion-detail-section"><h3>Máximo por pedido</h3><p>${Number(snapshot.max_claims_per_order || promo.max_claims_per_order)} ${Number(snapshot.max_claims_per_order || promo.max_claims_per_order) === 1 ? "uso" : "usos"}</p></section><section class="promotion-detail-section"><h3>Aclaraciones para el equipo</h3><p>${esc(snapshot.note || promo.note || "No hay aclaraciones puntuales")}</p></section><div class="dialog-actions"><button type="button" class="btn secondary" data-close-promotion-detail>Cerrar</button></div>`;
+    d.querySelectorAll("[data-close-promotion-detail]").forEach((button) => button.onclick = () => d.close());
+    document.body.append(d);
+    d.showModal();
+    d.addEventListener("close", () => d.remove(), { once: true });
+  }
+
   function dateTimeLocalValue(date) {
     const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
     return d.toISOString().slice(0, 16);
@@ -3786,6 +3934,14 @@ export default function createOrderFlow({
       render();
     }));
     document.querySelector("[data-new-promotion]")?.addEventListener("click", openPromotionEditor);
+    document.querySelectorAll("[data-view-promotion-detail]").forEach((button) => button.addEventListener("click", () => {
+      const promotion = byId(data.promotionDefinitions, button.dataset.viewPromotionDetail);
+      if (promotion) openPromotionDetail(promotion);
+    }));
+    document.querySelectorAll("[data-edit-promotion-definition]").forEach((button) => button.addEventListener("click", () => {
+      const promotion = byId(data.promotionDefinitions, button.dataset.editPromotionDefinition);
+      if (promotion && !promotionInvalidReason(promotion)) openPromotionEditor(promotion);
+    }));
     document.querySelector("[data-new-promotion-code]")?.addEventListener("click", openPromotionCodeEditor);
     document.querySelectorAll("[data-promotion-limit]").forEach((button) => button.addEventListener("click", async () => {
       const limit = Number(button.dataset.promotionLimit);
@@ -3808,23 +3964,6 @@ export default function createOrderFlow({
         }
         await loadCatalog();
         toast("Promoción eliminada.");
-      };
-    });
-    document.querySelectorAll("[data-toggle-promotion-definition]").forEach((button) => {
-      button.onclick = async () => {
-        const enabled = button.dataset.enabled === "true";
-        button.disabled = true;
-        const { error } = await supabase.rpc("set_catalog_promotion_definition_enabled", {
-          p_promotion_id: button.dataset.togglePromotionDefinition,
-          p_enabled: !enabled,
-        });
-        if (error) {
-          button.disabled = false;
-          toast(explainOrderOperationError(error));
-          return;
-        }
-        await loadCatalog();
-        toast(enabled ? "Promoción pausada." : "Promoción activada.");
       };
     });
     document.querySelectorAll("[data-toggle-promotion-code]").forEach((button) => button.addEventListener("click", async () => {

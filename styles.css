@@ -2155,6 +2155,19 @@
 .promotion-candidate{display:grid;gap:8px;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--white)}
 .promotion-candidate-discount{color:var(--coffee);font-size:14px;white-space:nowrap}
 .promotion-candidate .btn{justify-self:end}
+.promotion-candidate-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.promotion-detail-dialog{width:min(680px,calc(100vw - 24px));max-width:680px;max-height:min(88dvh,820px);overflow:auto;overscroll-behavior:contain;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--white);color:var(--ink);box-shadow:0 26px 90px #0007}
+.promotion-detail-dialog::backdrop{background:rgba(8,9,8,.62);backdrop-filter:blur(3px)}
+.promotion-detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.promotion-detail-header .panel-title{margin:0}
+.promotion-detail-header .meta{margin:5px 0 0}
+.promotion-detail-section{display:grid;gap:7px;margin:10px 0;padding:13px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--white) 94%,var(--coffee) 6%)}
+.promotion-detail-section h3,.promotion-detail-section h4{margin:0;font-size:13px}
+.promotion-detail-section h4{margin-top:5px;color:var(--coffee)}
+.promotion-detail-section p{margin:0;font-size:12px;line-height:1.5}
+.promotion-detail-section ul{display:grid;gap:5px;margin:0;padding-left:19px;font-size:12px;line-height:1.5}
+.promotion-invalid-notice{padding:10px 12px;border:1px solid color-mix(in srgb,#b94336 40%,var(--line));border-radius:9px;background:color-mix(in srgb,#b94336 10%,var(--white));color:color-mix(in srgb,#b94336 75%,var(--ink));font-size:12px}
+.promotion-detail-dialog .dialog-actions{position:sticky;bottom:-20px;display:flex;justify-content:flex-end;padding:12px 0 0;background:var(--white)}
 .promotion-authorization-dialog{width:min(480px,calc(100vw - 24px));max-height:88dvh;padding:22px;overflow:auto;border:1px solid var(--line);border-radius:16px;background:var(--white);color:var(--ink)}
 @media(max-width:680px){
   .catalog-promotion-dialog{width:calc(100vw - 16px);max-height:94dvh;padding:14px;border-radius:14px}
