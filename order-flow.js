@@ -73,7 +73,11 @@ export default function createOrderFlow({
     if (!state.cashSession?.is_open) throw new Error("cash_session_closed");
     return state.cashSession;
   }
-  const cashClosedMessage = () => "La caja está cerrada. Si eres cajero, abre la caja. Si el problema persiste, comunícate con tu cajero.";
+  const cashClosedMessage = () => {
+    if ((state.roleKeys || []).includes("cashier"))
+      return "La caja está cerrada. Abre la caja para publicar el pedido o registrar el pago.";
+    return "La caja está cerrada. No puedes publicar el pedido ni registrar el pago hasta que la caja esté abierta. Si el problema persiste, comunícate con tu cajero.";
+  };
   function explainOrderOperationError(error) {
     const message = String(error?.message || error || "");
     if (message.includes("cash_session_closed")) return cashClosedMessage();
