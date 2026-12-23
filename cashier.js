@@ -83,7 +83,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
 
   function explainCashError(error) {
     const message = String(error?.message || error || "");
-    if (message.includes("cash_session_closed")) return "Abre la caja antes de crear o pagar pedidos.";
+    if (message.includes("cash_session_closed")) return "La caja está cerrada. Si eres cajero, abre la caja. Si el problema persiste, comunícate con tu cajero.";
     if (message.includes("cash_session_already_open")) return "La caja ya está abierta en esta sede.";
     if (message.includes("cash_opening_amount_invalid")) return "Ingresa un monto inicial válido.";
     if (message.includes("cash_location_required")) return "Selecciona una sede para consultar su Caja.";
@@ -99,9 +99,8 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     return message || "No se pudo completar la operación de caja.";
   }
 
-  async function refreshStatus() {
+  async function refreshStatus(locationId = selectedLocationId()) {
     if (!supabase) throw new Error("No hay conexión con la base de datos.");
-    const locationId = selectedLocationId();
     if (!locationId) throw new Error("cash_location_required");
     const { data: status, error } = await supabase.rpc("get_cashier_status", { p_location_id: locationId });
     if (error) throw error;
@@ -111,11 +110,11 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     return { ...data.session, _changed: prior !== JSON.stringify(data.session) };
   }
 
-  async function ensureOpen() {
+  async function ensureOpen(locationId = selectedLocationId()) {
     let session;
-    try { session = await refreshStatus(); }
+    try { session = await refreshStatus(locationId); }
     catch (error) { throw new Error(explainCashError(error)); }
-    if (!session.is_open) throw new Error("Abre la caja antes de crear o pagar pedidos.");
+    if (!session.is_open) throw new Error("cash_session_closed");
     if (session.salon_required && !session.salon_tables_configured) throw new Error("Configura al menos una mesa en Salón antes de tomar pedidos.");
     return session;
   }

@@ -32,6 +32,10 @@ export default function createOrderFlow({
     paymentMethodLocations: {},
     locations: [],
     orderLocationId: "",
+    orderLocationExplicit: false,
+    runningShiftLocationIds: null,
+    runningShiftRefreshAt: 0,
+    runningShiftRefreshPromise: null,
     openFilterLocationId: "",
     openOrders: [],
     paidToday: 0,
@@ -64,14 +68,16 @@ export default function createOrderFlow({
     const decimals = text.split(".")[1] || "";
     return decimals.length <= 1 || /^0+$/.test(decimals.slice(1));
   };
-  async function requireOpenCash() {
-    if (typeof ensureCashOpen === "function") return ensureCashOpen();
-    if (!state.cashSession?.is_open) throw new Error("Abre la caja antes de crear o pagar pedidos.");
+  async function requireOpenCash(locationId = currentLocationId()) {
+    if (typeof ensureCashOpen === "function") return ensureCashOpen(locationId);
+    if (!state.cashSession?.is_open) throw new Error("cash_session_closed");
     return state.cashSession;
   }
+  const cashClosedMessage = () => "La caja está cerrada. Si eres cajero, abre la caja. Si el problema persiste, comunícate con tu cajero.";
   function explainOrderOperationError(error) {
     const message = String(error?.message || error || "");
-    if (message.includes("cash_session_closed")) return "Abre la caja antes de crear o pagar pedidos.";
+    if (message.includes("cash_session_closed")) return cashClosedMessage();
+    if (message.includes("order_location_no_running_shift")) return "No hay un turno corriendo en esa sede. Elige una sede con un turno activo.";
     if (message.includes("cash_manual_method_unavailable_at_location")) return "Ese método de pago no está habilitado para esta sede. Actualiza la configuración e inténtalo otra vez.";
     if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
     if (message.includes("catalog_promotion_not_current")) return "La promoción cambió o dejó de estar disponible. Actualiza el pedido y revisa las promociones disponibles.";
@@ -179,12 +185,12 @@ export default function createOrderFlow({
   const catalogFeatureEnabled = (key) =>
     state.restaurantSettings?.[key] === true;
   const activePromotionsForOrder = () =>
-    isOpenOrder() && catalogFeatureEnabled("catalog_promotions_enabled")
+    activeOrder() && catalogFeatureEnabled("catalog_promotions_enabled")
       ? data.eligiblePromotions
       : [];
-  const canOpenPromotionPicker = () => isOpenOrder()
+  const canOpenPromotionPicker = () => Boolean(activeOrder())
     && catalogFeatureEnabled("catalog_promotions_enabled")
-    && (data.eligiblePromotions.length > 0 || data.promotionDefinitions.some((promotion) => promotion.enabled
+    && (data.eligiblePromotions.length > 0 || Boolean(activeOrder()?.items?.length) && data.promotionDefinitions.some((promotion) => promotion.enabled
       && (promotion.rule?.conditions || []).some((condition) => condition.type === "coupon")
       && !promotionInvalidReason(promotion)));
 
@@ -215,7 +221,7 @@ export default function createOrderFlow({
   }
 
   async function refreshEligiblePromotions(shouldRender = true) {
-    const order = data.activeOpen;
+    const order = activeOrder();
     if (!order || !catalogFeatureEnabled("catalog_promotions_enabled") || !data.loaded) {
       data.eligiblePromotions = [];
       if (shouldRender && state.page === "orders") render();
@@ -232,7 +238,7 @@ export default function createOrderFlow({
     } else {
       data.eligiblePromotions = Array.isArray(rows) ? rows : [];
     }
-    if (shouldRender && state.page === "orders" && data.activeOpen?.id === order.id) render();
+    if (shouldRender && state.page === "orders" && activeOrder() === order) render();
     return data.eligiblePromotions;
   }
   // Aplica los controles del catálogo cada vez que se dibujan sus pantallas.
@@ -259,6 +265,63 @@ export default function createOrderFlow({
   // Obtiene la sede seleccionada para el pedido.
   const currentLocationId = () =>
     data.orderLocationId || state.locationId || data.locations[0]?.id || "";
+  async function refreshRunningShiftLocations(force = false) {
+    if (!isAdmin()) return [state.locationId].filter(Boolean);
+    if (data.runningShiftRefreshPromise) return data.runningShiftRefreshPromise;
+    if (!force && data.runningShiftLocationIds && Date.now() - data.runningShiftRefreshAt < 5000)
+      return data.runningShiftLocationIds;
+    data.runningShiftRefreshPromise = (async () => {
+      const { data: rows, error } = await supabase
+        .from("attendance_shift_occurrences")
+        .select("location_id")
+        .eq("restaurant_id", state.restaurantId)
+        .eq("status", "working")
+        .is("checked_out_at", null)
+        .is("cancelled_at", null);
+      if (error) throw error;
+      const knownLocations = new Set(data.locations.map((location) => location.id));
+      data.runningShiftLocationIds = [...new Set((rows || []).map((row) => row.location_id))]
+        .filter((locationId) => knownLocations.has(locationId));
+      data.runningShiftRefreshAt = Date.now();
+      return data.runningShiftLocationIds;
+    })();
+    try {
+      return await data.runningShiftRefreshPromise;
+    } finally {
+      data.runningShiftRefreshPromise = null;
+    }
+  }
+  function randomRunningLocation(locationIds) {
+    if (locationIds.length <= 1) return locationIds[0] || "";
+    return locationIds[Math.floor(Math.random() * locationIds.length)];
+  }
+  async function prepareAdminOrderLocation({ creatingDraft = false } = {}) {
+    if (!isAdmin()) return true;
+    let running;
+    try {
+      running = await refreshRunningShiftLocations(true);
+    } catch (error) {
+      toast("No se pudieron comprobar los turnos activos. Actualiza la página e inténtalo de nuevo.");
+      return false;
+    }
+    if (!running.length) {
+      toast("No hay ninguna sede con un turno corriendo. Debe haber al menos un turno activo para usar el flujo de pedidos.");
+      return false;
+    }
+    const order = activeOrder();
+    const selected = order?.location_id || (data.orderLocationExplicit ? currentLocationId() : "");
+    if (selected && running.includes(selected)) return true;
+    if (order?.items?.length && !creatingDraft) {
+      toast("La sede de este pedido ya no tiene un turno corriendo. No puedes continuar modificándolo desde otra sede.");
+      return false;
+    }
+    const nextLocationId = randomRunningLocation(running);
+    if (!nextLocationId) return false;
+    data.orderLocationId = nextLocationId;
+    data.orderLocationExplicit = false;
+    if (data.activeDraft) data.activeDraft.location_id = nextLocationId;
+    return true;
+  }
   // Obtiene el nombre de la sede seleccionada.
   const currentLocationName = () =>
     byId(data.locations, currentLocationId())?.name || state.site || "Sede";
@@ -477,6 +540,10 @@ export default function createOrderFlow({
     }
     data.loaded = true;
     await refreshOpenOrders(false);
+    if (isAdmin()) {
+      try { await refreshRunningShiftLocations(true); }
+      catch { data.runningShiftLocationIds = []; }
+    }
     render();
   }
 
@@ -591,7 +658,17 @@ export default function createOrderFlow({
   function enter(page = state.page) {
     if (page === "orders" || page === "catalog") {
       if (!data.loaded) loadCatalog();
-      else refreshOpenOrders(false);
+      else {
+        refreshOpenOrders(false);
+        if (page === "orders" && isAdmin()) {
+          void refreshRunningShiftLocations(true).then(() => {
+            if (state.page === "orders") render();
+          }).catch(() => {
+            data.runningShiftLocationIds = [];
+            if (state.page === "orders") render();
+          });
+        }
+      }
       startPolling();
     } else stopPolling();
   }
@@ -752,8 +829,12 @@ export default function createOrderFlow({
   }
 
   // Genera el selector de sedes para la vista actual.
-  function locationSelect(id, value, allOption = false) {
-    return `<select class="select" id="${id}">${allOption ? '<option value="">Todas las sedes</option>' : ""}${data.locations.map((l) => `<option value="${esc(l.id)}" ${l.id === value ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>`;
+  function locationSelect(id, value, allOption = false, onlyRunning = false) {
+    const running = data.runningShiftLocationIds;
+    return `<select class="select" id="${id}">${allOption ? '<option value="">Todas las sedes</option>' : ""}${data.locations.map((l) => {
+      const disabled = onlyRunning && running && !running.includes(l.id);
+      return `<option value="${esc(l.id)}" ${l.id === value ? "selected" : ""} ${disabled ? "disabled" : ""}>${esc(l.name)}${disabled ? " · Sin turno" : ""}</option>`;
+    }).join("")}</select>`;
   }
 
   // Muestra un diálogo interno y devuelve la confirmación del usuario.
@@ -885,7 +966,7 @@ export default function createOrderFlow({
       ? order.items.map(renderLine).join("")
       : '<div class="empty order-empty"><span>☕</span>Agrega productos para empezar</div>';
     const adminSite = isAdmin()
-      ? locationSelect("order-location", currentLocationId())
+      ? locationSelect("order-location", currentLocationId(), false, true)
       : `<span class="select site-static">${esc(currentLocationName())}</span>`;
     const orderHeader = active
       ? `<div class="order-head"><div class="order-title">${isOpenOrder() ? `Pedido compartido · ${esc(data.activeOpen.operator_name || "Equipo")}` : "Pedido nuevo"}${state.orderTableLabel ? ` · ${esc(state.orderTableLabel)}` : ""}</div><div class="tools">${adminSite}${isOpenOrder() ? '<button type="button" class="icon note-icon order-action-icon" data-order-print-placeholder disabled title="La impresión desde el pedido está pendiente de definir" aria-label="Impresión del pedido pendiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5"/><path d="M6 17H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v7H7z"/><path d="M18 11h.01"/></svg></button>' : ""}${canOpenPromotionPicker() ? '<button type="button" class="icon note-icon order-action-icon" id="order-promotions-button" title="Ver promociones activas" aria-label="Ver promociones activas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5-14 14"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg></button>' : ""}<button type="button" class="icon note-icon ${active.note ? "has-note" : ""}" id="order-note-button" title="Administrar notas" aria-label="Administrar notas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.75h7l4 4v12.5H7a2 2 0 0 1-2-2v-12.5a2 2 0 0 1-2-2Z"/><path d="M14 4v4h4M8.5 12h7M8.5 15.5h7"/></svg>${active.note ? '<i aria-hidden="true"></i>' : ""}</button></div></div>`
@@ -986,7 +1067,8 @@ export default function createOrderFlow({
   }
 
   // Agrega un producto al pedido o abre sus opciones.
-  function addProductToOrder(product) {
+  async function addProductToOrder(product) {
+    if (!(await prepareAdminOrderLocation())) return;
     if (!product.is_active || (product.product_kind === "standard" && !variantsAtLocation(product).some((variant) => variant.is_active))) {
       showOutOfStockNotice("producto", product.name);
       return;
@@ -1010,16 +1092,17 @@ export default function createOrderFlow({
       productOptionsDialog(product, variants, addons);
       return;
     }
-    addConfiguredLine(product, variants[0], [], current);
+    await addConfiguredLine(product, variants[0], [], current);
   }
 
   // Agrega al pedido una línea con sus opciones configuradas.
-  function addConfiguredLine(
+  async function addConfiguredLine(
     product,
     variant,
     selectedAddons,
     current = activeOrder(),
   ) {
+    if (!(await prepareAdminOrderLocation())) return;
     if (!product.is_active) {
       showOutOfStockNotice("producto", product.name);
       return;
@@ -1105,8 +1188,9 @@ export default function createOrderFlow({
         event.preventDefault();
         showOutOfStockNotice("agregado", byId(addons, id)?.name || product.name);
       }));
-      d.querySelector("form").onsubmit = (event) => {
+      d.querySelector("form").onsubmit = async (event) => {
         event.preventDefault();
+        if (!(await prepareAdminOrderLocation())) return;
         const form = new FormData(event.currentTarget);
         const variant = byId(variants, form.get("variant"));
         if (!variant) {
@@ -1128,7 +1212,7 @@ export default function createOrderFlow({
               .filter(Boolean)
           : (existing?.addons || []).map((addon) => ({ ...addon }));
         if (editingIndex == null)
-          addConfiguredLine(product, variant, selectedAddons);
+          await addConfiguredLine(product, variant, selectedAddons);
         else {
           const item = existing;
           clearAppliedPromotions(activeOrder());
@@ -1162,7 +1246,8 @@ export default function createOrderFlow({
   }
 
   // Muestra el diálogo para editar las notas del pedido.
-  function notesDialog() {
+  async function notesDialog() {
+    if (!(await prepareAdminOrderLocation())) return;
     const order = activeOrder();
     if (!order) return;
     const d = document.createElement("dialog");
@@ -1186,9 +1271,10 @@ export default function createOrderFlow({
     d.addEventListener("close", () => d.remove());
   }
 
-  function activePromotionsDialog() {
-    const order = data.activeOpen;
-    if (!order || !isOpenOrder()) return;
+  async function activePromotionsDialog() {
+    if (!(await prepareAdminOrderLocation())) return;
+    const order = activeOrder();
+    if (!order) return;
     const d = document.createElement("dialog");
     d.className = "password-dialog picker-dialog active-promotions-dialog promotion-apply-dialog";
     let rows = [...activePromotionsForOrder()];
@@ -1197,7 +1283,7 @@ export default function createOrderFlow({
       && (promotion.rule?.conditions || []).some((condition) => condition.type === "coupon")
       && !promotionInvalidReason(promotion));
     const draw = () => {
-      d.innerHTML = `<div class="panel-title">Promociones disponibles</div><p class="meta">${esc(currentLocationName())}. Se volverán a comprobar antes de guardar y cobrar el pedido.</p>${couponAvailable ? `<form class="promotion-coupon-form"><label class="dialog-label">Código de promoción<input name="coupon" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Escribe el código"></label><button type="submit" class="btn secondary" ${busy ? "disabled" : ""}>Comprobar código</button></form>` : ""}<div class="picker-list promotion-candidate-list">${rows.map((promo) => `<article class="promotion-candidate"><div class="promotion-candidate-head"><strong>${esc(promo.name)}</strong><strong class="promotion-candidate-discount">−${money(promo.discount)}</strong></div><p class="promotion-note">${esc(promo.note || "No hay aclaraciones puntuales")}</p><div class="promotion-candidate-actions"><button type="button" class="btn secondary" data-view-promotion-detail="${esc(promo.id)}">Ver detalle</button><button type="button" class="btn primary" data-apply-promotion="${esc(promo.id)}" ${busy ? "disabled" : ""}>Aplicar</button></div></article>`).join("") || '<p class="empty">No hay promociones que cumplan las condiciones del pedido. Si requiere cupón, escribe el código y compruébalo.</p>'}</div><p class="password-error" data-promotion-dialog-error role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close-promotions>Cerrar</button></div>`;
+      d.innerHTML = `<div class="panel-title">Promociones disponibles</div><p class="meta">${esc(currentLocationName())}. Se volverán a comprobar antes de registrar y cobrar el pedido.</p>${couponAvailable ? `<form class="promotion-coupon-form"><label class="dialog-label">Código de promoción<input name="coupon" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Escribe el código"></label><button type="submit" class="btn secondary" ${busy ? "disabled" : ""}>Comprobar código</button></form>` : ""}<div class="picker-list promotion-candidate-list">${rows.map((promo) => `<article class="promotion-candidate"><div class="promotion-candidate-head"><strong>${esc(promo.name)}</strong><strong class="promotion-candidate-discount">−${money(promo.discount)}</strong></div><p class="promotion-note">${esc(promo.note || "No hay aclaraciones puntuales")}</p><div class="promotion-candidate-actions"><button type="button" class="btn secondary" data-view-promotion-detail="${esc(promo.id)}">Ver detalle</button><button type="button" class="btn primary" data-apply-promotion="${esc(promo.id)}" ${busy ? "disabled" : ""}>Aplicar</button></div></article>`).join("") || '<p class="empty">No hay promociones que cumplan las condiciones del pedido. Si requiere cupón, escribe el código y compruébalo.</p>'}</div><p class="password-error" data-promotion-dialog-error role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close-promotions>Cerrar</button></div>`;
       d.querySelector("[data-close-promotions]").onclick = () => d.close();
       d.querySelector(".promotion-coupon-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -1221,10 +1307,12 @@ export default function createOrderFlow({
   }
 
   async function applyPromotionClaim(promotionId, candidate, dialog) {
+    if (!(await prepareAdminOrderLocation())) return;
     const errorBox = dialog.querySelector("[data-promotion-dialog-error]");
-    const order = data.activeOpen;
+    const order = activeOrder();
+    const isDraft = Boolean(data.activeDraft && !data.activeOpen);
     const definition = byId(data.promotionDefinitions, promotionId);
-    if (!order || !candidate || !definition || !isOpenOrder()) return;
+    if (!order || !candidate || !definition) return;
     const claimId = crypto.randomUUID();
     const button = dialog.querySelector(`[data-apply-promotion="${CSS.escape(promotionId)}"]`);
     if (button) button.disabled = true;
@@ -1234,11 +1322,16 @@ export default function createOrderFlow({
       if (!isAdmin()) { errorBox.textContent = "Solo un administrador puede autorizar una promoción arbitraria."; if (button) button.disabled = false; return; }
       const confirmed = await requestArbitraryPromotionPassword(definition.name);
       if (!confirmed) { if (button) button.disabled = false; return; }
-      const { data: authorizedId, error: authorizationError } = await supabase.rpc("catalog_authorize_arbitrary_promotion", {
-        p_open_order_id: order.id, p_promotion_id: promotionId, p_claim_id: claimId,
-      });
-      if (authorizationError) { errorBox.textContent = explainOrderOperationError(authorizationError) || authorizationError.message; if (button) button.disabled = false; return; }
-      authorizedBy = authorizedId;
+      if (isDraft) {
+        data.pendingArbitraryAuthorizationAt = Date.now();
+        authorizedBy = state.authUserId;
+      } else {
+        const { data: authorizedId, error: authorizationError } = await supabase.rpc("catalog_authorize_arbitrary_promotion", {
+          p_open_order_id: order.id, p_promotion_id: promotionId, p_claim_id: claimId,
+        });
+        if (authorizationError) { errorBox.textContent = explainOrderOperationError(authorizationError) || authorizationError.message; if (button) button.disabled = false; return; }
+        authorizedBy = authorizedId;
+      }
     }
     errorBox.textContent = "";
     try {
@@ -1268,7 +1361,7 @@ export default function createOrderFlow({
       if (!Number.isFinite(discount) || discount <= 0) throw new Error("La promoción no tiene un descuento aplicable.");
       const discountLine = { product_id: expense.id, product_kind: "expense", product_name: `Promoción: ${candidate.name}`, variant_id: expenseVariant.id, variant_name: expenseVariant.name, unit_price: -discount, quantity: 1, addons: [], manual_amount: discount, payment_method: "cash", concept: `Promoción: ${candidate.name}`, promotion_id: promotionId, promotion_part: "discount", promotion_claim_id: claimId, promotion_coupon_code: couponCode, authorized_by_admin: authorizedBy, source_open_order_id: order.id };
       order.items.push(...addition, discountLine);
-      if (!(await persistIfOpen())) throw new Error("No se guardó la promoción en el pedido. Revisa el pedido antes de continuar.");
+      if (!isDraft && !(await persistIfOpen())) throw new Error("No se guardó la promoción en el pedido. Revisa el pedido antes de continuar.");
       await refreshEligiblePromotions(false);
       dialog.close();
       render();
@@ -1420,6 +1513,7 @@ export default function createOrderFlow({
       );
       d.querySelector("form").onsubmit = async (event) => {
         event.preventDefault();
+        if (!(await prepareAdminOrderLocation())) return;
         const fields = new FormData(event.currentTarget);
         const amount = Number(String(amountText).replace(",", "."));
         if (!Number.isFinite(amount) || amount <= 0) {
@@ -1433,6 +1527,7 @@ export default function createOrderFlow({
         }
         if (editing) {
           const item = activeOrder().items[editingIndex];
+          clearAppliedPromotions(activeOrder());
           item.manual_amount = amount;
           item.concept = String(fields.get("concept") || "").trim();
           item.payment_method = method;
@@ -1445,6 +1540,7 @@ export default function createOrderFlow({
               note: "",
               showNotes: false,
             });
+          clearAppliedPromotions(current);
           const variant = data.variants.find(
             (v) => v.product_id === product.id && v.is_active,
           );
@@ -1469,7 +1565,7 @@ export default function createOrderFlow({
         }
         d.close();
         render();
-        persistIfOpen();
+        void persistIfOpen().then(() => refreshEligiblePromotions());
       };
     };
     // Carga los movimientos candidatos para una corrección.
@@ -1553,7 +1649,8 @@ export default function createOrderFlow({
   async function payDialog() {
     const order = activeOrder();
     if (!order?.items?.length) { toast("Agrega al menos un producto o movimiento."); return; }
-    try { await requireOpenCash(); }
+    if (!(await prepareAdminOrderLocation())) return;
+    try { await requireOpenCash(order.location_id || currentLocationId()); }
     catch (error) { toast(explainOrderOperationError(error)); return; }
     try { await refreshPaymentMethods(); }
     catch (error) { toast(error.message || "No se pudieron cargar los métodos manuales."); return; }
@@ -1939,25 +2036,82 @@ export default function createOrderFlow({
       toast("Agrega al menos un producto antes de registrar el pedido.");
       return;
     }
-    try { await requireOpenCash(); }
+    const draft = data.activeDraft;
+    const locationId = draft.location_id || currentLocationId();
+    if (!(await prepareAdminOrderLocation())) return;
+    try { await requireOpenCash(locationId); }
     catch (error) { toast(explainOrderOperationError(error)); return; }
-    const { data: id, error } = await supabase.rpc("create_open_order", {
-      p_location_id: data.activeDraft.location_id || currentLocationId(),
-      p_note: data.activeDraft.note || null,
-      p_items: toRpcItems(data.activeDraft.items),
-    });
-    if (error) {
-      toast(explainOrderOperationError(error));
-      return;
+    const arbitraryClaims = [...new Map(draft.items
+      .filter((item) => isPromotionLine(item) && (byId(data.promotionDefinitions, item.promotion_id)?.rule?.conditions || []).some((condition) => condition.type === "arbitrary"))
+      .map((item) => [item.promotion_claim_id, { promotionId: item.promotion_id, claimId: item.promotion_claim_id }])).values()];
+    let id;
+    if (arbitraryClaims.length) {
+      if (!isAdmin()) { toast("Solo un administrador puede autorizar una promoción arbitraria."); return; }
+      if (Date.now() - Number(data.pendingArbitraryAuthorizationAt || 0) > 150000) {
+        if (!(await requestArbitraryPromotionPassword("Promociones arbitrarias del pedido"))) return;
+        data.pendingArbitraryAuthorizationAt = Date.now();
+      }
+      const baseItems = draft.items.filter((item) => !isPromotionLine(item));
+      if (!baseItems.length) {
+        toast("Agrega primero los productos base del pedido para registrar la promoción arbitraria.");
+        return;
+      }
+      const { data: createdId, error: createError } = await supabase.rpc("create_open_order", {
+        p_location_id: locationId,
+        p_note: draft.note || null,
+        p_items: toRpcItems(baseItems),
+      });
+      if (createError) { toast(explainOrderOperationError(createError)); return; }
+      id = createdId;
+      data.activeOpen = { id, location_id: locationId, note: draft.note || "", items: baseItems, revision: 1, operator_name: state.user };
+      for (const claim of arbitraryClaims) {
+        const { error: authorizationError } = await supabase.rpc("catalog_authorize_arbitrary_promotion", {
+          p_open_order_id: id,
+          p_promotion_id: claim.promotionId,
+          p_claim_id: claim.claimId,
+        });
+        if (authorizationError) {
+          await supabase.rpc("cancel_open_order", { p_order_id: id });
+          data.activeOpen = null;
+          toast(explainOrderOperationError(authorizationError));
+          return;
+        }
+      }
+      const { data: revision, error: updateError } = await supabase.rpc("update_open_order", {
+        p_order_id: id,
+        p_expected_revision: 1,
+        p_note: draft.note || null,
+        p_items: toRpcItems(draft.items),
+      });
+      if (updateError) {
+        const { error: cancelError } = await supabase.rpc("cancel_open_order", { p_order_id: id });
+        data.activeOpen = null;
+        if (cancelError) await refreshOpenOrders(false);
+        toast(explainOrderOperationError(updateError));
+        return;
+      }
+      data.activeOpen.items = draft.items;
+      data.activeOpen.revision = Number(revision);
+    } else {
+      const { data: createdId, error } = await supabase.rpc("create_open_order", {
+        p_location_id: locationId,
+        p_note: draft.note || null,
+        p_items: toRpcItems(draft.items),
+      });
+      if (error) {
+        toast(explainOrderOperationError(error));
+        return;
+      }
+      id = createdId;
+      data.activeOpen = {
+        id,
+        location_id: locationId,
+        note: draft.note || "",
+        items: toRpcItems(draft.items),
+        revision: 1,
+        operator_name: state.user,
+      };
     }
-    data.activeOpen = {
-      id,
-      location_id: data.activeDraft.location_id || currentLocationId(),
-      note: data.activeDraft.note || "",
-      items: toRpcItems(data.activeDraft.items),
-      revision: 1,
-      operator_name: state.user,
-    };
     if (state.orderTableId && workspaces?.has("salon")) {
       const linked = await workspaces.linkOpenOrder(id);
       if (!linked) {
@@ -1979,6 +2133,7 @@ export default function createOrderFlow({
     if (workspaces?.has("kitchen") && state.restaurantSettings?.kitchen_entry_mode === "open") await workspaces.enqueueOrder("kitchen", { id, kind: "open", location_id: data.activeOpen.location_id, table_label: state.orderTableLabel, note: data.activeOpen.note, items: toWorkspaceItems(data.activeDraft?.items || []) });
     else if (workspaces?.has("salon") && !workspaces?.has("kitchen") && state.restaurantSettings?.salon_entry_mode === "open") await workspaces.enqueueOrder("salon", { id, kind: "open", location_id: data.activeOpen.location_id, table_label: state.orderTableLabel, note: data.activeOpen.note, items: toWorkspaceItems(data.activeOpen.items || []) });
     data.activeDraft = null;
+    data.pendingArbitraryAuthorizationAt = 0;
     data.promotionCouponCode = "";
     await refreshOpenOrders(false);
     await refreshEligiblePromotions(false);
@@ -2045,10 +2200,17 @@ export default function createOrderFlow({
       render();
       return;
     }
-    try { await requireOpenCash(); }
-    catch (error) { toast(explainOrderOperationError(error)); return; }
     const order = data.openOrders.find((x) => x.order_id === id);
     if (!order) return;
+    if (isAdmin()) {
+      let running;
+      try { running = await refreshRunningShiftLocations(true); }
+      catch { toast("No se pudieron comprobar los turnos activos. Inténtalo otra vez."); return; }
+      if (!running.includes(order.location_id)) {
+        toast("Solo puedes trabajar con pedidos de sedes que tengan un turno corriendo.");
+        return;
+      }
+    }
     data.activeOpen = {
       id: order.order_id,
       location_id: order.location_id,
@@ -2068,7 +2230,8 @@ export default function createOrderFlow({
   }
 
   // Modifica la cantidad o elimina una línea del pedido.
-  function alterLine(index, action) {
+  async function alterLine(index, action) {
+    if (!(await prepareAdminOrderLocation())) return;
     const order = activeOrder();
     if (!order) return;
     let item = order.items[index];
@@ -2099,6 +2262,8 @@ export default function createOrderFlow({
       return;
     data.activeDraft = null;
     data.promotionCouponCode = "";
+    data.pendingArbitraryAuthorizationAt = 0;
+    data.eligiblePromotions = [];
     state.orderTableId = null;
     state.orderTableLabel = "";
     render();
@@ -4175,12 +4340,12 @@ export default function createOrderFlow({
   function bindOrders() {
     bindSearch("menu-search", "query");
     document.querySelectorAll("[data-product-card]").forEach((card) => {
-      card.onclick = (event) => {
+      card.onclick = async (event) => {
         if (event.target.closest("[data-menu-add],[data-menu-edit]")) return;
         const product = byId(data.products, card.dataset.productCard);
         if (!product) return;
         if (!product.is_active || (product.product_kind === "standard" && !variantsAtLocation(product).some((variant) => variant.is_active))) {
-          addProductToOrder(product);
+          await addProductToOrder(product);
           return;
         }
         if (
@@ -4188,11 +4353,12 @@ export default function createOrderFlow({
           window.matchMedia("(hover: none)").matches &&
           !data.selectedMenuProduct
         ) {
+          if (!(await prepareAdminOrderLocation())) return;
           data.selectedMenuProduct = product.id;
           render();
           return;
         }
-        addProductToOrder(product);
+        await addProductToOrder(product);
       };
       card.onkeydown = (event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -4203,10 +4369,10 @@ export default function createOrderFlow({
     });
     document.querySelectorAll("[data-menu-add]").forEach(
       (b) =>
-        (b.onclick = (e) => {
+        (b.onclick = async (e) => {
           e.stopPropagation();
           const p = byId(data.products, b.dataset.menuAdd);
-          if (p) addProductToOrder(p);
+          if (p) await addProductToOrder(p);
         }),
     );
     document.querySelectorAll("[data-menu-stock]").forEach((button) => {
@@ -4268,11 +4434,12 @@ export default function createOrderFlow({
         }),
     );
     document.getElementById("new-order")?.addEventListener("click", async () => {
-      try { await requireOpenCash(); }
-      catch (error) { toast(explainOrderOperationError(error)); return; }
+      if (!(await prepareAdminOrderLocation({ creatingDraft: true }))) return;
       data.activeDraft = { location_id: currentLocationId(), items: [], note: "", showNotes: false };
       data.activeOpen = null;
       data.promotionCouponCode = "";
+      data.pendingArbitraryAuthorizationAt = 0;
+      data.eligiblePromotions = [];
       render();
     });
     document
@@ -4290,20 +4457,21 @@ export default function createOrderFlow({
       .forEach(
         (b) =>
           (b.onclick = () =>
-            alterLine(Number(b.dataset.index), b.dataset.line)),
+            void alterLine(Number(b.dataset.index), b.dataset.line)),
       );
     document.querySelectorAll("[data-remove-promotion-claim]").forEach((button) => {
       button.onclick = async () => {
-        const order = data.activeOpen;
+        if (!(await prepareAdminOrderLocation())) return;
+        const order = activeOrder();
         const claimId = button.dataset.removePromotionClaim;
         if (!order || !claimId) return;
         const before = order.items.length;
         order.items = order.items.filter((item) => item.promotion_claim_id !== claimId);
         if (order.items.length === before) return;
-        if (await persistIfOpen()) {
-          await refreshEligiblePromotions(false);
-          toast("Se quitó la promoción del pedido.");
-        }
+        if (isOpenOrder() && !(await persistIfOpen())) return;
+        await refreshEligiblePromotions(false);
+        render();
+        toast("Se quitó la promoción del pedido.");
       };
     });
     document.querySelectorAll("[data-expand-line]").forEach(
@@ -4371,9 +4539,21 @@ export default function createOrderFlow({
           toast("No se puede cambiar la sede de un pedido publicado.");
           return;
         }
-        data.orderLocationId = e.target.value;
-        if (data.activeDraft) data.activeDraft.location_id = e.target.value;
-        render();
+        const requestedLocationId = e.target.value;
+        void refreshRunningShiftLocations(true).then((running) => {
+          if (isAdmin() && !running.includes(requestedLocationId)) {
+            toast("Solo puedes usar sedes que tengan un turno corriendo.");
+            render();
+            return;
+          }
+          data.orderLocationId = requestedLocationId;
+          data.orderLocationExplicit = true;
+          if (data.activeDraft) data.activeDraft.location_id = requestedLocationId;
+          render();
+        }).catch(() => {
+          toast("No se pudieron comprobar los turnos activos. Inténtalo otra vez.");
+          render();
+        });
       });
     document
       .getElementById("open-site-filter")
