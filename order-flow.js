@@ -2531,6 +2531,9 @@ export default function createOrderFlow({
       const primaryName = { cartwide: "Monto específico del total del carrito", fixed_bundle: "Tupla específica de productos", bcgc: "Compra ciertos ítems, recibe ciertos ítems" }[builder.primary];
       d.innerHTML = `<form method="dialog"><div class="panel-title">${existing ? "Editar promoción" : "Crear promoción"}</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>${esc({cartwide:"Descuento por carrito",fixed_bundle:"Precio fijo para la tupla",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[builder.primary] || "Consecuencia")}</strong><span class="meta">Una consecuencia configurada</span><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button></article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>${existing ? "Guardar cambios" : "Crear promoción"}</button></div></form>`;
       restore();
+      const editorForm = d.querySelector("form");
+      editorForm?.addEventListener("input", capture);
+      editorForm?.addEventListener("change", capture);
       const basics = d.querySelector(".promotion-editor-basics");
       const actions = d.querySelector(".dialog-actions");
       if (basics && actions) basics.append(actions);
@@ -2654,6 +2657,7 @@ export default function createOrderFlow({
       };
       const addConsequence = consequencePanel?.querySelector("[data-add-consequence]");
       addConsequence?.addEventListener("click", () => {
+        capture();
         const picker = document.createElement("dialog"); picker.className = "password-dialog entity-dialog promotion-condition-picker";
         const locked = builder.primaryCondition;
         const option = (type, label) => `<button type="button" data-consequence-choice="${type}" ${locked && builder.primary !== type ? "disabled" : ""}>${label}</button>`;
@@ -2662,8 +2666,8 @@ export default function createOrderFlow({
         picker.querySelectorAll("[data-consequence-choice]").forEach((button) => button.onclick = () => { picker.close(); openConsequenceConfig(button.dataset.consequenceChoice); });
         picker.addEventListener("close", () => picker.remove(), { once: true }); document.body.append(picker); picker.showModal();
       });
-      d.querySelector("[data-view-consequence]")?.addEventListener("click", () => openConsequenceConfig(builder.primary, true));
-      d.querySelector("[data-edit-consequence]")?.addEventListener("click", () => openConsequenceConfig(builder.primary));
+      d.querySelector("[data-view-consequence]")?.addEventListener("click", () => { capture(); openConsequenceConfig(builder.primary, true); });
+      d.querySelector("[data-edit-consequence]")?.addEventListener("click", () => { capture(); openConsequenceConfig(builder.primary); });
       d.querySelector("[data-remove-consequence]")?.addEventListener("click", () => { capture(); builder.consequenceSelected = false; draw(); });
       const maxClaimsInput = d.querySelector('[name="max_claims"]');
       if (maxClaimsInput) {
