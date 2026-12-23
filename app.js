@@ -3531,6 +3531,15 @@ function collectLocationHours(form) {
   return { hours: result, error: errors[0] || "" };
 }
 
+function locationOpenDayMissingPeriod(form) {
+  for (const day of form.querySelectorAll("[data-location-day]")) {
+    if (day.querySelector('[name="hour_mode"]')?.value !== "open") continue;
+    if (day.querySelector("[data-location-period]")) continue;
+    return day.dataset.dayLabel || "El día seleccionado";
+  }
+  return "";
+}
+
 function locationDayRows(day) {
   if (!['open', 'inherited'].includes(day?.querySelector('[name="hour_mode"]')?.value)) return [];
   return [...(day?.querySelectorAll("[data-location-period]") || [])].map((row) => {
@@ -3613,6 +3622,7 @@ function editLocationDialog(location = null) {
   d.innerHTML = `<form method="dialog" novalidate><div class="panel-title">${location ? "Editar sede" : "Crear sede"}</div><label class="dialog-label">Nombre de la sede<input name="name" maxlength="80" required placeholder="Ej. Centro" value="${esc(location?.name || "")}"></label><label class="dialog-label">Dirección (opcional)<input name="address" maxlength="250" value="${esc(location?.address || "")}" placeholder="Calle, distrito"></label><fieldset class="dialog-label location-hours-field"><legend>Horario semanal</legend><p class="meta">Agrega los periodos en los que atiende cada día. Un horario puede terminar al día siguiente.</p><div class="location-hours-list">${locationHoursMarkup(location)}</div></fieldset><p class="password-error" role="alert"></p><div class="dialog-actions"><button class="btn secondary" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" id="save-location" value="save">${location ? "Guardar cambios" : "Crear sede"}</button></div></form>`;
   document.body.appendChild(d);
   const f = d.querySelector("form");
+  f.querySelector(".password-error")?.setAttribute("data-location-validation", "");
   const title = f.querySelector(".panel-title");
   const header = document.createElement("header");
   header.className = "location-editor-header";
@@ -3718,9 +3728,17 @@ function editLocationDialog(location = null) {
   });
   let savedSnapshot = null;
   const saveButton = f.querySelector("#save-location");
+  const validationMessage = f.querySelector("[data-location-validation]");
   const refreshDirtyState = () => {
     const dirty = snapshot() !== savedSnapshot;
-    saveButton.disabled = !dirty || saveButton.dataset.saving === "true";
+    const emptyOpenDay = locationOpenDayMissingPeriod(f);
+    saveButton.disabled = !dirty || saveButton.dataset.saving === "true" || Boolean(emptyOpenDay);
+    saveButton.title = emptyOpenDay
+      ? `${emptyOpenDay}: agrega al menos un horario para poder guardar.`
+      : "Guardar cambios";
+    if (validationMessage) validationMessage.textContent = emptyOpenDay
+      ? `${emptyOpenDay}: agrega al menos un horario para poder guardar.`
+      : "";
     saveButton.classList.toggle("is-dirty", dirty);
   };
   const requestClose = async () => {
