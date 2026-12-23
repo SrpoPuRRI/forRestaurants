@@ -3216,6 +3216,12 @@ body.connection-blocked{overflow:hidden}
 .promotion-code-dialog .dialog-actions button:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.55)}
 .promotion-condition-dialog .promotion-rule-card.is-open>.dialog-label{display:grid}
 .promotion-value-field{display:grid;gap:7px;min-width:0}
+.promotion-consequence-config .promotion-rule-grid{align-items:start}
+.promotion-consequence-config .promotion-rule-grid>.dialog-label{align-content:start;margin:0;line-height:1.35}
+.promotion-consequence-config select[name="cart_discount_type"]{min-height:46px;padding:0 12px;border-color:var(--line);border-radius:10px;background-color:var(--white);color:var(--ink);font:650 12px "DM Sans",system-ui,sans-serif;color-scheme:dark;transition:border-color .15s,box-shadow .15s}
+.promotion-consequence-config select[name="cart_discount_type"]:focus-visible{border-color:var(--coffee);box-shadow:0 0 0 3px color-mix(in srgb,var(--coffee) 17%,transparent);outline:0}
+.promotion-consequence-config select[name="cart_discount_type"] option{background:var(--white);color:var(--ink);font:600 12px "DM Sans",system-ui,sans-serif}
+:root[data-theme="light"] .promotion-consequence-config select[name="cart_discount_type"]{color-scheme:light}
 .promotion-value-control{display:grid;grid-template-columns:45px minmax(0,1fr) 28px;align-items:center;min-height:46px;border:1px solid var(--line);border-radius:11px;background:var(--white);overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .promotion-value-control:focus-within{border-color:var(--coffee);box-shadow:0 0 0 3px color-mix(in srgb,var(--coffee) 17%,transparent)}
 .promotion-value-unit{display:flex;align-items:center;justify-content:flex-start;align-self:stretch;min-width:45px;padding:0 0 0 5px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--coffee) 8%,var(--white));color:var(--muted);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}
