@@ -2261,13 +2261,14 @@ export default function createOrderFlow({
       if (optionalVariant) return html;
       return html.replaceAll("Cualquier variante", "Elige variante");
     };
-    const promotionMoneyInput = (name, label, { value = "", placeholder = "", required = true } = {}) => `<label class="dialog-label promotion-value-field">${label}<span class="promotion-value-control"><span class="promotion-value-unit">S/</span><input type="number" inputmode="decimal" min="0" max="800" step="0.1" name="${name}" value="${value}" placeholder="${placeholder}" ${required ? "required" : ""}><span class="promotion-value-steppers"><button type="button" data-value-step="0.1" aria-label="Aumentar en 0.10">▲</button><button type="button" data-value-step="-0.1" aria-label="Reducir en 0.10">▼</button></span></span></label>`;
+    const promotionMoneyInput = (name, label, { value = "", placeholder = "", required = true } = {}) => `<label class="dialog-label promotion-value-field">${label}<span class="promotion-value-control"><span class="promotion-value-unit">S/</span><input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-min="0" data-max="800" name="${name}" value="${value}" placeholder="${placeholder}" role="spinbutton" aria-valuemin="0" aria-valuemax="800" ${required ? "required" : ""}><span class="promotion-value-steppers"><button type="button" data-value-step="0.1" aria-label="Aumentar en 0.10">▲</button><button type="button" data-value-step="-0.1" aria-label="Reducir en 0.10">▼</button></span></span></label>`;
     const wirePromotionValueInputs = (root) => root.querySelectorAll(".promotion-value-control").forEach((control) => {
-      const input = control.querySelector("input[type=number]"); const buttons = [...control.querySelectorAll("[data-value-step]")];
-      const sync = () => { const value = input.value === "" ? 0 : Number(input.value); buttons.forEach((button) => { const next = value + Number(button.dataset.valueStep); button.disabled = next < Number(input.min || 0) || next > Number(input.max || 800); }); };
-      const round = () => { if (input.value !== "") { const rounded = Math.round((Number(input.value) + Number.EPSILON) * 10) / 10; input.value = String(Math.max(Number(input.min || 0), Math.min(Number(input.max || 800), rounded))); } sync(); };
-      input.addEventListener("input", sync); input.addEventListener("change", round); input.addEventListener("blur", round);
-      buttons.forEach((button) => button.addEventListener("click", () => { if (button.disabled) return; const current = input.value === "" ? 0 : Number(input.value); input.value = String(Math.round((current + Number(button.dataset.valueStep)) * 10) / 10); input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); }));
+      const input = control.querySelector("input[role=spinbutton]"); const buttons = [...control.querySelectorAll("[data-value-step]")];
+      const numberValue = () => { const normalized = input.value.trim().replace(",", "."); return normalized === "" ? null : (/^\d+(?:\.\d*)?$/.test(normalized) ? Number(normalized) : NaN); };
+      const sync = () => { const value = numberValue(); const min = Number(input.dataset.min || 0); const max = Number(input.dataset.max || 800); input.setAttribute("aria-valuemax", String(max)); input.setAttribute("aria-valuemin", String(min)); if (Number.isFinite(value)) input.setAttribute("aria-valuenow", String(value)); else input.removeAttribute("aria-valuenow"); buttons.forEach((button) => { const next = (Number.isFinite(value) ? value : min) + Number(button.dataset.valueStep); button.disabled = next < min || next > max; }); };
+      const round = () => { const value = numberValue(); if (value === null) { sync(); return; } if (!Number.isFinite(value)) { input.value = "0.0"; } else { const rounded = Math.round((value + Number.EPSILON) * 10) / 10; input.value = Math.max(Number(input.dataset.min || 0), Math.min(Number(input.dataset.max || 800), rounded)).toFixed(1); } sync(); };
+      input.addEventListener("input", sync); input.addEventListener("change", round); input.addEventListener("blur", round); input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); round(); input.blur(); } });
+      buttons.forEach((button) => button.addEventListener("click", () => { if (button.disabled) return; const current = numberValue(); const min = Number(input.dataset.min || 0); const max = Number(input.dataset.max || 800); const value = Math.max(min, Math.min(max, (Number.isFinite(current) ? current : min) + Number(button.dataset.valueStep))); input.value = value.toFixed(1); input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); }));
       round();
     });
     const conditionHtml = (type, index) => {
@@ -2280,7 +2281,7 @@ export default function createOrderFlow({
       return "";
     };
     const primaryConditionHtml = () => {
-      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Monto específico del total del carrito</strong><div class="promotion-rule-grid">${promotionMoneyInput("cart_threshold","Total mínimo",{value:"1"})}${promotionMoneyInput("cart_max_threshold","Total máximo",{placeholder:"Sin máximo",required:false})}</div><p class="meta">La promoción se cumple dentro del rango, incluidos ambos límites.</p></div>`;
+      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><div class="promotion-rule-grid">${promotionMoneyInput("cart_threshold","Total mínimo",{value:"1"})}${promotionMoneyInput("cart_max_threshold","Total máximo",{placeholder:"Sin máximo",required:false})}</div><p class="meta">La promoción se cumple dentro del rango, incluidos ambos límites.</p></div>`;
       if (builder.primary === "fixed_bundle") return `<div class="promotion-rule-card"><strong>Tupla específica de productos</strong><p class="meta">Selecciona productos y, si corresponde, sus agregados.</p><div class="promotion-product-editor">${itemFields("fixed", { addons: true })}</div></div>`;
       if (builder.primary === "bcgc") return `<div class="promotion-rule-card"><strong>Compra cierta</strong><p class="meta">Cada producto admite un rango de cantidades.</p><div class="promotion-product-editor">${itemFields("buy", { ranges: true, optionalVariant: true })}</div></div>`;
       return "";
@@ -2599,7 +2600,7 @@ export default function createOrderFlow({
         const discountType = modal.querySelector('[name="cart_discount_type"]');
         const discountValue = modal.querySelector('[name="cart_discount_value"]');
         const discountUnit = modal.querySelector("[data-cart-discount-unit]");
-        const syncDiscountUnit = () => { if (discountUnit && discountType) discountUnit.textContent = discountType.value === "percent" ? "%" : "S/"; if (discountValue && discountType) { if (discountType.value === "percent") discountValue.max = "100"; else discountValue.removeAttribute("max"); } };
+        const syncDiscountUnit = () => { if (discountUnit && discountType) discountUnit.textContent = discountType.value === "percent" ? "%" : "S/"; if (discountValue && discountType) { discountValue.dataset.max = discountType.value === "percent" ? "100" : "800"; discountValue.setAttribute("aria-valuemax", discountValue.dataset.max); } };
         syncDiscountUnit();
         discountType?.addEventListener("change", () => {
           const minimum = Number(builder.values.get("cart_threshold") || 0);
