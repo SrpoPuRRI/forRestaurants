@@ -2186,7 +2186,7 @@ export default function createOrderFlow({
     if (existing && promotionInvalidReason(existing)) return;
     const d = document.createElement("dialog");
     d.className = "password-dialog entity-dialog catalog-promotion-dialog";
-    const builder = { conditions: [], primary: null, primaryCondition: false, consequenceSelected: false, get: "bundle", values: new Map() };
+    const builder = { conditions: [], primary: null, primaryCondition: false, primaryConditionSnapshot: null, consequenceSelected: false, consequenceValues: new Map(), get: "bundle", values: new Map() };
     const seed = (name, value) => builder.values.set(name, Array.isArray(value) ? value : value == null ? "" : String(value));
     const seedItems = (prefix, items = [], { ranges = false } = {}) => {
       seed(`${prefix}_product`, items.map((item) => item.product_id));
@@ -2199,6 +2199,13 @@ export default function createOrderFlow({
         seed(`${prefix}_addon_${item.product_id}`, (item.addons || []).map((addon) => addon.addon_id));
       }
     };
+    const parsePromotionAmount = (raw) => {
+      const normalized = String(raw ?? "").trim().replace(",", ".");
+      if (!/^\d+(?:\.\d{0,2})?$/.test(normalized)) return NaN;
+      const value = Number(normalized);
+      return Number.isFinite(value) ? Math.round((value + Number.EPSILON) * 10) / 10 : NaN;
+    };
+    const formatPromotionAmount = (value) => Number(value).toFixed(1);
     if (existing) {
       const rule = existing.rule || {};
       seed("name", existing.name); seed("note", existing.note || ""); seed("max_claims", existing.max_claims_per_order || 1);
@@ -2219,6 +2226,11 @@ export default function createOrderFlow({
         seed("cart_max_threshold", primary.max_total ?? "");
         seed("cart_discount_type", primary.discount?.type || "amount");
         seed("cart_discount_value", primary.discount?.value || 1);
+        builder.primaryConditionSnapshot = {
+          type: "cartwide",
+          minTotal: parsePromotionAmount(primary.min_total ?? primary.threshold),
+          maxTotal: primary.max_total == null ? null : parsePromotionAmount(primary.max_total),
+        };
       } else if (primary.type === "fixed_bundle") {
         seedItems("fixed", primary.items || []); seed("fixed_price", primary.price);
       } else if (primary.type === "bcgc") {
@@ -2244,6 +2256,25 @@ export default function createOrderFlow({
           builder.values.set(element.name, values.getAll(element.name));
         } else builder.values.set(element.name, element.value);
       }
+      if (builder.primary === "cartwide" && builder.primaryCondition) {
+        const minTotal = parsePromotionAmount(builder.values.get("cart_threshold"));
+        const rawMax = String(builder.values.get("cart_max_threshold") ?? "").trim();
+        builder.primaryConditionSnapshot = { type: "cartwide", minTotal, maxTotal: rawMax ? parsePromotionAmount(rawMax) : null };
+      }
+    };
+    const getCartwideMinimum = () => {
+      if (builder.primaryConditionSnapshot?.type === "cartwide") {
+        return Number.isFinite(builder.primaryConditionSnapshot.minTotal) ? builder.primaryConditionSnapshot.minTotal : NaN;
+      }
+      const liveField = d.querySelector('[name="cart_threshold"]');
+      if (liveField) return parsePromotionAmount(liveField.value);
+      return parsePromotionAmount(builder.values.get("cart_threshold"));
+    };
+    const clearConsequenceDraft = () => {
+      const isConsequenceValue = (name) => name === "fixed_price" || name.startsWith("cart_discount_") || name.startsWith("get_") || name.startsWith("all_discount_") || name === "all_include_addons" || name.startsWith("each_");
+      for (const name of builder.values.keys()) if (isConsequenceValue(name)) builder.values.delete(name);
+      builder.consequenceValues.clear();
+      builder.consequenceSelected = false;
     };
     const restore = () => {
       const form = d.querySelector("form");
@@ -2308,14 +2339,31 @@ export default function createOrderFlow({
       if (type === "daily_window") return `${builder.values.get(`${prefix}_start`) || "--:--"}–${builder.values.get(`${prefix}_end`) || "--:--"}`;
       return type;
     };
-    const saveEditorFields = (form) => {
-      const seen = new Set();
+    const saveConditionDraft = (form, { type, primary }) => {
+      const nextValues = new Map(builder.values);
+      const submitted = new FormData(form);
       for (const field of form.querySelectorAll("[name]")) {
-        if (seen.has(field.name)) continue;
-        seen.add(field.name);
-        if (field.type === "checkbox" || field.type === "radio") builder.values.set(field.name, new FormData(form).getAll(field.name));
-        else builder.values.set(field.name, field.value);
+        if (field.type === "checkbox" || field.type === "radio") nextValues.set(field.name, submitted.getAll(field.name));
+        else nextValues.set(field.name, field.value);
       }
+      let primaryConditionSnapshot = builder.primaryConditionSnapshot;
+      if (primary && type === "cartwide") {
+        const minTotal = parsePromotionAmount(form.elements.cart_threshold?.value);
+        const rawMax = String(form.elements.cart_max_threshold?.value ?? "").trim();
+        const maxTotal = rawMax ? parsePromotionAmount(rawMax) : null;
+        if (!Number.isFinite(minTotal) || minTotal <= 0 || minTotal > 800) {
+          throw new Error("El total mínimo debe estar entre S/ 0.10 y S/ 800.00.");
+        }
+        if (rawMax && (!Number.isFinite(maxTotal) || maxTotal < minTotal || maxTotal > 800)) {
+          throw new Error("El total máximo debe ser igual o mayor al mínimo y no superar S/ 800.00.");
+        }
+        nextValues.set("cart_threshold", formatPromotionAmount(minTotal));
+        nextValues.set("cart_max_threshold", maxTotal == null ? "" : formatPromotionAmount(maxTotal));
+        primaryConditionSnapshot = { type: "cartwide", minTotal, maxTotal };
+      }
+      builder.values = nextValues;
+      if (primary) builder.primaryConditionSnapshot = type === "cartwide" ? primaryConditionSnapshot : null;
+      return primaryConditionSnapshot;
     };
     const openConditionConfig = (type, index = builder.conditions.length, primary = false, onSaved = null) => {
       const previousPrimary = builder.primary;
@@ -2324,7 +2372,7 @@ export default function createOrderFlow({
       const modal = document.createElement("dialog");
       modal.className = "password-dialog entity-dialog promotion-condition-dialog";
       const raw = (primary ? primaryConditionHtml() : conditionHtml(type, index).replace(/<div class="promotion-rule-card-head">[\s\S]*?<\/div>/, "")).replaceAll('class="promotion-rule-card"', 'class="promotion-rule-card is-open"');
-      modal.innerHTML = `<form method="dialog"><div class="panel-title">${primary ? ({cartwide:"Monto específico del total del carrito",fixed_bundle:"Tupla específica de productos",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[type]) : ({coupon:"Cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type])}</div><div class="promotion-condition-dialog-body">${raw}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-condition-close>Cerrar</button><button type="submit" class="btn primary">Guardar</button></div></form>`;
+      modal.innerHTML = `<form method="dialog"><div class="panel-title">${primary ? ({cartwide:"Monto específico del total del carrito",fixed_bundle:"Tupla específica de productos",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[type]) : ({coupon:"Cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type])}</div><div class="promotion-condition-dialog-body">${raw}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-condition-close>Cerrar</button><button type="button" class="btn primary" data-condition-save>Guardar</button></div></form>`;
       document.body.append(modal);
       const form = modal.querySelector("form");
       for (const field of form.querySelectorAll("[name]")) {
@@ -2467,7 +2515,7 @@ export default function createOrderFlow({
       adjustPeriod();
       const conditionTimer = setInterval(adjustPeriod, 15000);
       const syncConditionSave = () => {
-        const save = form.querySelector('button[type="submit"]');
+        const save = form.querySelector("[data-condition-save]");
         let complete = form.checkValidity();
         if (type === "coupon" && !form.querySelector('[name$="_code"]:checked')) complete = false;
         if (type === "weekday" && !form.querySelector('[name$="_day"]:checked')) complete = false;
@@ -2496,8 +2544,7 @@ export default function createOrderFlow({
       form.addEventListener("change", syncConditionSave);
       syncConditionSave();
       modal.querySelector("[data-condition-close]").onclick = () => modal.close();
-      form.onsubmit = (event) => {
-        event.preventDefault();
+      const saveConditionConfiguration = () => {
         const error = modal.querySelector(".password-error");
         if (!form.checkValidity()) { form.reportValidity(); return; }
         if (type === "coupon" && !form.querySelector('[name$="_code"]:checked')) { error.textContent = "Selecciona un cupón activo para continuar."; return; }
@@ -2508,7 +2555,15 @@ export default function createOrderFlow({
           if (start.getTime() < minimumFor(form.querySelector('[data-promotion-date-value][name$="_start"]')).getTime() || end.getTime() < start.getTime()+20*60000) { error.textContent = "El inicio debe quedar al menos cinco minutos adelante y la caducidad veinte minutos después."; return; }
         }
         if (type === "daily_window" && form.querySelector('[name$="_start"]').value === form.querySelector('[name$="_end"]').value) { error.textContent = "Elige horas distintas para el inicio y el final del lapso."; return; }
-        if (primary && type === "cartwide" && Number(form.elements.cart_threshold.value) <= 0) { error.textContent = "El total mínimo debe ser mayor que cero."; return; }
+        if (primary && type === "cartwide") {
+          const minTotal = parsePromotionAmount(form.elements.cart_threshold.value);
+          const rawMax = String(form.elements.cart_max_threshold.value || "").trim();
+          const maxTotal = rawMax ? parsePromotionAmount(rawMax) : null;
+          if (!Number.isFinite(minTotal) || minTotal <= 0 || minTotal > 800 || (rawMax && (!Number.isFinite(maxTotal) || maxTotal < minTotal || maxTotal > 800))) {
+            error.textContent = "Revisa los totales: el mínimo debe ser mayor que cero y el máximo debe ser igual o mayor al mínimo.";
+            return;
+          }
+        }
         if (primary && type === "fixed_bundle") {
           const selected = [...form.querySelectorAll('[name="fixed_product"]:checked')];
           if (!selected.length || selected.some((item) => !item.closest("[data-promo-product-row]")?.querySelector("select")?.value)) { error.textContent = "Selecciona al menos un producto y una variante para la tupla."; return; }
@@ -2518,11 +2573,22 @@ export default function createOrderFlow({
           if (!selected.length) { error.textContent = "Selecciona al menos un producto en Compra."; return; }
           if (selected.some((item) => { const row = item.closest("[data-promo-product-row]"); return Number(row?.querySelector('[name^="buy_min_"]')?.value) < 1 || Number(row?.querySelector('[name^="buy_max_"]')?.value) < Number(row?.querySelector('[name^="buy_min_"]')?.value); })) { error.textContent = "Revisa el rango de cantidades de cada producto."; return; }
         }
-        saveEditorFields(form);
-        if (primary) { builder.primary = type; builder.primaryCondition = true; if (previousPrimary !== type) builder.consequenceSelected = false; }
+        try {
+          saveConditionDraft(form, { type, primary });
+        } catch (saveError) {
+          error.textContent = saveError.message || "No se pudo guardar la condición.";
+          return;
+        }
+        if (primary) {
+          if (previousPrimary !== type) clearConsequenceDraft();
+          builder.primary = type;
+          builder.primaryCondition = true;
+        }
         else if (!editingExisting) builder.conditions.push(type);
         modal.close(); draw(); onSaved?.();
       };
+      modal.querySelector("[data-condition-save]").onclick = saveConditionConfiguration;
+      form.onsubmit = (event) => { event.preventDefault(); saveConditionConfiguration(); };
       modal.addEventListener("close", () => { clearInterval(conditionTimer); if (primary && !builder.primaryCondition) builder.primary = previousPrimary; modal.remove(); }, {once:true});
       modal.showModal();
     };
@@ -2562,9 +2628,27 @@ export default function createOrderFlow({
           const card = document.createElement("article"); card.className = "promotion-condition-card";
           card.innerHTML = `<div class="promotion-rule-card-head"><strong>${esc(primaryName)}</strong><span class="meta">Condición primaria</span><button type="button" class="rowaction" data-view-primary>Ver</button><button type="button" class="rowaction" data-edit-primary>Editar</button><button type="button" class="rowaction danger-action" data-remove-primary>Eliminar</button></div>${primaryConditionHtml()}`;
           list.append(card);
+          for (const field of card.querySelectorAll("[name]")) {
+            const saved = builder.values.get(field.name);
+            if (saved === undefined) continue;
+            if (field.type === "checkbox" || field.type === "radio") {
+              const selected = Array.isArray(saved) ? saved.map(String) : [String(saved)];
+              field.checked = selected.includes(field.value);
+            } else field.value = saved;
+          }
+          wirePromotionValueInputs(card);
           card.querySelector("[data-view-primary]").onclick = () => openConditionConfig(builder.primary, 0, true);
           card.querySelector("[data-edit-primary]").onclick = () => openConditionConfig(builder.primary, 0, true);
-          card.querySelector("[data-remove-primary]").onclick = () => { capture(); builder.primary = null; builder.primaryCondition = false; builder.consequenceSelected = false; draw(); };
+          card.querySelector("[data-remove-primary]").onclick = () => {
+            capture();
+            builder.values.delete("cart_threshold");
+            builder.values.delete("cart_max_threshold");
+            builder.primary = null;
+            builder.primaryCondition = false;
+            builder.primaryConditionSnapshot = null;
+            clearConsequenceDraft();
+            draw();
+          };
         }
         list?.querySelectorAll("[data-condition-edit]").forEach((button) => button.onclick = () => openConditionConfig(builder.conditions[Number(button.dataset.conditionEdit)], Number(button.dataset.conditionEdit), false));
         list?.querySelectorAll("[data-condition-remove]").forEach((button) => button.onclick = () => {
@@ -2596,10 +2680,14 @@ export default function createOrderFlow({
         const openConsequenceFields = () => primaryHtml().replaceAll('class="promotion-rule-card"', 'class="promotion-rule-card is-open"');
         modal.innerHTML = `<form method="dialog"><div class="panel-title">${readOnly ? "Ver consecuencia" : builder.consequenceSelected ? "Editar consecuencia" : "Configurar consecuencia"}</div><div class="promotion-condition-dialog-body">${openConsequenceFields()}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-consequence-cancel>Cerrar</button>${readOnly ? "" : '<button type="button" class="btn primary" data-consequence-save>Guardar</button>'}</div></form>`;
         for (const field of modal.querySelectorAll("[name]")) {
-          const value = builder.values.get(field.name);
+          const value = builder.consequenceValues.has(field.name)
+            ? builder.consequenceValues.get(field.name)
+            : builder.values.get(field.name);
           if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value;
           if (readOnly) field.disabled = true;
         }
+        const consequenceDraft = new Map(builder.values);
+        for (const [name, value] of builder.consequenceValues) consequenceDraft.set(name, value);
         const discountType = modal.querySelector('[name="cart_discount_type"]');
         const discountValue = modal.querySelector('[name="cart_discount_value"]');
         const discountUnit = modal.querySelector("[data-cart-discount-unit]");
@@ -2614,8 +2702,7 @@ export default function createOrderFlow({
             discountValue.closest(".promotion-value-control")?.classList.toggle("is-percent", percentage);
           }
           if (!representation || !discountType || !discountValue) return;
-          const minimumRaw = d.querySelector('[name="cart_threshold"]')?.value ?? builder.values.get("cart_threshold") ?? "0";
-          const minimum = Number(String(minimumRaw).trim().replace(",", "."));
+          const minimum = getCartwideMinimum();
           const current = Number(String(discountValue.value).trim().replace(",", "."));
           if (minimum <= 0 || !Number.isFinite(current) || current < 0) { representation.textContent = ""; return; }
           representation.textContent = percentage
@@ -2624,7 +2711,7 @@ export default function createOrderFlow({
         };
         syncDiscountUnit();
         discountType?.addEventListener("change", () => {
-          const minimum = Number(builder.values.get("cart_threshold") || 0);
+          const minimum = getCartwideMinimum();
           const current = Number(discountValue?.value || 0);
           const hint = modal.querySelector("[data-discount-conversion-hint]");
           if (minimum > 0 && current > 0 && discountValue) {
@@ -2639,17 +2726,55 @@ export default function createOrderFlow({
         discountValue?.addEventListener("change", syncDiscountUnit);
         wirePromotionValueInputs(modal);
         const getType = modal.querySelector('[name="get_type"]');
-        getType?.addEventListener("change", () => { builder.get = getType.value; const values = new FormData(modal.querySelector("form")); for (const [name,value] of values) builder.values.set(name, value); modal.querySelector(".promotion-condition-dialog-body").innerHTML = openConsequenceFields(); for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) { const value = builder.values.get(field.name); if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value; } });
+        getType?.addEventListener("change", () => {
+          builder.get = getType.value;
+          const values = new FormData(modal.querySelector("form"));
+          for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) {
+            if (field.type === "checkbox" || field.type === "radio") consequenceDraft.set(field.name, values.getAll(field.name));
+            else consequenceDraft.set(field.name, field.value);
+          }
+          modal.querySelector(".promotion-condition-dialog-body").innerHTML = openConsequenceFields();
+          for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) {
+            const value = consequenceDraft.get(field.name);
+            if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value;
+          }
+          wirePromotionValueInputs(modal);
+        });
         modal.querySelector("[data-consequence-cancel]").onclick = () => { builder.primary = previousType; builder.get = previousGet; modal.close(); };
         modal.querySelector("[data-consequence-save]")?.addEventListener("click", () => {
           const form = modal.querySelector("form");
           if (!form.checkValidity()) { form.reportValidity(); return; }
           const picked = [...form.querySelectorAll('[name$="_product"]:checked')];
           if ((type === "fixed_bundle" && !picked.length) || (type === "bcgc" && getType?.value === "bundle" && !form.querySelectorAll('[name="get_product"]:checked').length) || (type === "bcgc" && !form.querySelectorAll('[name="buy_product"]:checked').length)) { modal.querySelector(".password-error").textContent = "Selecciona los productos requeridos para esta consecuencia."; return; }
+          const nextValues = new Map(builder.values);
+          const nextConsequenceValues = new Map();
           for (const field of form.querySelectorAll("[name]")) {
-            if (field.type === "checkbox" || field.type === "radio") builder.values.set(field.name, [...form.querySelectorAll(`[name="${CSS.escape(field.name)}"]:checked`)].map((item) => item.value));
-            else builder.values.set(field.name, field.value);
+            if (field.type === "checkbox" || field.type === "radio") {
+              const checked = [...form.querySelectorAll(`[name="${CSS.escape(field.name)}"]:checked`)].map((item) => item.value);
+              nextValues.set(field.name, checked);
+              nextConsequenceValues.set(field.name, checked);
+            } else {
+              nextValues.set(field.name, field.value);
+              nextConsequenceValues.set(field.name, field.value);
+            }
           }
+          if (type === "cartwide") {
+            const minTotal = getCartwideMinimum();
+            const discountTypeValue = String(form.elements.cart_discount_type?.value || "");
+            const discountValueNumber = parsePromotionAmount(form.elements.cart_discount_value?.value);
+            const maxDiscount = discountTypeValue === "percent" ? 100 : 800;
+            if (!Number.isFinite(minTotal) || minTotal <= 0 || !["amount", "percent"].includes(discountTypeValue) || !Number.isFinite(discountValueNumber) || discountValueNumber <= 0 || discountValueNumber > maxDiscount) {
+              modal.querySelector(".password-error").textContent = "El descuento debe ser mayor que cero y respetar el límite del modo elegido.";
+              return;
+            }
+            const canonicalValue = formatPromotionAmount(discountValueNumber);
+            nextValues.set("cart_discount_type", discountTypeValue);
+            nextValues.set("cart_discount_value", canonicalValue);
+            nextConsequenceValues.set("cart_discount_type", discountTypeValue);
+            nextConsequenceValues.set("cart_discount_value", canonicalValue);
+          }
+          builder.values = nextValues;
+          builder.consequenceValues = nextConsequenceValues;
           builder.primary = type; builder.get = getType?.value || builder.get; builder.consequenceSelected = true; modal.close(); draw();
         });
         modal.addEventListener("close", () => modal.remove(), { once: true });
