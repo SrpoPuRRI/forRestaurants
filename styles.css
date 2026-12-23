@@ -3215,6 +3215,12 @@ body.connection-blocked{overflow:hidden}
 .promotion-code-format.is-invalid{color:var(--red,#a65347)}
 .promotion-code-dialog .dialog-actions button:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.55)}
 .promotion-condition-dialog .promotion-rule-card.is-open>.dialog-label{display:grid}
+.promotion-value-field{display:grid;gap:7px;min-width:0}
+.promotion-value-control{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;min-height:46px;border:1px solid var(--line);border-radius:11px;background:var(--white);overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.promotion-value-control:focus-within{border-color:var(--coffee);box-shadow:0 0 0 3px color-mix(in srgb,var(--coffee) 17%,transparent)}
+.promotion-value-unit{display:grid;place-items:center;align-self:stretch;min-width:45px;padding:0 12px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--coffee) 8%,var(--white));color:var(--muted);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}
+.promotion-value-control input{width:100%;min-width:0;min-height:44px;padding:0 13px;border:0!important;border-radius:0!important;background:transparent!important;color:var(--ink)!important;font:700 14px "DM Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;box-shadow:none!important;outline:0!important}
+.promotion-value-control input::-webkit-inner-spin-button,.promotion-value-control input::-webkit-outer-spin-button{opacity:.65}
 .promotion-condition-picker{overflow-y:auto;overscroll-behavior:contain;align-content:start}
 .promotion-condition-picker-list{overflow:visible;max-height:none;min-height:0}
 .promotion-condition-dialog{overflow-y:auto;overscroll-behavior:contain}

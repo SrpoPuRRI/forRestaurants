@@ -2261,6 +2261,7 @@ export default function createOrderFlow({
       if (optionalVariant) return html;
       return html.replaceAll("Cualquier variante", "Elige variante");
     };
+    const promotionMoneyInput = (name, label, { min = "0.01", value = "", placeholder = "" } = {}) => `<label class="dialog-label promotion-value-field">${label}<span class="promotion-value-control"><span class="promotion-value-unit">S/</span><input type="number" inputmode="decimal" min="${min}" step="0.01" name="${name}" value="${value}" placeholder="${placeholder}" required></span></label>`;
     const conditionHtml = (type, index) => {
       const prefix = `condition_${index}`;
       if (type === "arbitrary") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Autorización arbitraria</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><p class="meta">Anula las demás condiciones. Al aplicar en un pedido, se pedirá la contraseña del administrador y el pedido pagado conservará quién autorizó la excepción.</p></article>`;
@@ -2271,14 +2272,14 @@ export default function createOrderFlow({
       return "";
     };
     const primaryConditionHtml = () => {
-      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Monto específico del total del carrito</strong><div class="promotion-rule-grid"><label class="dialog-label">Total mínimo (S/)<input type="number" min="0.01" step="0.01" name="cart_threshold" value="1" required></label><label class="dialog-label">Total máximo (S/)<input type="number" min="0.01" step="0.01" name="cart_max_threshold" placeholder="Sin máximo"></label></div><p class="meta">La promoción se cumple dentro del rango, incluidos ambos límites.</p></div>`;
+      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Monto específico del total del carrito</strong><div class="promotion-rule-grid">${promotionMoneyInput("cart_threshold","Total mínimo",{value:"1"})}<label class="dialog-label promotion-value-field">Total máximo<span class="promotion-value-control"><span class="promotion-value-unit">S/</span><input type="number" inputmode="decimal" min="0.01" step="0.01" name="cart_max_threshold" placeholder="Sin máximo"></span></label></div><p class="meta">La promoción se cumple dentro del rango, incluidos ambos límites.</p></div>`;
       if (builder.primary === "fixed_bundle") return `<div class="promotion-rule-card"><strong>Tupla específica de productos</strong><p class="meta">Selecciona productos y, si corresponde, sus agregados.</p><div class="promotion-product-editor">${itemFields("fixed", { addons: true })}</div></div>`;
       if (builder.primary === "bcgc") return `<div class="promotion-rule-card"><strong>Compra cierta</strong><p class="meta">Cada producto admite un rango de cantidades.</p><div class="promotion-product-editor">${itemFields("buy", { ranges: true, optionalVariant: true })}</div></div>`;
       return "";
     };
     const primaryHtml = () => {
       if (!builder.primary) return "";
-      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Descuento por carrito</strong><div class="promotion-rule-grid"><label class="dialog-label">Tipo de descuento<select name="cart_discount_type"><option value="amount">Monto fijo</option><option value="percent">Porcentaje</option></select></label><label class="dialog-label">Valor<input type="number" min="0.01" step="0.01" name="cart_discount_value" value="1" required></label></div></div>`;
+      if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Descuento por carrito</strong><div class="promotion-rule-grid"><label class="dialog-label">Tipo de descuento<select name="cart_discount_type"><option value="amount">Monto fijo</option><option value="percent">Porcentaje</option></select></label><label class="dialog-label promotion-value-field">Valor<span class="promotion-value-control"><span class="promotion-value-unit" data-cart-discount-unit>S/</span><input type="number" inputmode="decimal" min="0.01" step="0.01" name="cart_discount_value" value="1" required></span></label></div><p class="meta" data-discount-conversion-hint>Al cambiar la forma, el valor se convierte usando el total mínimo del carrito.</p></div>`;
       if (builder.primary === "fixed_bundle") return `<div class="promotion-rule-card"><strong>Precio final de la tupla</strong><label class="dialog-label">Precio final (S/)<input type="number" min="0" step="0.01" name="fixed_price" value="0" required></label></div>`;
       const get = builder.get === "bundle"
         ? `<div class="promotion-rule-card"><strong>Producto o tupla que recibe</strong><div class="promotion-product-editor">${itemFields("get", { addons: true })}</div><label class="dialog-label">Precio final de lo que recibe (S/)<input type="number" min="0" step="0.01" name="get_price" value="0" required></label></div>`
@@ -2586,6 +2587,22 @@ export default function createOrderFlow({
           if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value;
           if (readOnly) field.disabled = true;
         }
+        const discountType = modal.querySelector('[name="cart_discount_type"]');
+        const discountValue = modal.querySelector('[name="cart_discount_value"]');
+        const discountUnit = modal.querySelector("[data-cart-discount-unit]");
+        const syncDiscountUnit = () => { if (discountUnit && discountType) discountUnit.textContent = discountType.value === "percent" ? "%" : "S/"; if (discountValue && discountType) { if (discountType.value === "percent") discountValue.max = "100"; else discountValue.removeAttribute("max"); } };
+        syncDiscountUnit();
+        discountType?.addEventListener("change", () => {
+          const minimum = Number(builder.values.get("cart_threshold") || 0);
+          const current = Number(discountValue?.value || 0);
+          const hint = modal.querySelector("[data-discount-conversion-hint]");
+          if (minimum > 0 && current > 0 && discountValue) {
+            const converted = discountType.value === "percent" ? current / minimum * 100 : current * minimum / 100;
+            discountValue.value = String(Math.round((converted + Number.EPSILON) * 100) / 100);
+            if (hint) hint.textContent = discountType.value === "percent" && converted > 100 ? "El equivalente supera 100%. Reduce el descuento fijo antes de usar porcentaje." : "Al cambiar la forma, el valor se convierte usando el total mínimo del carrito.";
+          }
+          syncDiscountUnit();
+        });
         const getType = modal.querySelector('[name="get_type"]');
         getType?.addEventListener("change", () => { builder.get = getType.value; const values = new FormData(modal.querySelector("form")); for (const [name,value] of values) builder.values.set(name, value); modal.querySelector(".promotion-condition-dialog-body").innerHTML = openConsequenceFields(); for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) { const value = builder.values.get(field.name); if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value; } });
         modal.querySelector("[data-consequence-cancel]").onclick = () => { builder.primary = previousType; builder.get = previousGet; modal.close(); };
