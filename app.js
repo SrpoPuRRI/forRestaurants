@@ -3181,11 +3181,15 @@ function locationBnwHourMarkup(label, name, value = "00:00") {
   const minute = locationMinuteOfDay(value) ?? 0;
   return `<div class="bnw-hour location-bnw-hour" data-location-bnw-hour data-time-name="${name}"><select data-location-hour aria-label="Hora de ${label}"><option value="${Math.floor(minute / 60)}">${String(Math.floor(minute / 60)).padStart(2, "0")}</option></select><span class="location-bnw-hour-colon" aria-hidden="true">:</span><select data-location-minute aria-label="Minutos de ${label}"><option value="${minute % 60}">${String(minute % 60).padStart(2, "0")}</option></select><span class="location-bnw-hour-next-day" data-location-hour-next-day hidden>+1 día</span><input type="hidden" name="${name}" value="${esc(value)}" data-location-time></div>`;
 }
-function setLocationBnwHourWindow(root, minMinute, maxMinute, selectedMinute, nextDay = false) {
+function setLocationBnwHourWindow(root, minMinute, maxMinute, selectedMinute, nextDay = false, extraValues = []) {
   const hour = root.querySelector("[data-location-hour]"), minute = root.querySelector("[data-location-minute]"),
     hidden = root.querySelector("[data-location-time]"), badge = root.querySelector("[data-location-hour-next-day]");
   const first = Math.ceil(minMinute / 10) * 10, last = Math.floor(maxMinute / 10) * 10, values = [];
   for (let value = first; value <= last; value += 10) values.push(value);
+  if (maxMinute === 1439 && minMinute <= 1439) values.push(1439);
+  values.push(...extraValues.filter((value) => Number.isFinite(value)));
+  values.sort((a, b) => a - b);
+  for (let index = values.length - 1; index > 0; index -= 1) if (values[index] === values[index - 1]) values.splice(index, 1);
   if (!values.length) {
     hour.disabled = true; minute.disabled = true;
     hour.innerHTML = '<option value="">—</option>'; minute.innerHTML = '<option value="">—</option>';
@@ -3502,7 +3506,7 @@ function collectLocationHours(form) {
       if (period.startMinute == null || period.endMinute == null) continue;
       const duration = period.ends_next_day ? 1440 - period.startMinute + period.endMinute : period.endMinute - period.startMinute;
       if (duration < 20) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: cada turno debe durar al menos 20 minutos.`);
-      if (period.startMinute % 10 || period.endMinute % 10) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: las horas deben avanzar en intervalos de 10 minutos.`);
+      if (period.startMinute % 10 || (period.endMinute % 10 && period.endMinute !== 1439)) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: las horas deben avanzar en intervalos de 10 minutos, salvo el cierre límite de las 23:59.`);
       if (period.startMinute === period.endMinute) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: entrada y salida no pueden ser iguales.`);
       else if (!period.ends_next_day && period.startMinute >= period.endMinute) errors.push(`${locationWeekdays.find(([value]) => value === weekday)?.[1]}: la salida debe ser posterior a la entrada o marcar “termina al día siguiente”.`);
     }
@@ -3588,7 +3592,7 @@ function refreshLocationBnwHours(form) {
       setLocationBnwHourWindow(startRoot, startMin, startMax, currentStart, false);
       const start = Number(startRoot.dataset.absoluteMinute ?? item.start);
       let endMax = nextBoundary;
-      if (!next && !anchor) endMax = 1430;
+      if (!next && !anchor) endMax = 1439;
       const endRoot = item.row.querySelector('[data-location-bnw-hour][data-time-name="closes_at"]');
       setLocationBnwHourWindow(endRoot, start + 20, endMax, item.end, false);
       previousEnd = Number(endRoot.dataset.absoluteMinute ?? item.end);
@@ -3598,13 +3602,16 @@ function refreshLocationBnwHours(form) {
       setLocationBnwHourWindow(startRoot, previousEnd, 1430, Number(startRoot.dataset.absoluteMinute ?? anchor.start), false);
       const start = Number(startRoot.dataset.absoluteMinute ?? anchor.start);
       const endRoot = anchor.row.querySelector('[data-location-bnw-hour][data-time-name="closes_at"]');
-      let endMin = Math.max(start + 20, 1440), endMax = start + 1439;
+      let endMin = Math.max(start + 20, 1441), endMax = start + 1439;
       if (firstNextDay) {
         const firstStart = firstNextDay.start;
         endMin = Math.max(endMin, 1440 + firstStart - 60);
         endMax = Math.min(endMax, 1440 + firstStart - 20);
       }
-      setLocationBnwHourWindow(endRoot, endMin, endMax, anchor.end, true);
+      const sameDayEndOptions = [];
+      for (let value = Math.ceil((start + 20) / 10) * 10; value <= 1430; value += 10) sameDayEndOptions.push(value);
+      if (start + 20 <= 1439) sameDayEndOptions.push(1439);
+      setLocationBnwHourWindow(endRoot, endMin, endMax, anchor.end, true, sameDayEndOptions);
     }
     const add = day.querySelector("[data-add-location-period]");
     if (add) {
@@ -3795,8 +3802,24 @@ function editLocationDialog(location = null) {
       button.setAttribute("aria-pressed", String(active)); button.classList.toggle("is-active", active);
       button.title = "Terminar turno el día siguiente"; button.setAttribute("aria-label", button.title);
       row.querySelector("[data-next-day-caption]").hidden = !active;
+      const endRoot = row.querySelector('[data-location-bnw-hour][data-time-name="closes_at"]');
+      if (active) {
+        const start = Number(row.querySelector('[data-location-bnw-hour][data-time-name="opens_at"]')?.dataset.absoluteMinute ?? 0);
+        const firstNextDayMinute = Math.ceil(Math.max(start + 20, 1441) / 10) * 10;
+        endRoot.dataset.absoluteMinute = String(firstNextDayMinute);
+        endRoot.querySelector("[data-location-time]").value = locationClock(firstNextDayMinute);
+      } else {
+        endRoot.dataset.absoluteMinute = "1439";
+        endRoot.querySelector("[data-location-time]").value = "23:59";
+      }
       const nextDay = f.querySelector(`[data-location-day="${(Number(day.dataset.weekday) + 1) % 7}"]`);
       syncDay(day); syncDay(nextDay); refreshLocationBnwHours(f); updateWeekPreview(); refreshDirtyState();
+      if (active && Number(endRoot.dataset.absoluteMinute) < 1440) {
+        button.setAttribute("aria-pressed", "false"); button.classList.remove("is-active");
+        row.querySelector("[data-next-day-caption]").hidden = true;
+        syncDay(day); syncDay(nextDay);
+        refreshLocationBnwHours(f); updateWeekPreview(); refreshDirtyState();
+      }
     });
     row.querySelector("[data-remove-location-period]").addEventListener("click", () => {
       const list = day.querySelector("[data-period-list]"); row.remove();
@@ -3814,8 +3837,15 @@ function editLocationDialog(location = null) {
         (select.matches("[data-location-hour]") ? 0 : Number(root.querySelector("[data-location-minute]").value));
       root.dataset.absoluteMinute = String(absolute);
       root.querySelector("[data-location-time]").value = locationClock(absolute);
+      if (isEnd && overnight && absolute < 1440) {
+        const toggle = period.querySelector("[data-toggle-next-day]");
+        toggle.setAttribute("aria-pressed", "false"); toggle.classList.remove("is-active");
+        toggle.title = "Terminar turno el día siguiente"; toggle.setAttribute("aria-label", toggle.title);
+        period.querySelector("[data-next-day-caption]").hidden = true;
+      }
       const badge = root.querySelector("[data-location-hour-next-day]");
-      badge.hidden = !isEnd || !overnight || absolute < 1440;
+      const crossing = isEnd && period.querySelector("[data-toggle-next-day]").getAttribute("aria-pressed") === "true";
+      badge.hidden = !crossing || absolute < 1440;
       refreshLocationBnwHours(f);
       updateWeekPreview();
       refreshDirtyState();
@@ -3945,7 +3975,9 @@ function editLocationDialog(location = null) {
             : locationError?.message?.includes("location_shift_minimum_duration")
               ? "Cada turno debe durar al menos 20 minutos."
               : locationError?.message?.includes("location_schedule_time_step_invalid")
-                ? "Las entradas y salidas deben avanzar en intervalos de 10 minutos."
+                ? "Las entradas y salidas deben avanzar en intervalos de 10 minutos, salvo el cierre límite de las 23:59."
+                : locationError?.message?.includes("location_schedule_overnight_end_invalid")
+                  ? "El turno debe terminar después de las 00:00 del día siguiente; el primer horario permitido es 00:10."
                 : locationError?.message?.includes("location_schedule_invalid")
                   ? "Revisa los horarios abiertos: define entrada y salida, evita cruces y deja entre 20 y 60 minutos antes del siguiente turno."
                   : locationError?.code === "23505"
