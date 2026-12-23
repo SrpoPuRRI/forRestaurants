@@ -3227,6 +3227,7 @@ body.connection-blocked{overflow:hidden}
 .promotion-value-steppers button+button{border-top:1px solid var(--line)}
 .promotion-value-steppers button:hover:not(:disabled){background:color-mix(in srgb,var(--coffee) 14%,var(--white));color:var(--coffee)}
 .promotion-value-steppers button:disabled{opacity:.32;cursor:not-allowed}
+.promotion-discount-representation{display:block;min-height:1.35em;color:var(--muted);font-size:10px;font-weight:500;line-height:1.35}
 .promotion-condition-picker{overflow-y:auto;overscroll-behavior:contain;align-content:start}
 .promotion-condition-picker-list{overflow:visible;max-height:none;min-height:0}
 .promotion-condition-dialog{overflow-y:auto;overscroll-behavior:contain}

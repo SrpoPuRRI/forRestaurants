@@ -2261,7 +2261,7 @@ export default function createOrderFlow({
       if (optionalVariant) return html;
       return html.replaceAll("Cualquier variante", "Elige variante");
     };
-    const promotionMoneyInput = (name, label, { value = "", placeholder = "", required = true } = {}) => `<label class="dialog-label promotion-value-field">${label}<span class="promotion-value-control"><span class="promotion-value-unit">S/</span><input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-min="0" data-max="800" name="${name}" value="${value}" placeholder="${placeholder}" role="spinbutton" aria-valuemin="0" aria-valuemax="800" ${required ? "required" : ""}><span class="promotion-value-steppers"><button type="button" data-value-step="0.1" aria-label="Aumentar en 0.10">▲</button><button type="button" data-value-step="-0.1" aria-label="Reducir en 0.10">▼</button></span></span></label>`;
+    const promotionMoneyInput = (name, label, { value = "", placeholder = "", required = true } = {}) => `<label class="dialog-label promotion-value-field">${label}<span class="promotion-value-control"><span class="promotion-value-unit" ${name === "cart_discount_value" ? 'data-cart-discount-unit' : ""}>S/</span><input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-min="0" data-max="800" name="${name}" value="${value}" placeholder="${placeholder}" role="spinbutton" aria-valuemin="0" aria-valuemax="800" ${required ? "required" : ""}><span class="promotion-value-steppers"><button type="button" data-value-step="0.1" aria-label="Aumentar en 0.10">▲</button><button type="button" data-value-step="-0.1" aria-label="Reducir en 0.10">▼</button></span></span>${name === "cart_discount_value" ? '<small class="promotion-discount-representation" data-discount-representation></small>' : ""}</label>`;
     const wirePromotionValueInputs = (root) => root.querySelectorAll(".promotion-value-control").forEach((control) => {
       const input = control.querySelector("input[role=spinbutton]"); const buttons = [...control.querySelectorAll("[data-value-step]")];
       const numberValue = () => { const normalized = input.value.trim().replace(",", "."); return normalized === "" ? null : (/^\d+(?:\.\d*)?$/.test(normalized) ? Number(normalized) : NaN); };
@@ -2600,7 +2600,25 @@ export default function createOrderFlow({
         const discountType = modal.querySelector('[name="cart_discount_type"]');
         const discountValue = modal.querySelector('[name="cart_discount_value"]');
         const discountUnit = modal.querySelector("[data-cart-discount-unit]");
-        const syncDiscountUnit = () => { if (discountUnit && discountType) discountUnit.textContent = discountType.value === "percent" ? "%" : "S/"; if (discountValue && discountType) { discountValue.dataset.max = discountType.value === "percent" ? "100" : "800"; discountValue.setAttribute("aria-valuemax", discountValue.dataset.max); } };
+        const representation = modal.querySelector("[data-discount-representation]");
+        const syncDiscountUnit = () => {
+          const percentage = discountType?.value === "percent";
+          if (discountUnit) discountUnit.textContent = percentage ? "%" : "S/";
+          if (discountValue) {
+            discountValue.dataset.max = percentage ? "100" : "800";
+            discountValue.setAttribute("aria-valuemax", discountValue.dataset.max);
+            discountValue.setAttribute("aria-label", percentage ? "Descuento porcentual" : "Descuento en soles");
+            discountValue.closest(".promotion-value-control")?.classList.toggle("is-percent", percentage);
+          }
+          if (!representation || !discountType || !discountValue) return;
+          const minimumRaw = d.querySelector('[name="cart_threshold"]')?.value ?? builder.values.get("cart_threshold") ?? "0";
+          const minimum = Number(String(minimumRaw).trim().replace(",", "."));
+          const current = Number(String(discountValue.value).trim().replace(",", "."));
+          if (minimum <= 0 || !Number.isFinite(current) || current < 0) { representation.textContent = ""; return; }
+          representation.textContent = percentage
+            ? `Equivale a S/ ${(minimum * current / 100).toFixed(2)} con el total mínimo de S/ ${minimum.toFixed(2)}.`
+            : `Equivale a ${(current / minimum * 100).toFixed(1)}% del total mínimo de S/ ${minimum.toFixed(2)}.`;
+        };
         syncDiscountUnit();
         discountType?.addEventListener("change", () => {
           const minimum = Number(builder.values.get("cart_threshold") || 0);
@@ -2614,6 +2632,8 @@ export default function createOrderFlow({
           syncDiscountUnit();
           discountValue?.dispatchEvent(new Event("input", { bubbles: true }));
         });
+        discountValue?.addEventListener("input", syncDiscountUnit);
+        discountValue?.addEventListener("change", syncDiscountUnit);
         wirePromotionValueInputs(modal);
         const getType = modal.querySelector('[name="get_type"]');
         getType?.addEventListener("change", () => { builder.get = getType.value; const values = new FormData(modal.querySelector("form")); for (const [name,value] of values) builder.values.set(name, value); modal.querySelector(".promotion-condition-dialog-body").innerHTML = openConsequenceFields(); for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) { const value = builder.values.get(field.name); if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value; } });
