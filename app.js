@@ -2319,6 +2319,21 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
     bindAccountRoleSelector(form, syncWorkflow);
     bindAccountShiftPicker(form, syncWorkflow);
     renderAccountShiftPicker(form, locationId, assignments);
+    form.querySelector('[data-assigned-list]')?.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-unassign-shift]');
+      if (!remove) return;
+      const checkbox = [...form.querySelectorAll('[data-account-shift-select]')]
+        .find((input) => input.value === remove.dataset.unassignShift);
+      const card = checkbox?.closest('[data-account-shift-card]');
+      if (!checkbox || !card) return;
+      checkbox.checked = false;
+      card.classList.remove('is-selected');
+      const choice = card.querySelector('[data-edit-shift]');
+      choice?.classList.remove('is-assigned');
+      const checkmark = choice?.querySelector('.account-shift-checkbox');
+      if (checkmark) checkmark.textContent = '';
+      syncWorkflow();
+    });
     form.querySelectorAll('[name="custom_role_ids"], [name="hourly_rate"]').forEach((input) => input.addEventListener("input", syncWorkflow));
     const list = form.querySelector("[data-account-shift-options]");
     const focusAssignment = (periodId) => {
@@ -2470,11 +2485,11 @@ function renderAccountShiftPicker(form, locationId, selected = []) {
 function renderAssignedShiftList(form) {
   const out = form.querySelector('[data-assigned-list]'); if (!out) return;
   const location = s.locations.find(l => l.id === form.querySelector('[data-account-workflow-location]')?.value), selected = [...form.querySelectorAll('[data-account-shift-select]:checked')];
-  if (!selected.length) { out.innerHTML = '<div class="account-shifts-empty">No hay ninguna jornada asignada.</div>'; return; }
-  const rows = selected.map(cb => { const card = cb.closest('[data-account-shift-card]'), period = (location?.location_hours || []).find(p => p.id === cb.value); if (!period) return ''; const start = accountShiftAbsoluteMinute(period, card.querySelector('[data-work-start]').value), end = accountShiftAbsoluteMinute(period, card.querySelector('[data-work-end]').value), duration = end - start; return `<tr><td>${esc(accountWeekdayNames.get(Number(period.weekday)))}</td><td>${Number(period.period_order)}</td><td>${accountClockValue(start)}</td><td>${accountClockValue(end)}${end >= 1440 ? ' <small>Día siguiente</small>' : ''}</td><td><button type="button" data-edit-shift="${esc(cb.value)}" aria-label="Editar jornada">✎</button></td></tr>` }).join('');
+  if (!selected.length) { out.innerHTML = '<div class="account-shifts-empty">No hay jornadas asignadas. Asigna al menos una para guardar.</div>'; return; }
+  const rows = selected.map(cb => { const card = cb.closest('[data-account-shift-card]'), period = (location?.location_hours || []).find(p => p.id === cb.value); if (!period) return ''; const start = accountShiftAbsoluteMinute(period, card.querySelector('[data-work-start]').value), end = accountShiftAbsoluteMinute(period, card.querySelector('[data-work-end]').value), canUnassign = selected.length > 1; return `<tr><td>${esc(accountWeekdayNames.get(Number(period.weekday)))}</td><td>${Number(period.period_order)}</td><td>${accountClockValue(start)}</td><td>${accountClockValue(end)}${end >= 1440 ? ' <small>Día siguiente</small>' : ''}</td><td><button type="button" data-edit-shift="${esc(cb.value)}" aria-label="Editar jornada">✎</button></td><td><button type="button" data-unassign-shift="${esc(cb.value)}" aria-label="Quitar jornada" title="${canUnassign ? 'Quitar esta jornada' : 'Debe conservar al menos una jornada asignada'}" ${canUnassign ? '' : 'disabled'}>Quitar</button></td></tr>` }).join('');
   const total = selected.reduce((sum, cb) => { const card = cb.closest('[data-account-shift-card]'), p = (location?.location_hours || []).find(x => x.id === cb.value); return sum + (p ? accountShiftAbsoluteMinute(p, card.querySelector('[data-work-end]').value) - accountShiftAbsoluteMinute(p, card.querySelector('[data-work-start]').value) : 0) }, 0), rate = form.querySelector('[name="hourly_rate"]')?.value, weeklyPay = rate !== undefined && rate !== '' ? Number(rate) * total / 60 : null;
   const feeLines = s.restaurantSettings?.employee_fee_calculation_enabled ? `<span>${rate ? `Tarifa: ${Number(rate).toFixed(2)} soles por hora` : 'Tarifa: Sin tarifa definida'}</span><span>${weeklyPay === null ? 'Pago semanal: Sin tarifa definida' : `Pago semanal: ${weeklyPay.toFixed(2)} soles`}</span>` : "";
-  out.innerHTML = `<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total / 60)} horas semanales</span>${feeLines}</div>`;
+  out.innerHTML = `<div class="account-assigned-table-wrap bnwCssSCroll"><table class="account-assigned-table"><thead><tr><th>Día</th><th>Turno</th><th>Entrada relativa</th><th>Salida relativa</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="account-assigned-summary"><span>Total trabajado: ${Math.floor(total / 60)} horas semanales</span>${feeLines}</div>`;
 }
 function bnwHourMarkup(selector, value) {
   return `<div class="bnw-hour" data-bnw-hour><button type="button" class="bnw-hour-trigger" aria-haspopup="listbox" aria-expanded="false"><span data-bnw-hour-value>${esc(accountClockValue(value))}</span><span class="bnw-hour-day" data-bnw-hour-day hidden></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button><div class="bnw-hour-menu bnwCssSCroll" role="listbox" hidden></div><input type="hidden" ${selector} value="${esc(accountClockValue(value))}" data-absolute-minute="${Number(value)}"></div>`;

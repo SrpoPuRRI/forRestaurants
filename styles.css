@@ -371,6 +371,8 @@
 .account-shift-choice>span:last-child{font-size:10px;white-space:nowrap}.account-shift-choice>strong{font-size:10px}
 .account-assigned-table-wrap{max-height:190px;overflow:auto}.account-assigned-table{width:100%;border-collapse:collapse;font-size:10px}.account-assigned-table th,.account-assigned-table td{padding:6px 5px;border:1px solid var(--line);text-align:center;white-space:nowrap}.account-assigned-table th{position:sticky;top:0;background:var(--white)}.account-assigned-table td small{display:block;color:var(--coffee)}
 .account-assigned-table td button{width:25px;height:25px;border:1px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);cursor:pointer}
+.account-assigned-table td button[data-unassign-shift]{width:auto;min-width:54px;padding:0 8px;color:var(--red);font-weight:700}
+.account-assigned-table td button[data-unassign-shift]:disabled{opacity:.45;cursor:not-allowed}
 .account-assigned-summary{display:grid;gap:3px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--ink) 5%,var(--white));font-size:10px;text-align:center}
 @media(min-width:1024px) and (min-height:620px){
   .account-workflow-dialog{width:min(1160px,calc(100% - 36px));max-width:min(1160px,calc(100% - 36px));height:min(90dvh,820px);max-height:90dvh;overflow:hidden;padding:20px 22px}
