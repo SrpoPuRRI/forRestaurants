@@ -1779,17 +1779,14 @@ async function openAccountScheduleDialog(authUserId) {
     return;
   }
   const shifts = (data || []).slice().sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
-  const loadedTarget = (s.accounts || []).find((account) => account.auth_user_id === authUserId);
+  const locationPeriods = (s.locations || []).flatMap((location) => location.location_hours || []);
   const cards = shifts.map((shift) => {
     // The location schedule is the source of truth for the turn's bounds.
-    // Keep it separate from the employee's relative work window returned by
-    // the RPC; using assignment values here can make an ordinary turn appear
-    // to cross midnight.
-    const locationPeriod = (loadedTarget?.schedules || []).find((item) =>
-      item.location_hour_id === shift.location_hour_id
-    ) || (loadedTarget?.schedules || []).find((item) =>
-      Number(item.weekday) === Number(shift.weekday) && Number(item.period_order) === Number(shift.period_order)
-    );
+    // Read the same location_hours row used by Gestionar sedes and Configurar
+    // flujo, keyed by the exact assignment id. Do not pair by weekday/order:
+    // those values can collide across schedule rows and show another turn's
+    // bounds. The RPC bounds remain a fallback if this location is not visible.
+    const locationPeriod = locationPeriods.find((item) => item.id === shift.location_hour_id);
     const parseMinute = (value) => {
       const match = String(value || "").match(/^(\d{2}):(\d{2})/);
       return match ? Number(match[1]) * 60 + Number(match[2]) : null;
