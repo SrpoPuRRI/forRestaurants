@@ -2278,7 +2278,7 @@ function accountWorkflowDialog({ roleIds = [], locationId = "", assignments = []
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog account-workflow-dialog bnwCssSCroll";
-    dialog.innerHTML = `<form method="dialog" novalidate><header class="account-workflow-header"><div><div class="eyebrow">Flujo de trabajo</div><h2>Configurar colaborador</h2><p class="meta">Define los permisos, la sede y los turnos de esta persona.</p></div><div class="account-workflow-header-actions"><button type="submit" class="account-workflow-icon-button" id="save-account-workflow" aria-label="Guardar configuración" title="Guardar configuración" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5h13l3.5 3.5v13.5H3.5V3.5Z"/><path d="M7 3.5v6h10v-6M7 20v-7h10v7"/><path d="M9 16h6"/></svg></button><button type="button" class="account-workflow-icon-button" data-workflow-close aria-label="Cerrar configuración" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><div class="account-workflow-layout"><section class="account-workflow-controls">${accountWorkflowFieldsMarkup({ roleIds, locationId, hourlyRate })}</section><aside class="account-workflow-week-panel"><div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista semanal</span></div><div data-account-workflow-week></div></aside></div></form>`;
+    dialog.innerHTML = `<form method="dialog" novalidate><header class="account-workflow-header"><div><div class="eyebrow">Flujo de trabajo</div><h2>Configurar colaborador</h2><p class="meta">Define los permisos, la sede y los turnos. Después pulsa «Guardar cambios» en la cuenta para aplicarlos.</p></div><div class="account-workflow-header-actions"><button type="submit" class="account-workflow-icon-button" id="save-account-workflow" aria-label="Guardar en el formulario de cuenta" title="Guardar en el formulario de cuenta" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5h13l3.5 3.5v13.5H3.5V3.5Z"/><path d="M7 3.5v6h10v-6M7 20v-7h10v7"/><path d="M9 16h6"/></svg></button><button type="button" class="account-workflow-icon-button" data-workflow-close aria-label="Cerrar configuración" title="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header><div class="account-workflow-layout"><section class="account-workflow-controls">${accountWorkflowFieldsMarkup({ roleIds, locationId, hourlyRate })}</section><aside class="account-workflow-week-panel"><div class="location-week-heading"><strong>Horarios y equipo</strong><span>Vista semanal</span></div><div data-account-workflow-week></div></aside></div></form>`;
     document.body.appendChild(dialog);
     const form = dialog.querySelector("form"),
       locationInput = form.querySelector("[data-account-workflow-location]"),
@@ -2808,7 +2808,10 @@ function editAccountDialog(account) {
         baselineConfig: workflowConfig,
         targetAccount: { ...account, display_name: f.elements.display_name.value },
       });
-      if (next) workflowConfig = next;
+      if (next) {
+        workflowConfig = next;
+        toast('Configuración lista. Pulsa «Guardar cambios» en Editar cuenta para guardarla.');
+      }
     } catch (error) {
       toast(error?.message || "No se pudo abrir el flujo de trabajo.");
     } finally {
