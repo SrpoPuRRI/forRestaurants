@@ -3987,6 +3987,8 @@ function editLocationDialog(location = null) {
     }
     savedSnapshot = snapshot();
     refreshDirtyState();
+    await orderFlow?.refreshRunningShiftLocations?.().catch(() => {});
+    window.dispatchEvent(new CustomEvent("bnw:location-hours-updated", { detail: { locationId } }));
     d.close();
     const manager = document.querySelector("dialog.account-dialog");
     if (manager?.open) manager.close();

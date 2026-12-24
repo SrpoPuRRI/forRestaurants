@@ -4787,6 +4787,7 @@ export default function createOrderFlow({
     cleanup,
     hasActiveOrder: () => Boolean(data.activeDraft || data.activeOpen),
     refreshOpenOrders: () => refreshOpenOrders(false),
+    refreshRunningShiftLocations: () => refreshRunningShiftLocations(true),
     currentLocationId,
     getLocations: () => data.locations,
     printTicket,
