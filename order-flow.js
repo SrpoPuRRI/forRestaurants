@@ -95,6 +95,9 @@ export default function createOrderFlow({
     if (message.includes("catalog_promotion_variant_unavailable")) return "La variante elegida ya no está disponible para crear una promoción.";
     if (message.includes("catalog_promotion_variant_has_no_locations")) return "La variante seleccionada no tiene sedes disponibles.";
     if (message.includes("catalog_promotion_dates_invalid")) return "La fecha de fin debe ser posterior al inicio.";
+    if (message.includes("catalog_promotion_location_condition_requires_multiple_locations")) return "La condición de sede específica solo se puede usar cuando el restaurante tiene más de una sede activa.";
+    if (message.includes("catalog_promotion_location_duplicate")) return "Cada sede solo puede aparecer una vez en las condiciones de la promoción.";
+    if (message.includes("catalog_promotion_location_unavailable")) return "Una sede elegida ya no está activa o no pertenece a este restaurante. Revisa las condiciones y vuelve a guardar.";
     if (message.includes("catalog_promotion_in_use_by_open_order")) return "No se puede editar ni eliminar esta promoción mientras un pedido abierto la tenga aplicada. Paga o cancela ese pedido primero.";
     if (message.includes("catalog_promotions_limit_reached")) return "El pedido ya alcanzó el máximo de promociones permitidas.";
     if (message.includes("catalog_promotion_claim_limit_reached")) return "Esta promoción ya alcanzó su máximo de usos en el pedido.";
@@ -2386,6 +2389,7 @@ export default function createOrderFlow({
       for (const [index, condition] of (rule.conditions || []).entries()) {
         const prefix = `condition_${index}`;
         if (condition.type === "coupon") seed(`${prefix}_code`, condition.code_id);
+        if (condition.type === "location") seed(`${prefix}_location`, [condition.location_id]);
         if (condition.type === "period") { seed(`${prefix}_start`, dateTimeLocalValue(new Date(condition.starts_at))); seed(`${prefix}_end`, dateTimeLocalValue(new Date(condition.ends_at))); }
         if (condition.type === "weekday") seed(`${prefix}_day`, (condition.days || []).map(String));
         if (condition.type === "daily_window") { seed(`${prefix}_start`, condition.starts_at); seed(`${prefix}_end`, condition.ends_at); }
@@ -2421,6 +2425,13 @@ export default function createOrderFlow({
     }
     const now = Date.now();
     const availableCodes = data.promotionCodes.filter((code) => code.active && Date.parse(code.starts_at) <= now && Date.parse(code.ends_at) > now);
+    const activePromotionLocations = () => data.locations.filter((location) => location.is_active !== false);
+    const selectedPromotionLocationIds = (exceptIndex = -1) => builder.conditions.flatMap((type, index) => {
+      if (type !== "location" || index === exceptIndex) return [];
+      const saved = builder.values.get(`condition_${index}_location`);
+      const id = Array.isArray(saved) ? saved[0] : saved;
+      return id ? [String(id)] : [];
+    });
     const capture = () => {
       const form = d.querySelector("form");
       if (!form) return;
@@ -2480,6 +2491,11 @@ export default function createOrderFlow({
       const prefix = `condition_${index}`;
       if (type === "arbitrary") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Autorización arbitraria</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><p class="meta">Anula las demás condiciones. Al aplicar en un pedido, se pedirá la contraseña del administrador y el pedido pagado conservará quién autorizó la excepción.</p></article>`;
       if (type === "coupon") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lista de cupones activos</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div>${availableCodes.length ? `<div class="promotion-coupon-list">${availableCodes.map((code) => `<label class="promotion-coupon-choice"><input type="radio" name="${prefix}_code" value="${esc(code.id)}" required><span><strong>${esc(code.name)}</strong><small>Código: ${esc(code.code)} · Caduca: ${esc(new Date(code.ends_at).toLocaleString("es-PE"))}</small></span></label>`).join("")}</div>` : '<p class="meta">No hay cupones activos o programados. Crea uno en la pestaña Código de Promoción para usar esta condición.</p>'}</article>`;
+      if (type === "location") {
+        const excluded = new Set(selectedPromotionLocationIds(index));
+        const locations = activePromotionLocations().filter((location) => !excluded.has(location.id));
+        return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Sede donde se hace el pedido</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><p class="meta">El pedido debe realizarse en la sede seleccionada. Puedes agregar otra tarjeta de sede para permitir más de una.</p>${locations.length ? `<div class="promotion-coupon-list promotion-location-list">${locations.map((location) => `<label class="promotion-coupon-choice"><input type="radio" name="${prefix}_location" value="${esc(location.id)}" required><span><strong>${esc(location.name)}</strong><small>Pedidos de esta sede</small></span></label>`).join("")}</div>` : '<p class="meta">No quedan sedes disponibles para agregar a esta promoción.</p>'}</article>`;
+      }
       if (type === "period") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Periodo de vigencia</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid promotion-period-fields">${promotionDateTimeField(`${prefix}_start`, "Desde")}${promotionDateTimeField(`${prefix}_end`, "Caduca")}</div><p class="meta">El inicio debe quedar al menos cinco minutos en el futuro. La caducidad debe estar veinte minutos después como mínimo.</p></article>`;
       if (type === "weekday") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Día de la semana</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-weekday-list">${[[0,"Domingo"],[1,"Lunes"],[2,"Martes"],[3,"Miércoles"],[4,"Jueves"],[5,"Viernes"],[6,"Sábado"]].map(([day,name]) => `<label><input type="checkbox" name="${prefix}_day" value="${day}">${name}</label>`).join("")}</div></article>`;
       if (type === "daily_window") return `<article class="promotion-rule-card"><div class="promotion-rule-card-head"><strong>Lapso diario</strong><button type="button" class="rowaction danger-action" data-remove-condition="${index}">Quitar</button></div><div class="promotion-rule-grid promotion-period-fields">${promotionClockTimeField(`${prefix}_start`, "Desde")}${promotionClockTimeField(`${prefix}_end`, "Hasta")}</div><p class="meta">Este lapso se evalúa todos los días y puede combinarse con días de semana. Puedes elegir cualquier hora y minuto.</p></article>`;
@@ -2508,6 +2524,11 @@ export default function createOrderFlow({
     const conditionSummary = (type, index) => {
       const prefix = `condition_${index}`;
       if (type === "coupon") { const id = builder.values.get(`${prefix}_code`); return data.promotionCodes.find((code) => code.id === id)?.name || "Cupón"; }
+      if (type === "location") {
+        const saved = builder.values.get(`${prefix}_location`);
+        const id = Array.isArray(saved) ? saved[0] : saved;
+        return `Sede: ${data.locations.find((location) => location.id === id)?.name || "Sede no disponible"}`;
+      }
       if (type === "period") return `${builder.values.get(`${prefix}_start`) || "Inicio pendiente"} → ${builder.values.get(`${prefix}_end`) || "Caducidad pendiente"}`;
       if (type === "weekday") return "Días: " + (builder.values.get(`${prefix}_day`) || []).map((day) => ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][Number(day)]).join(", ");
       if (type === "daily_window") return `${builder.values.get(`${prefix}_start`) || "--:--"}–${builder.values.get(`${prefix}_end`) || "--:--"}`;
@@ -2535,11 +2556,12 @@ export default function createOrderFlow({
     const openConditionConfig = (type, index = builder.conditions.length, primary = false, onSaved = null, readOnly = false) => {
       const previousPrimary = builder.primary;
       const editingExisting = !primary && index < builder.conditions.length;
+      const prefix = `condition_${index}`;
       if (primary) builder.primary = type;
       const modal = document.createElement("dialog");
       modal.className = "password-dialog entity-dialog promotion-condition-dialog";
       const raw = (primary ? primaryConditionHtml() : conditionHtml(type, index).replace(/<div class="promotion-rule-card-head">[\s\S]*?<\/div>/, "")).replaceAll('class="promotion-rule-card"', 'class="promotion-rule-card is-open"');
-      const conditionTitle = primary ? ({cartwide:"Monto gatillo del carrito",fixed_bundle:"Tupla específica de productos",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[type]) : ({coupon:"Cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type]);
+      const conditionTitle = primary ? ({cartwide:"Monto gatillo del carrito",fixed_bundle:"Tupla específica de productos",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[type]) : ({coupon:"Cupón",location:"Sede específica",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type]);
       modal.innerHTML = `<form method="dialog"><div class="panel-title">${readOnly ? "Ver condición" : primary ? conditionTitle : "Configurar condición"}</div><div class="promotion-condition-dialog-body">${raw}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-condition-close>Cerrar</button>${readOnly ? "" : '<button type="button" class="btn primary" data-condition-save>Guardar</button>'}</div></form>`;
       document.body.append(modal);
       const form = modal.querySelector("form");
@@ -2687,6 +2709,7 @@ export default function createOrderFlow({
         const save = form.querySelector("[data-condition-save]");
         let complete = form.checkValidity();
         if (type === "coupon" && !form.querySelector('[name$="_code"]:checked')) complete = false;
+        if (type === "location" && !form.querySelector('[name$="_location"]:checked')) complete = false;
         if (type === "weekday" && !form.querySelector('[name$="_day"]:checked')) complete = false;
         if (type === "period") {
           const start = dateValue(form.querySelector('[data-promotion-date-value][name$="_start"]'));
@@ -2718,6 +2741,12 @@ export default function createOrderFlow({
         const error = modal.querySelector(".password-error");
         if (!form.checkValidity()) { form.reportValidity(); return; }
         if (type === "coupon" && !form.querySelector('[name$="_code"]:checked')) { error.textContent = "Selecciona un cupón activo para continuar."; return; }
+        if (type === "location") {
+          const locationId = new FormData(form).get(`${prefix}_location`);
+          const location = activePromotionLocations().find((item) => item.id === locationId);
+          if (!location) { error.textContent = "Selecciona una sede activa para continuar."; return; }
+          if (selectedPromotionLocationIds(index).includes(locationId)) { error.textContent = "Cada sede solo puede añadirse una vez."; return; }
+        }
         if (type === "weekday" && !form.querySelector('[name$="_day"]:checked')) { error.textContent = "Elige al menos un día de la semana."; return; }
         if (type === "period") {
           const start = new Date(form.querySelector('[name$="_start"]').value);
@@ -2763,7 +2792,7 @@ export default function createOrderFlow({
       modal.showModal();
     };
     const draw = () => {
-      const conditionCards = builder.conditions.map((type,index) => `<article class="promotion-condition-card"><strong>${esc({coupon:"Por cupón",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type] || type)}</strong><span class="meta">${esc(conditionSummary(type,index))}</span><button type="button" class="rowaction" data-condition-view="${index}">Ver</button><button type="button" class="rowaction" data-condition-edit="${index}">Editar</button><button type="button" class="rowaction danger-action" data-condition-remove="${index}">Eliminar</button></article>`).join("");
+      const conditionCards = builder.conditions.map((type,index) => `<article class="promotion-condition-card"><strong>${esc({coupon:"Por cupón",location:"Sede específica",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type] || type)}</strong><span class="meta">${esc(conditionSummary(type,index))}</span><button type="button" class="rowaction" data-condition-view="${index}">Ver</button><button type="button" class="rowaction" data-condition-edit="${index}">Editar</button><button type="button" class="rowaction danger-action" data-condition-remove="${index}">Eliminar</button></article>`).join("");
       const primaryName = { cartwide: "Monto gatillo del carrito", fixed_bundle: "Tupla específica de productos", bcgc: "Compra ciertos ítems, recibe ciertos ítems" }[builder.primary];
       d.innerHTML = `<form method="dialog"><div class="panel-title">${existing ? "Editar promoción" : "Crear promoción"}</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>${esc({cartwide:"Descuento fijo por monto gatillo",fixed_bundle:"Precio fijo para la tupla",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[builder.primary] || "Consecuencia")}</strong><span class="meta">Una consecuencia configurada</span><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button></article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>${existing ? "Guardar cambios" : "Crear promoción"}</button></div></form>`;
       restore();
@@ -2780,7 +2809,9 @@ export default function createOrderFlow({
         const picker = document.createElement("dialog");
         picker.className = "password-dialog entity-dialog promotion-condition-picker";
         const option = (label, type, primary = false, disabled = false) => `<button type="button" data-picker-type="${type}" data-picker-primary="${primary}" ${disabled ? "disabled" : ""}>${label}</button>`;
-        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Primarias</strong><small>Solo puedes elegir una; es compatible con secundarias y cupón.</small>${option("Compra ciertos ítems, recibe ciertos ítems","bcgc",true,builder.primaryCondition)}${option("Monto gatillo del carrito","cartwide",true,builder.primaryCondition)}${option("Tupla específica de productos","fixed_bundle",true,builder.primaryCondition)}</section><section><strong>Secundarias</strong><small>Puedes combinar varias entre sí y con una primaria y un cupón.</small>${option("Periodo de vigencia","period",false,builder.conditions.includes("period"))}${option("Día de la semana","weekday",false,builder.conditions.includes("weekday"))}${option("Lapso diario","daily_window",false,builder.conditions.includes("daily_window"))}${option("Canal de venta · Próximamente","channel",false,true)}</section><section><strong>Cupón</strong>${option("Por cupón","coupon",false,builder.conditions.includes("coupon"))}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
+        const availableLocations = activePromotionLocations().filter((location) => !selectedPromotionLocationIds().includes(location.id));
+        const showLocationCondition = activePromotionLocations().length > 1;
+        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Primarias</strong><small>Solo puedes elegir una; es compatible con secundarias y cupón.</small>${option("Compra ciertos ítems, recibe ciertos ítems","bcgc",true,builder.primaryCondition)}${option("Monto gatillo del carrito","cartwide",true,builder.primaryCondition)}${option("Tupla específica de productos","fixed_bundle",true,builder.primaryCondition)}</section><section><strong>Secundarias</strong><small>Se combinan con AND; puedes añadir una sede por tarjeta y las sedes elegidas forman las opciones permitidas.</small>${option("Periodo de vigencia","period",false,builder.conditions.includes("period"))}${option("Día de la semana","weekday",false,builder.conditions.includes("weekday"))}${option("Lapso diario","daily_window",false,builder.conditions.includes("daily_window"))}${showLocationCondition ? option("Sede específica","location",false,availableLocations.length === 0) : ""}${option("Canal de venta · Próximamente","channel",false,true)}</section><section><strong>Cupón</strong>${option("Por cupón","coupon",false,builder.conditions.includes("coupon"))}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
         document.body.append(picker);
         picker.querySelector(".promotion-picker-close").onclick = () => picker.close();
         picker.querySelectorAll("[data-picker-type]").forEach((button) => button.onclick = () => {
@@ -2991,6 +3022,7 @@ export default function createOrderFlow({
         for (const [index, type] of builder.conditions.entries()) {
           if (type === "weekday" && !selected(`condition_${index}_day`)) complete = false;
           if (type === "coupon" && !new FormData(form).get(`condition_${index}_code`)) complete = false;
+          if (type === "location" && !selected(`condition_${index}_location`)) complete = false;
         }
         if (builder.primaryCondition && builder.primary === "cartwide" && !cartwideTrigger(readValue("cart_threshold")).valid) complete = false;
         if (builder.primaryCondition && builder.primary === "fixed_bundle" && !itemsReady("fixed", true)) complete = false;
@@ -3046,11 +3078,24 @@ export default function createOrderFlow({
             const prefix = `condition_${index}`;
             if (type === "arbitrary") return { type };
             if (type === "coupon") { const code_id = value(`${prefix}_code`); if (!code_id) throw new Error("Elige el código que activa la promoción."); return { type, code_id }; }
+            if (type === "location") {
+              const location_id = value(`${prefix}_location`);
+              if (!activePromotionLocations().some((location) => location.id === location_id)) throw new Error("Selecciona una sede activa para esta condición.");
+              return { type, location_id };
+            }
             if (type === "period") { const start = new Date(value(`${prefix}_start`)); const end = new Date(value(`${prefix}_end`)); if (!Number.isFinite(start.getTime()) || start.getTime() < Date.now() + 5 * 60000) throw new Error("El inicio debe estar al menos cinco minutos en el futuro."); if (!Number.isFinite(end.getTime()) || end.getTime() < start.getTime() + 20 * 60000) throw new Error("La caducidad debe ser al menos veinte minutos después del inicio."); return { type, starts_at: start.toISOString(), ends_at: end.toISOString() }; }
             if (type === "weekday") { const days = form.getAll(`${prefix}_day`).map(Number); if (!days.length) throw new Error("Elige al menos un día de la semana."); return { type, days }; }
             if (type === "daily_window") { const starts_at = value(`${prefix}_start`); const ends_at = value(`${prefix}_end`); if (!starts_at || !ends_at || starts_at === ends_at) throw new Error("Define un lapso diario con inicio y fin distintos."); return { type, starts_at, ends_at }; }
             throw new Error("La condición seleccionada ya no está disponible.");
           });
+          const locationConditions = conditions.filter((condition) => condition.type === "location");
+          const selectedLocationIds = locationConditions.map((condition) => condition.location_id);
+          if (new Set(selectedLocationIds).size !== selectedLocationIds.length) throw new Error("Cada sede solo puede añadirse una vez.");
+          const activeLocationIds = activePromotionLocations().map((location) => location.id);
+          if (locationConditions.length && (activeLocationIds.length < 2 || selectedLocationIds.some((id) => !activeLocationIds.includes(id)))) throw new Error("Las sedes de esta condición cambiaron. Revisa la lista y vuelve a guardar.");
+          if (selectedLocationIds.length === activeLocationIds.length && activeLocationIds.length > 1 && activeLocationIds.every((id) => selectedLocationIds.includes(id))) {
+            for (let index = conditions.length - 1; index >= 0; index -= 1) if (conditions[index].type === "location") conditions.splice(index, 1);
+          }
           if (conditions.some((condition) => condition.type === "arbitrary") && conditions.length !== 1) throw new Error("La condición arbitraria no se combina con otras condiciones.");
           let primary;
           if (builder.primary === "cartwide") {
@@ -4045,6 +4090,7 @@ export default function createOrderFlow({
       const code = data.promotionCodes.find((item) => item.id === coupon.code_id);
       if (!code || !code.active || Date.parse(code.ends_at) <= Date.now()) return "Código inválido, pausado o vencido";
     }
+    if (conditions.some((condition) => condition.type === "location" && !data.locations.some((location) => location.id === condition.location_id))) return "Sede requerida ya no disponible";
     const productIds = new Set();
     const addonIds = new Set();
     const primary = promo.rule?.primary || {};
@@ -4082,9 +4128,10 @@ export default function createOrderFlow({
   }
 
   function promotionConditionSummary(rule) {
-    const names = { arbitrary: "Autorización arbitraria", coupon: "Cupón", period: "Período", weekday: "Día de semana", daily_window: "Hora del día", channel: "Canal de venta" };
+    const names = { arbitrary: "Autorización arbitraria", coupon: "Cupón", location: "Sede específica", period: "Período", weekday: "Día de semana", daily_window: "Hora del día", channel: "Canal de venta" };
     const conditions = (rule.conditions || []).map((condition) => {
       if (condition.type === "coupon") return `Cupón: ${data.promotionCodes.find((code) => code.id === condition.code_id)?.name || "Código"}`;
+      if (condition.type === "location") return `Sede: ${data.locations.find((location) => location.id === condition.location_id)?.name || "Sede no disponible"}`;
       if (condition.type === "period") return `Período: ${new Date(condition.starts_at).toLocaleString("es-PE")} – ${new Date(condition.ends_at).toLocaleString("es-PE")}`;
       if (condition.type === "weekday") return `Días: ${(condition.days || []).map((day) => ["dom","lun","mar","mié","jue","vie","sáb"][day]).join(", ")}`;
       if (condition.type === "daily_window") return `Horario: ${condition.starts_at}–${condition.ends_at}`;
@@ -4107,6 +4154,7 @@ export default function createOrderFlow({
       product_invalidated: "un producto o variante requerido ya no está disponible",
       addon_invalidated: "un agregado requerido ya no está disponible",
       addons_disabled: "los agregados requeridos están desactivados",
+      location_invalidated: "una sede requerida ya no está activa",
       promotion_missing: "la promoción ya no existe",
       promotion_rule_invalid: "la regla guardada no es válida",
     })[reason] || String(reason || "una dependencia dejó de estar disponible").replaceAll("_", " ");
@@ -4119,6 +4167,7 @@ export default function createOrderFlow({
     const variantNames = snapshot.variant_names || {};
     const addonNames = snapshot.addon_names || {};
     const codeNames = snapshot.code_names || {};
+    const locationNames = snapshot.location_names || {};
     const itemText = (item) => {
       const name = productNames[item.product_id] || byId(data.products, item.product_id)?.name || `Producto ${String(item.product_id || "").slice(0, 8)}`;
       const variant = item.variant_id ? variantNames[item.variant_id] || byId(data.variants, item.variant_id)?.name || `variante ${String(item.variant_id).slice(0, 8)}` : "cualquier variante";
@@ -4129,6 +4178,7 @@ export default function createOrderFlow({
     const conditions = (rule.conditions || []).map((condition) => {
       if (condition.type === "arbitrary") return "Autorización arbitraria: no requiere otras condiciones; al aplicarla exige contraseña de Admin.";
       if (condition.type === "coupon") return `Cupón requerido: ${codeNames[condition.code_id] || data.promotionCodes.find((code) => code.id === condition.code_id)?.name || `código ${String(condition.code_id || "").slice(0, 8)}`}`;
+      if (condition.type === "location") return `Sede del pedido: ${locationNames[condition.location_id] || data.locations.find((location) => location.id === condition.location_id)?.name || `Sede ${String(condition.location_id || "").slice(0, 8)} no disponible`}`;
       if (condition.type === "period") return `Periodo de vigencia: ${new Date(condition.starts_at).toLocaleString("es-PE")} a ${new Date(condition.ends_at).toLocaleString("es-PE")}`;
       if (condition.type === "weekday") return `Días de la semana: ${(condition.days || []).map((day) => ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][day]).join(", ")}`;
       if (condition.type === "daily_window") return `Lapso diario: ${condition.starts_at} a ${condition.ends_at}`;
@@ -4160,7 +4210,7 @@ export default function createOrderFlow({
   }
 
   function buildPromotionDetailSnapshot(name, note, rule, maxClaims) {
-    const snapshot = { name, note: note || "", rule: JSON.parse(JSON.stringify(rule)), max_claims_per_order: maxClaims, product_names: {}, variant_names: {}, addon_names: {}, code_names: {} };
+    const snapshot = { name, note: note || "", rule: JSON.parse(JSON.stringify(rule)), max_claims_per_order: maxClaims, product_names: {}, variant_names: {}, addon_names: {}, code_names: {}, location_names: {} };
     const primary = rule.primary || {};
     const items = [
       ...(primary.items || []), ...(primary.buy || []), ...(primary.get?.items || []),
@@ -4179,6 +4229,10 @@ export default function createOrderFlow({
       if (condition.type === "coupon") {
         const code = data.promotionCodes.find((item) => item.id === condition.code_id);
         if (code) snapshot.code_names[condition.code_id] = code.name;
+      }
+      if (condition.type === "location") {
+        const location = data.locations.find((item) => item.id === condition.location_id);
+        if (location) snapshot.location_names[condition.location_id] = location.name;
       }
     }
     return snapshot;
