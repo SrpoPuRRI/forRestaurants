@@ -12,7 +12,7 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261224-admin-schedule-orders-v55";
+import createOrderFlow from "./order-flow.js?v=20261224-order-schedule-rpc-v56";
 import createStatistics from "./statistics.js?v=20261223-paid-tax-summary-v1";
 import createCashier from "./cashier.js?v=20261224-order-shift-cash-promo-v49";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261218-account-create-fix";
