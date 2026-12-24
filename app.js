@@ -1786,6 +1786,8 @@ async function openAccountScheduleDialog(authUserId) {
     // the RPC; using assignment values here can make an ordinary turn appear
     // to cross midnight.
     const locationPeriod = (loadedTarget?.schedules || []).find((item) =>
+      item.location_hour_id === shift.location_hour_id
+    ) || (loadedTarget?.schedules || []).find((item) =>
       Number(item.weekday) === Number(shift.weekday) && Number(item.period_order) === Number(shift.period_order)
     );
     const parseMinute = (value) => {
@@ -3295,13 +3297,14 @@ function locationWeekPreviewMarkup(form, locationId) {
   const columns = days.map((day) => {
     const bars = day.periods.map((period) => {
       const top = (period.start - first) / 60 * pixelsPerHour;
-      const photos = period.assigned.filter((person) => person.avatar_url)
-        .map((person) => '<img class="location-week-avatar" src="' + esc(person.avatar_url) + '" alt="" title="' + esc(person.name) + '">').join("");
-      const photoRows = Math.ceil(period.assigned.filter((person) => person.avatar_url).length / 3);
-      const barHeight = Math.max(34, (period.end - period.start) / 60 * pixelsPerHour, photoRows ? 25 + photoRows * 24 : 0);
+      const people = period.assigned.map((person) => person.avatar_url
+        ? '<img class="location-week-avatar" src="' + esc(person.avatar_url) + '" alt="" title="' + esc(person.name) + '">'
+        : '<span class="location-week-avatar-fallback" title="' + esc(person.name) + '">' + esc(String(person.name || "?").trim().slice(0, 1).toUpperCase()) + '</span>').join("");
+      const avatarRows = Math.ceil(period.assigned.length / 3);
+      const barHeight = Math.max(34, (period.end - period.start) / 60 * pixelsPerHour, avatarRows ? 25 + avatarRows * 24 : 0);
       const start = String(Math.floor(period.start / 60) % 24).padStart(2, "0") + ":" + String(period.start % 60).padStart(2, "0");
       const end = String(Math.floor(period.end / 60) % 24).padStart(2, "0") + ":" + String(period.end % 60).padStart(2, "0") + (period.overnight ? " +1" : "");
-      return '<article class="location-week-event ' + (period.assigned.length ? "has-assignees" : "") + '" data-location-shift="' + esc(period.id || "") + '" data-location-id="' + esc(locationId || "") + '" role="button" tabindex="0" style="top:' + top + "px;height:" + barHeight + 'px" title="Doble clic para editar personal"><strong>' + start + "–" + end + '</strong><div class="location-week-avatars">' + photos + "</div></article>";
+      return '<article class="location-week-event ' + (period.assigned.length ? "has-assignees" : "") + '" data-location-shift="' + esc(period.id || "") + '" data-location-id="' + esc(locationId || "") + '" role="button" tabindex="0" style="top:' + top + "px;height:" + barHeight + 'px" title="Doble clic para editar personal"><strong>' + start + "–" + end + '</strong><div class="location-week-avatars">' + people + "</div></article>";
     }).join("");
     const count = day.periods.length;
     return '<section class="location-week-day"><header><strong>' + esc(day.label.slice(0, 3)) + '</strong><small>' + (count ? count + (count === 1 ? " horario" : " horarios") : "—") + '</small></header><div class="location-week-timeline" style="height:' + height + 'px">' + bars + "</div></section>";

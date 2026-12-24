@@ -322,6 +322,8 @@
 .account-workflow-week-event:focus-visible{outline:2px solid var(--coffee);outline-offset:1px}
 .location-week-avatar-fallback{display:grid;width:20px;height:20px;flex:none;place-items:center;border:1px solid var(--line);border-radius:50%;background:color-mix(in srgb,var(--coffee) 22%,var(--white));color:var(--ink);font-size:9px;font-weight:800}
 .location-week-avatar-fallback.is-current{outline:2px solid var(--coffee);outline-offset:1px}
+.location-week-avatars{display:flex;flex-wrap:wrap;align-content:flex-start;gap:3px;overflow:visible}
+.location-week-avatar{width:20px;height:20px;flex:none;object-fit:cover;border:1px solid color-mix(in srgb,var(--white) 80%,transparent);border-radius:50%;box-shadow:0 1px 3px #0003}
 .account-workflow-controls .account-shift-options{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--coffee) 62%,var(--line)) transparent;overscroll-behavior:contain}
 .account-shifts-field>p.meta{display:none}
 .account-schedule-columns{display:grid;gap:12px;min-width:0}
