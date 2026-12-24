@@ -1779,11 +1779,28 @@ async function openAccountScheduleDialog(authUserId) {
     return;
   }
   const shifts = (data || []).slice().sort((a, b) => Number(a.weekday) - Number(b.weekday) || Number(a.period_order) - Number(b.period_order));
+  const loadedTarget = (s.accounts || []).find((account) => account.auth_user_id === authUserId);
   const cards = shifts.map((shift) => {
+    // The location schedule is the source of truth for the turn's bounds.
+    // Keep it separate from the employee's relative work window returned by
+    // the RPC; using assignment values here can make an ordinary turn appear
+    // to cross midnight.
+    const locationPeriod = (loadedTarget?.schedules || []).find((item) =>
+      Number(item.weekday) === Number(shift.weekday) && Number(item.period_order) === Number(shift.period_order)
+    );
+    const parseMinute = (value) => {
+      const match = String(value || "").match(/^(\d{2}):(\d{2})/);
+      return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+    };
     const dayName = (accountWeekdayNames.get(Number(shift.weekday)) || "Día").toLowerCase(),
       weekday = ["sábado", "domingo"].includes(dayName) ? `${dayName}s` : dayName,
       start = Number(shift.work_start_minute), end = start + Number(shift.work_minutes),
-      periodStart = Number(shift.shift_start_minute), periodEnd = Number(shift.shift_end_minute);
+      sourceStart = parseMinute(locationPeriod?.opens_at),
+      periodStart = sourceStart ?? Number(shift.shift_start_minute),
+      sourceEnd = locationPeriod && sourceStart !== null
+        ? sourceStart + locationShiftMinutes(locationPeriod)
+        : null,
+      periodEnd = sourceEnd ?? Number(shift.shift_end_minute);
     return { shift, weekday, start, end, periodStart, periodEnd };
   });
   content.innerHTML = shifts.length
@@ -3259,7 +3276,7 @@ function locationWeekPreviewMarkup(form, locationId) {
         .flatMap((account) => id
           ? (account.schedules || [])
             .filter((shift) => shift.location_hour_id === id)
-            .map((shift) => ({ name: account.display_name, start: Number(shift.work_start_minute), end: Number(shift.work_start_minute) + Number(shift.work_minutes) }))
+            .map((shift) => ({ name: account.display_name, avatar_url: account.avatar_url || "", start: Number(shift.work_start_minute), end: Number(shift.work_start_minute) + Number(shift.work_minutes) }))
           : []);
       day.periods.push({ start, end, overnight, assigned, id });
     }
