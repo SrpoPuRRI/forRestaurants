@@ -279,16 +279,21 @@ export default function createOrderFlow({
       return data.runningShiftLocationIds;
     data.runningShiftRefreshPromise = (async () => {
       const { data: rows, error } = await supabase
-        .from("attendance_shift_occurrences")
-        .select("location_id")
-        .eq("restaurant_id", state.restaurantId)
-        .eq("status", "working")
-        .is("checked_out_at", null)
-        .is("cancelled_at", null);
+        .from("location_hours")
+        .select("location_id,weekday,opens_at,closes_at,ends_next_day,closed")
+        .in("location_id", data.locations.map((location) => location.id));
       if (error) throw error;
       const knownLocations = new Set(data.locations.map((location) => location.id));
-      data.runningShiftLocationIds = [...new Set((rows || []).map((row) => row.location_id))]
-        .filter((locationId) => knownLocations.has(locationId));
+      const now = new Date();
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Lima", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((part) => [part.type, part.value]));
+      const weekdays = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+      const weekday = weekdays[parts.weekday];
+      const minuteNow = Number(parts.hour) * 60 + Number(parts.minute);
+      const minuteOf = (value) => { const [hour, minute] = String(value || "").split(":").map(Number); return hour * 60 + minute; };
+      data.runningShiftLocationIds = [...new Set((rows || []).filter((row) => !row.closed && knownLocations.has(row.location_id) && (
+        (Number(row.weekday) === weekday && (row.ends_next_day ? minuteNow >= minuteOf(row.opens_at) : minuteNow >= minuteOf(row.opens_at) && minuteNow < minuteOf(row.closes_at))) ||
+        (Number(row.weekday) === (weekday + 6) % 7 && row.ends_next_day && minuteNow < minuteOf(row.closes_at))
+      )).map((row) => row.location_id))];
       data.runningShiftRefreshAt = Date.now();
       return data.runningShiftLocationIds;
     })();
