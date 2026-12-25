@@ -31,6 +31,7 @@ export default function createOrderFlow({
     paymentMethods: [],
     paymentMethodLocations: {},
     locations: [],
+    allLocations: [],
     orderLocationId: "",
     orderLocationExplicit: false,
     runningShiftLocationIds: null,
@@ -52,6 +53,8 @@ export default function createOrderFlow({
     saveBusy: false,
     saveQueued: false,
     pollTimer: null,
+    catalogRefreshTimer: null,
+    catalogRefreshBusy: false,
     pollBusy: false,
     catalogTab: "products",
     promotionSubtab: "promotions",
@@ -104,12 +107,17 @@ export default function createOrderFlow({
     if (message.includes("catalog_promotion_invalidated")) return "La promoción depende de un código, producto o agregado que ya no está disponible.";
     if (message.includes("catalog_promotion_claim_invalid")) return "La promoción cambió o ya no se cumple en este pedido. Actualiza el pedido e inténtalo de nuevo.";
     if (message.includes("catalog_promotion_get_bundle_incomplete")) return "No se guardó la promoción: faltan productos o agregados de la tupla que debía recibir el cliente.";
+    if (message.includes("catalog_promotion_target_product_required")) return "Agrega al pedido el producto configurado para completar esta promoción.";
+    if (message.includes("catalog_promotion_get_item_invalid")) return "El producto, variante o agregado agregado no coincide con la configuración de la promoción.";
+    if (message.includes("order_item_quantity_limit_exceeded")) return "Cada producto admite como máximo 15 unidades.";
+    if (message.includes("order_total_quantity_limit_exceeded")) return "El pedido admite como máximo 35 unidades de productos.";
     if (message.includes("catalog_promotion_admin_authorization_required")) return "Vuelve a autorizar la promoción arbitraria con la contraseña de un administrador.";
     if (message.includes("catalog_promotion_admin_reauthentication_required")) return "La autorización venció. Confirma otra vez la contraseña del administrador.";
     if (message.includes("catalog_promotion_order_not_open")) return "El pedido dejó de estar abierto. Recárgalo antes de aplicar la promoción.";
     if (message.includes("catalog_promotion_rule_invalid")) return "Revisa las condiciones y la consecuencia de la promoción.";
     if (message.includes("catalog_promotion_code_taken")) return "Ese código ya está registrado en este restaurante.";
     if (message.includes("catalog_promotion_code_expired")) return "El período del código ya venció; crea uno nuevo.";
+    if (message.includes("catalog_promotion_code_not_current")) return "El código aún no entra en circulación. Podrás activarlo cuando comience su vigencia.";
     if (message.includes("catalog_promotion_code_dates_invalid")) return "El código debe empezar al menos en cinco minutos y vencer como mínimo veinte minutos después del inicio.";
     if (message.includes("catalog_promotion_code_invalid")) return "El código debe tener de 3 a 16 letras o números, sin espacios ni símbolos.";
     if (message.includes("cash_payment_total_mismatch")) return "Los pagos seleccionados deben cubrir exactamente el total después de promociones.";
@@ -243,7 +251,18 @@ export default function createOrderFlow({
       data.eligiblePromotions = [];
       data.error = explainOrderOperationError(error);
     } else {
-      data.eligiblePromotions = Array.isArray(rows) ? rows : [];
+      const claims = (order.items || []).filter((item) => item.promotion_part === "discount" || item.promotion_part === "pending_product");
+      const globalLimit = Number(data.promotionLimit || 6);
+      data.eligiblePromotions = (Array.isArray(rows) ? rows : []).filter((promotion) => {
+        const used = claims.filter((item) => item.promotion_id === promotion.id).length;
+        const definition = byId(data.promotionDefinitions, promotion.id);
+        const primary = definition?.rule?.primary;
+        // A qualifying BCGC purchase is consumed once. Repeated claims are
+        // reserved for the manually added target product consequence, whose
+        // per-promotion limit controls how many target units can be discounted.
+        const oneQualifyingClaim = primary?.type !== "bcgc" || primary?.get?.type === "discount_each" || used === 0;
+        return oneQualifyingClaim && used < Number(promotion.max_claims || 1) && (globalLimit >= 6 || claims.length < globalLimit);
+      });
     }
     if (shouldRender && state.page === "orders" && activeOrder() === order) render();
     return data.eligiblePromotions;
@@ -430,11 +449,28 @@ export default function createOrderFlow({
   }
 
   // Carga desde Supabase los datos necesarios para el catálogo.
-  async function loadCatalog() {
+  function catalogDependencySnapshot() {
+    return JSON.stringify([
+      data.locations, data.products, data.categories, data.tags, data.variants,
+      data.addons, data.productCategories, data.productTags, data.productAddons,
+      data.variantLocations, data.promotions, data.promotionDefinitions,
+      data.promotionCodes, data.groups, data.promotionLimit,
+      state.restaurantSettings?.catalog_addons_enabled,
+      state.restaurantSettings?.catalog_category_groups_enabled,
+      state.restaurantSettings?.catalog_promotions_enabled,
+      data.allLocations,
+    ]);
+  }
+
+  async function loadCatalog({ silent = false } = {}) {
     if (!supabase) return;
-    data.loading = true;
-    data.error = "";
-    render();
+    const wasLoaded = data.loaded;
+    const previousSnapshot = silent && wasLoaded ? catalogDependencySnapshot() : "";
+    if (!silent) {
+      data.loading = true;
+      data.error = "";
+      render();
+    }
     const results = await Promise.all([
       // Platform operators can read across restaurants through RLS; keep the location picker tenant-scoped.
       supabase.from("locations").select("id,name").eq("restaurant_id", state.restaurantId).eq("is_active", true).order("name"),
@@ -470,17 +506,19 @@ export default function createOrderFlow({
         .order("created_at", { ascending: false }),
       supabase.rpc("catalog_list_promotion_codes"),
       supabase.from("restaurants")
-        .select("catalog_promotions_per_order")
+        .select("catalog_promotions_per_order,catalog_addons_enabled,catalog_category_groups_enabled,catalog_promotions_enabled")
         .eq("id", state.restaurantId)
         .maybeSingle(),
       supabase
         .from("restaurant_payment_methods")
         .select("method_key,enabled,manual_enabled")
         .eq("restaurant_id", state.restaurantId),
+      supabase.from("locations").select("id,name,is_active").eq("restaurant_id", state.restaurantId).order("name"),
     ]);
     const failed = results.find((x) => x.error);
-    data.loading = false;
+    if (!silent) data.loading = false;
     if (failed) {
+      if (silent && wasLoaded) return;
       data.error = failed.error?.message || "No se pudo cargar el catálogo.";
       data.loaded = false;
       render();
@@ -509,6 +547,15 @@ export default function createOrderFlow({
       Number(results[13]?.data?.catalog_promotions_per_order || 1),
       results[14]?.data || [],
     ];
+    data.allLocations = results[15]?.data || [];
+    if (results[13]?.data) {
+      state.restaurantSettings = {
+        ...(state.restaurantSettings || {}),
+        catalog_addons_enabled: results[13].data.catalog_addons_enabled === true,
+        catalog_category_groups_enabled: results[13].data.catalog_category_groups_enabled === true,
+        catalog_promotions_enabled: results[13].data.catalog_promotions_enabled === true,
+      };
+    }
     // Preserve compatibility with products created before the many-to-many category relation.
     for (const product of data.products)
       if (
@@ -545,7 +592,11 @@ export default function createOrderFlow({
       try { await refreshRunningShiftLocations(true); }
       catch { data.runningShiftLocationIds = []; }
     }
-    render();
+    const changed = !silent || !wasLoaded || previousSnapshot !== catalogDependencySnapshot();
+    if (changed && (state.page === "orders" || state.page === "catalog")) {
+      if (activeOrder()) await refreshEligiblePromotions(false);
+      render();
+    }
   }
 
   // Actualiza la lista de pedidos abiertos y el total pagado del día.
@@ -647,19 +698,35 @@ export default function createOrderFlow({
       data.pollBusy = true;
       refreshOpenOrders(true, true).finally(() => { data.pollBusy = false; });
     }, 2000);
+    data.catalogRefreshTimer = setInterval(() => {
+      if ((state.page !== "orders" && state.page !== "catalog") || data.loading || data.catalogRefreshBusy) return;
+      data.catalogRefreshBusy = true;
+      void loadCatalog({ silent: true }).finally(() => { data.catalogRefreshBusy = false; });
+    }, 15000);
   }
 
   // Detiene la actualización periódica de los pedidos abiertos.
   function stopPolling() {
     if (data.pollTimer) clearInterval(data.pollTimer);
+    if (data.catalogRefreshTimer) clearInterval(data.catalogRefreshTimer);
     data.pollTimer = null;
+    data.catalogRefreshTimer = null;
+    data.catalogRefreshBusy = false;
   }
+
+  window.addEventListener("bnw:catalog-settings-changed", (event) => {
+    const key = event.detail?.settingKey;
+    if (!["catalog_addons_enabled", "catalog_category_groups_enabled", "catalog_promotions_enabled"].includes(key)) return;
+    if (!data.loaded || (state.page !== "orders" && state.page !== "catalog")) return;
+    void loadCatalog({ silent: true });
+  });
 
   // Prepara el flujo de pedidos o catálogo al entrar en una página.
   function enter(page = state.page) {
     if (page === "orders" || page === "catalog") {
       if (!data.loaded) loadCatalog();
       else {
+        void loadCatalog({ silent: true });
         refreshOpenOrders(false);
         if (page === "orders" && isAdmin()) {
           void refreshRunningShiftLocations(true).then(() => {
@@ -676,6 +743,11 @@ export default function createOrderFlow({
 
   // Obtiene el nombre visible de una línea del pedido.
   function lineName(item) {
+    if (item?.promotion_part === "pending_product") {
+      const promotion = byId(data.promotionDefinitions, item.promotion_id);
+      const target = promotion?.rule?.primary?.get?.product_id;
+      return `Promoción pendiente · ${byId(data.products, target)?.name || "agrega el producto indicado"}`;
+    }
     if (isPromotionDiscount(item))
       return `Descuento · ${item.promotion_name_snapshot || byId(data.promotionDefinitions, item.promotion_id)?.name || "Promoción"}`;
     const product = byId(data.products, item.product_id);
@@ -686,6 +758,7 @@ export default function createOrderFlow({
       return item.concept || product?.name || "Egreso";
     const promotion = data.promotions.find((x) => x.promotional_variant_id === item.variant_id);
     if (promotion) return `${product?.name || item.product_name || "Producto"} · ${promotion.name}`;
+    if (item?.promotion_part === "get_product") return `${item.product_name || product?.name || "Producto"} · precio especial por promoción`;
     return item.product_name || product?.name || "Producto";
   }
 
@@ -719,7 +792,14 @@ export default function createOrderFlow({
 
   // Calcula la cantidad total de artículos.
   function itemCount(items) {
-    return (items || []).reduce((sum, x) => sum + (isPromotionDiscount(x) ? 0 : Number(x.quantity || 1)), 0);
+    return (items || []).reduce((sum, x) => sum + (isPromotionDiscount(x) || x.promotion_part === "pending_product" ? 0 : Number(x.quantity || 1)), 0);
+  }
+  function orderProductUnits(items = []) {
+    return items.reduce((sum, item) => {
+      if (item?.promotion_part === "pending_product" || isPromotionDiscount(item)) return sum;
+      const kind = item?.product_kind || item?.line_kind;
+      return kind === "income" || kind === "expense" ? sum : sum + Math.max(0, Number(item?.quantity || 1));
+    }, 0);
   }
   // Calcula el total de una lista de artículos.
   function orderTotal(items) {
@@ -930,7 +1010,7 @@ export default function createOrderFlow({
       : "";
     const details = isSpecial
       ? `<div class="caption">${money(Math.abs(amount))}${method ? ` · ${esc(method)}` : ""}</div>`
-      : `<div class="caption">${money(variant?.price || item.unit_price || 0)} c/u</div>${expanded ? `<div class="line-detail">${variant ? `<span>Variante: ${esc(variant.name)}</span>` : ""}${addons.map((a) => `<span>${esc(a.name)}${a.quantity > 1 ? ` × ${a.quantity}` : ""} · ${money(a.price * a.quantity)}</span>`).join("")}</div>` : ""}`;
+      : item.promotion_part === "pending_product" ? `<div class="caption">Agrega el producto configurado para completar esta promoción.</div>` : `<div class="caption">${money(variant?.price || item.unit_price || 0)} c/u</div>${expanded ? `<div class="line-detail">${variant ? `<span>Variante: ${esc(variant.name)}</span>` : ""}${addons.map((a) => `<span>${esc(a.name)}${a.quantity > 1 ? ` × ${a.quantity}` : ""} · ${money(a.price * a.quantity)}</span>`).join("")}</div>` : ""}`;
     const expand = hasOptions
       ? `<button type="button" class="line-expand" data-expand-line="${index}" aria-expanded="${expanded}">${expanded ? "Ocultar detalle" : "Ver variante y agregados"}</button>`
       : "";
@@ -941,7 +1021,7 @@ export default function createOrderFlow({
       isPromotionLine(item) ? "" : isSpecial || hasOptions
         ? `<button type="button" class="line-icon" data-edit-line="${index}" aria-label="Editar ${esc(lineName(item))}" title="Editar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>`
         : "";
-    const remove = isPromotionDiscount(item)
+    const remove = isPromotionDiscount(item) || item.promotion_part === "pending_product"
       ? `<button type="button" class="line-icon delete-line" data-remove-promotion-claim="${esc(item.promotion_claim_id)}" aria-label="Quitar promoción ${esc(lineName(item))}" title="Quitar promoción"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>`
       : isPromotionLine(item) ? "" : `<button type="button" class="line-icon delete-line" data-line="remove" data-index="${index}" aria-label="Eliminar ${esc(lineName(item))}" title="Eliminar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg></button>`;
     const displayAmount = isPromotionDiscount(item)
@@ -1141,7 +1221,49 @@ export default function createOrderFlow({
         quantity: 1,
       })),
     };
+    const sameConfiguredLine = current.items.find((item) => item.product_id === newLine.product_id
+      && item.variant_id === newLine.variant_id
+      && JSON.stringify(item.addons || []) === JSON.stringify(newLine.addons)
+      && !item.promotion_id);
+    if (sameConfiguredLine && Number(sameConfiguredLine.quantity || 1) >= 15) {
+      toast("Cada producto admite como máximo 15 unidades.");
+      return;
+    }
+    if (orderProductUnits(current.items) >= 35) {
+      toast("El pedido admite como máximo 35 unidades de productos.");
+      return;
+    }
+    const pending = current.items.find((item) => item.promotion_part === "pending_product" && item.promotion_id);
+    const promotion = pending && byId(data.promotionDefinitions, pending.promotion_id);
+    const target = promotion?.rule?.primary?.get;
+    const targetMatches = Boolean(target?.type === "discount_each" && target.product_id === product.id
+      && (target.any_variants !== false || (target.variant_ids || []).includes(variant.id))
+      && (target.allow_addons ? selectedAddons.every((addon) => (target.addons || []).some((allowed) => allowed.addon_id === addon.id)) : selectedAddons.length === 0));
+    let promotionDiscount = 0;
+    let expense = null;
+    let expenseVariant = null;
+    if (targetMatches) {
+      const base = Number(variant.price) + selectedAddons.reduce((sum, addon) => sum + Number(addon.price || 0), 0);
+      promotionDiscount = target.discount_type === "percent" ? Math.round(base * Number(target.value) / 100 * 100) / 100 : Math.min(base, Number(target.value));
+      expense = data.products.find((item) => item.product_kind === "expense" && item.is_active);
+      expenseVariant = expense && data.variants.find((item) => item.product_id === expense.id && item.is_active);
+      if (!expense || !expenseVariant || !Number.isFinite(promotionDiscount) || promotionDiscount <= 0) {
+        toast("No se pudo completar el precio especial porque falta la línea interna de descuento.");
+        return;
+      }
+    }
     clearAppliedPromotions(current);
+    if (targetMatches) {
+      const claimId = pending.promotion_claim_id;
+      newLine.promotion_id = pending.promotion_id;
+      newLine.promotion_part = "get_product";
+      newLine.promotion_claim_id = claimId;
+      newLine.promotion_coupon_code = pending.promotion_coupon_code || null;
+      newLine.authorized_by_admin = pending.authorized_by_admin || null;
+      newLine.source_open_order_id = current.id || null;
+      current.items.push(newLine);
+      current.items.push({ product_id: expense.id, product_kind: "expense", product_name: `Promoción: ${promotion.name}`, variant_id: expenseVariant.id, variant_name: expenseVariant.name, unit_price: -promotionDiscount, quantity: 1, addons: [], manual_amount: promotionDiscount, payment_method: "cash", concept: `Descuento por producto: ${promotion.name}`, promotion_id: pending.promotion_id, promotion_part: "discount", promotion_claim_id: claimId, promotion_coupon_code: pending.promotion_coupon_code || null, authorized_by_admin: pending.authorized_by_admin || null, source_open_order_id: current.id || null });
+    } else {
     const same = current.items.find(
       (x) =>
         x.product_id === newLine.product_id &&
@@ -1150,6 +1272,7 @@ export default function createOrderFlow({
     );
     if (same) same.quantity = Number(same.quantity || 1) + 1;
     else current.items.push(newLine);
+    }
     data.selectedMenuProduct = "";
     render();
     void persistIfOpen().then(() => refreshEligiblePromotions());
@@ -1340,6 +1463,11 @@ export default function createOrderFlow({
       const getBundle = candidate.rule?.primary?.type === "bcgc" && candidate.rule.primary.get?.type === "bundle";
       const couponCode = couponCodeForPromotion(definition);
       if (getBundle) {
+        const bundleUnits = (candidate.required_items || []).reduce((sum, spec) => sum + Number(spec.quantity || 1), 0);
+        if ((candidate.required_items || []).some((spec) => !Number.isInteger(Number(spec.quantity || 1)) || Number(spec.quantity || 1) < 1 || Number(spec.quantity || 1) > 15)
+          || orderProductUnits(order.items || []) + bundleUnits > 35) {
+          throw new Error("La tupla promocional supera el límite de 15 unidades por ítem o 35 unidades en el pedido.");
+        }
         for (const spec of candidate.required_items || []) {
           const product = byId(data.products, spec.product_id);
           const variant = byId(data.variants, spec.variant_id);
@@ -1354,6 +1482,15 @@ export default function createOrderFlow({
           });
           addition.push({ product_id: product.id, product_kind: "standard", product_name: product.name, variant_id: variant.id, variant_name: variant.name, unit_price: Number(variant.price), quantity: Number(spec.quantity || 1), addons, promotion_id: promotionId, promotion_part: "get_product", promotion_claim_id: claimId, promotion_coupon_code: couponCode, authorized_by_admin: authorizedBy, source_open_order_id: order.id });
         }
+      }
+      const get = candidate.rule?.primary?.get;
+      if (get?.type === "discount_each") {
+        order.items.push({ product_kind: "promotion_pending", product_name: `Promoción pendiente: ${candidate.name}`, unit_price: 0, quantity: 1, addons: [], promotion_id: promotionId, promotion_part: "pending_product", promotion_claim_id: claimId, promotion_coupon_code: couponCode, authorized_by_admin: authorizedBy, source_open_order_id: order.id });
+        if (!isDraft && !(await persistIfOpen())) throw new Error("No se guardó la promoción pendiente en el pedido. Revisa el pedido antes de continuar.");
+        await refreshEligiblePromotions(false);
+        dialog.close(); render();
+        toast(`Promoción aplicada. Agrega ${byId(data.products, get.product_id)?.name || "el producto configurado"} para recibir el descuento.`);
+        return;
       }
       const expense = data.products.find((product) => product.product_kind === "expense" && product.is_active);
       const expenseVariant = expense && data.variants.find((variant) => variant.product_id === expense.id && variant.is_active);
@@ -1650,6 +1787,7 @@ export default function createOrderFlow({
   async function payDialog() {
     const order = activeOrder();
     if (!order?.items?.length) { toast("Agrega al menos un producto o movimiento."); return; }
+    if (order.items.some((item) => item.promotion_part === "pending_product")) { toast("Agrega el producto configurado para completar la promoción o quita la promoción pendiente antes de registrar el pago."); return; }
     if (!(await prepareAdminOrderLocation())) return;
     try { await requireOpenCash(order.location_id || currentLocationId()); }
     catch (error) { toast(explainOrderOperationError(error)); return; }
@@ -2010,6 +2148,7 @@ export default function createOrderFlow({
   // Enriches kitchen/salon snapshots with names from the loaded catalog.
   function toWorkspaceItems(items = []) {
     return (items || []).flatMap((item) => {
+      if (item.promotion_part === "pending_product") return [];
       const product = byId(data.products, item.product_id);
       const variant = byId(data.variants, item.variant_id);
       const kind = item.product_kind || item.line_kind || product?.product_kind;
@@ -2238,9 +2377,13 @@ export default function createOrderFlow({
     let item = order.items[index];
     if (!item) return;
     if (isPromotionLine(item)) return;
+    if (action === "inc" && Number(item.quantity || 1) >= 15) { toast("Cada producto admite como máximo 15 unidades."); return; }
+    if (action === "inc" && orderProductUnits(order.items || []) >= 35) { toast("El pedido admite como máximo 35 unidades de productos."); return; }
     clearAppliedPromotions(order);
     index = order.items.indexOf(item);
-    if (action === "inc") item.quantity = Number(item.quantity || 1) + 1;
+    if (action === "inc") {
+      item.quantity = Number(item.quantity || 1) + 1;
+    }
     if (action === "dec") {
       item.quantity = Number(item.quantity || 1) - 1;
       if (item.quantity < 1) order.items.splice(index, 1);
@@ -2340,8 +2483,8 @@ export default function createOrderFlow({
       if (!tabs.some(([id]) => id === data.promotionSubtab)) data.promotionSubtab = "promotions";
       const limitOptions = [1, 2, 3, 4, 5, 6];
       const promotionContent = data.promotionSubtab === "codes"
-        ? `<section class="promotion-workspace-section"><div class="promotion-section-heading"><div><div class="panel-title">Código de Promoción</div><p class="meta">Escribe un código alfanumérico. Se puede pausar dentro de su periodo; su nombre y fechas quedan fijos.</p></div>${isAdmin() ? '<button type="button" class="btn secondary" data-new-promotion-code>＋ Generar código de promoción</button>' : ""}</div><div class="catalog-list">${codes.map((code) => { const now = Date.now(); const inPeriod = now >= Date.parse(code.starts_at) && now < Date.parse(code.ends_at); const stateLabel = !code.active ? "Pausado" : inPeriod ? "Activo" : Date.now() < Date.parse(code.starts_at) ? "Programado" : "Vencido"; return `<article class="catalog-row promotion-code-row"><div><strong>${esc(code.name)}</strong><div class="promotion-code-value">${esc(code.code)}</div><div class="meta">Desde ${esc(new Date(code.starts_at).toLocaleString("es-PE"))} · Caduca ${esc(new Date(code.ends_at).toLocaleString("es-PE"))} · ${stateLabel}</div></div>${isAdmin() && Date.parse(code.ends_at) > Date.now() ? `<div class="catalog-actions"><button type="button" class="rowaction" data-toggle-promotion-code="${esc(code.id)}" data-active="${Boolean(code.active)}">${code.active ? "Pausar" : "Activar"}</button></div>` : ""}</article>`; }).join("") || '<div class="empty">No hay códigos de promoción vigentes o programados.</div>'}</div></section>`
-        : `<section class="promotion-workspace-section"><div class="promotion-limit-card"><div><strong>Máximo de promociones por pedido</strong><p class="meta">El límite global se aplica aunque una promoción permita más usos.</p></div><div class="promotion-limit-control" role="group" aria-label="Máximo de promociones por pedido">${limitOptions.map((value) => `<button type="button" data-promotion-limit="${value}" class="${Number(data.promotionLimit) === value ? "active" : ""}" aria-pressed="${Number(data.promotionLimit) === value}">${value === 6 ? "Ilimitado" : value}</button>`).join("")}</div></div><div class="catalog-list">${promos.map((promo) => { const invalid = promotionInvalidReason(promo); const stateLabel = invalid ? `Invalidada · ${promotionInvalidLabel(invalid)}` : "Disponible"; return `<article class="catalog-row promotion-definition-row"><div class="promotion-definition-copy"><div class="promotion-definition-title"><strong>${esc(promo.name)}</strong><span class="promotion-state ${invalid ? "invalid" : "active"}">${esc(stateLabel)}</span></div><div class="meta">${esc(promotionConditionSummary(promo.rule))} · Máximo ${promo.max_claims_per_order} ${Number(promo.max_claims_per_order) === 1 ? "uso" : "usos"} por pedido</div><p class="promotion-note">${esc(promo.note || "No hay aclaraciones puntuales")}</p></div><div class="catalog-actions"><button type="button" class="rowaction" data-view-promotion-detail="${esc(promo.id)}">Ver detalle</button>${isAdmin() ? `${!invalid ? `<button type="button" class="rowaction" data-edit-promotion-definition="${esc(promo.id)}">Editar</button>` : ""}<button type="button" class="rowaction danger-action" data-delete-promotion-definition="${esc(promo.id)}">Eliminar</button>` : ""}</div></article>`; }).join("") || '<div class="empty">Aún no hay promociones.</div>'}${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-new-promotion>＋ Agregar promoción</button>' : ""}</div></section>`;
+        ? `<section class="promotion-workspace-section"><div class="promotion-section-heading"><div><div class="panel-title">Código de Promoción</div><p class="meta">Escribe un código alfanumérico. Se puede pausar dentro de su periodo; su nombre y fechas quedan fijos.</p></div>${isAdmin() ? '<button type="button" class="btn secondary" data-new-promotion-code>＋ Generar código de promoción</button>' : ""}</div><div class="catalog-list">${codes.map((code) => { const now = Date.now(); const inPeriod = now >= Date.parse(code.starts_at) && now < Date.parse(code.ends_at); const stateLabel = !code.active ? "Pausado" : inPeriod ? "Activo" : Date.now() < Date.parse(code.starts_at) ? "Programado" : "Vencido"; return `<article class="catalog-row promotion-code-row"><div><strong>${esc(code.name)}</strong><div class="promotion-code-value">${esc(code.code)}</div><div class="meta">Desde ${esc(new Date(code.starts_at).toLocaleString("es-PE"))} · Caduca ${esc(new Date(code.ends_at).toLocaleString("es-PE"))} · ${stateLabel}</div></div>${isAdmin() && inPeriod ? `<div class="catalog-actions"><button type="button" class="rowaction" data-toggle-promotion-code="${esc(code.id)}" data-active="${Boolean(code.active)}">${code.active ? "Pausar" : "Activar"}</button></div>` : ""}</article>`; }).join("") || '<div class="empty">No hay códigos de promoción vigentes o programados.</div>'}</div></section>`
+        : `<section class="promotion-workspace-section"><div class="promotion-limit-card"><div><strong>Máximo de promociones por pedido</strong><p class="meta">El límite global se aplica aunque una promoción permita más usos.</p></div><div class="promotion-limit-control" role="group" aria-label="Máximo de promociones por pedido">${limitOptions.map((value) => `<button type="button" data-promotion-limit="${value}" class="${Number(data.promotionLimit) === value ? "active" : ""}" aria-pressed="${Number(data.promotionLimit) === value}">${value === 6 ? "Ilimitado" : value}</button>`).join("")}</div></div><div class="catalog-list">${promos.map((promo) => { const invalid = promotionInvalidReason(promo); const stateLabel = invalid ? `Invalidada · ${promotionInvalidLabel(invalid)}` : promo.enabled === false ? "Inactiva · revisar" : "Disponible"; const recoveryHint = invalid ? promotionInvalidationHint(promo, invalid) : promo.enabled === false ? "Este registro conserva un estado inactivo anterior. Comprueba sus condiciones y guarda una edición para volver a habilitarlo." : ""; return `<article class="catalog-row promotion-definition-row"><div class="promotion-definition-copy"><div class="promotion-definition-title"><strong>${esc(promo.name)}</strong><span class="promotion-state ${invalid ? "invalid" : promo.enabled === false ? "invalid" : "active"}">${esc(stateLabel)}</span></div><div class="meta">${esc(promotionConditionSummary(promo.rule))} · Máximo ${promo.max_claims_per_order} ${Number(promo.max_claims_per_order) === 1 ? "uso" : "usos"} por pedido</div><p class="promotion-note">${esc(promo.note || "No hay aclaraciones puntuales")}</p>${recoveryHint ? `<p class="promotion-invalid-notice">${esc(recoveryHint)}</p>` : ""}</div><div class="catalog-actions"><button type="button" class="rowaction" data-view-promotion-detail="${esc(promo.id)}">Ver detalle</button>${isAdmin() ? `${!invalid ? `<button type="button" class="rowaction" data-edit-promotion-definition="${esc(promo.id)}">Editar</button>` : ""}<button type="button" class="rowaction danger-action" data-delete-promotion-definition="${esc(promo.id)}">Eliminar</button>` : ""}</div></article>`; }).join("") || '<div class="empty">Aún no hay promociones.</div>'}${isAdmin() ? '<button type="button" class="promotion-add-placeholder" data-new-promotion>＋ Agregar promoción</button>' : ""}</div></section>`;
       body = `<div class="promotion-workspace"><div class="promotion-subtabs" role="tablist" aria-label="Secciones de promociones">${tabs.map(([id, label]) => `<button type="button" class="catalog-tab ${data.promotionSubtab === id ? "active" : ""}" role="tab" aria-selected="${data.promotionSubtab === id}" data-promotion-subtab="${id}">${label}</button>`).join("")}</div>${promotionContent}</div>`;
     }
     return `<section class="page-head"><div><div class="eyebrow">Administración</div><h1>Administrar catálogo</h1></div></section><div class="catalog-tabs">${tabs.map(([id, label]) => `<button class="catalog-tab ${data.catalogTab === id ? "active" : ""}" data-catalog-tab="${id}">${label}</button>`).join("")}</div><section class="panel catalog-panel">${body}</section>`;
@@ -2352,8 +2495,14 @@ export default function createOrderFlow({
     if (existing && promotionInvalidReason(existing)) return;
     const d = document.createElement("dialog");
     d.className = "password-dialog entity-dialog catalog-promotion-dialog";
-    const builder = { conditions: [], primary: null, primaryCondition: false, primaryConditionSnapshot: null, consequenceSelected: false, consequenceValues: new Map(), get: "bundle", values: new Map() };
+    const builder = { conditions: [], primary: null, primaryCondition: false, primaryConditionSnapshot: null, consequenceSelected: false, consequenceValues: new Map(), get: null, values: new Map() };
     const seed = (name, value) => builder.values.set(name, Array.isArray(value) ? value : value == null ? "" : String(value));
+    const storedCheck = (name, fallback = false) => {
+      const saved = builder.values.get(name);
+      if (saved === undefined) return fallback;
+      if (Array.isArray(saved)) return saved.includes("true") || saved.includes("on");
+      return String(saved) === "true" || String(saved) === "on";
+    };
     const seedItems = (prefix, items = [], { ranges = false } = {}) => {
       seed(`${prefix}_product`, items.map((item) => item.product_id));
       for (const item of items) {
@@ -2361,6 +2510,12 @@ export default function createOrderFlow({
         if (ranges) {
           seed(`${prefix}_min_${item.product_id}`, item.min_quantity || 1);
           seed(`${prefix}_max_${item.product_id}`, item.max_quantity || Math.max(1, item.min_quantity || 1));
+          const legacyVariants = item.variant_id ? [item.variant_id] : [];
+          seed(`${prefix}_variants_${item.product_id}`, item.variant_ids || legacyVariants);
+          seed(`${prefix}_any_variants_${item.product_id}`, item.any_variants === false || legacyVariants.length ? "false" : "true");
+          const legacyAddons = (item.addons || []).map((addon) => addon.addon_id);
+          seed(`${prefix}_allow_addons_${item.product_id}`, item.allow_addons === false ? "false" : item.allow_addons === true || legacyAddons.length ? "true" : "false");
+          seed(`${prefix}_addons_${item.product_id}`, item.addon_ids || legacyAddons);
         } else seed(`${prefix}_qty_${item.product_id}`, item.quantity || 1);
         seed(`${prefix}_addon_${item.product_id}`, (item.addons || []).map((addon) => addon.addon_id));
       }
@@ -2390,7 +2545,7 @@ export default function createOrderFlow({
       }
       const primary = rule.primary || {};
       builder.primary = primary.type || null;
-      builder.primaryCondition = Boolean(builder.primary);
+      builder.primaryCondition = Boolean(builder.primary) && primary.condition_enabled !== false;
       builder.consequenceSelected = Boolean(builder.primary);
       if (primary.type === "cartwide") {
         const trigger = parsePromotionAmount(primary.threshold ?? primary.min_total);
@@ -2400,20 +2555,25 @@ export default function createOrderFlow({
           : oldDiscount;
         seed("cart_threshold", formatPromotionAmount(trigger));
         seed("cart_discount_value", Number.isFinite(fixedDiscount) && fixedDiscount > 0 ? formatPromotionAmount(fixedDiscount) : "1.0");
-        builder.primaryConditionSnapshot = {
-          type: "cartwide",
-          trigger,
-        };
+        builder.primaryConditionSnapshot = primary.condition_enabled === false ? null : { type: "cartwide", trigger };
       } else if (primary.type === "fixed_bundle") {
         seedItems("fixed", primary.items || []); seed("fixed_price", primary.price);
       } else if (primary.type === "bcgc") {
         seedItems("buy", primary.buy || [], { ranges: true });
+        seed("buy_category", primary.buy_categories || []);
+        seed("buy_tag", primary.buy_tags || []);
+        seed("buy_group", primary.buy_groups || []);
         builder.get = primary.get?.type || "bundle";
         if (builder.get === "bundle") { seedItems("get", primary.get?.items || []); seed("get_price", primary.get?.price); }
         if (builder.get === "discount_all") { seed("all_discount_type", primary.get?.discount_type || "amount"); seed("all_discount_value", primary.get?.value || 1); seed("all_include_addons", primary.get?.include_addons ? ["on"] : []); }
         if (builder.get === "discount_each") {
-          const items = primary.get?.items || []; seed("each_product", items.map((item) => item.product_id));
-          for (const item of items) { seed(`each_variant_${item.product_id}`, item.variant_id || ""); seed(`each_type_${item.product_id}`, item.discount_type || "amount"); seed(`each_value_${item.product_id}`, item.value || 1); seed(`each_addon_${item.product_id}`, (item.addons || []).map((addon) => addon.addon_id)); }
+          const item = primary.get?.product_id ? primary.get : primary.get?.items?.[0] || {};
+          seed("each_product", item.product_id || "");
+          seed("each_any_variants", item.any_variants !== false && !item.variant_id ? "true" : "false");
+          seed("each_variants", item.variant_ids || (item.variant_id ? [item.variant_id] : []));
+          seed("each_allow_addons", item.allow_addons ? "true" : "false");
+          seed("each_addons", (item.addons || []).map((addon) => addon.addon_id));
+          seed("each_type", item.discount_type || "amount"); seed("each_value", item.value || 1);
         }
       }
     }
@@ -2452,8 +2612,10 @@ export default function createOrderFlow({
     const clearConsequenceDraft = () => {
       const isConsequenceValue = (name) => name === "fixed_price" || name.startsWith("cart_discount_") || name.startsWith("get_") || name.startsWith("all_discount_") || name === "all_include_addons" || name.startsWith("each_");
       for (const name of builder.values.keys()) if (isConsequenceValue(name)) builder.values.delete(name);
+      if (!builder.primaryCondition) builder.values.delete("cart_threshold");
       builder.consequenceValues.clear();
       builder.consequenceSelected = false;
+      builder.get = null;
     };
     const restore = () => {
       const form = d.querySelector("form");
@@ -2470,6 +2632,103 @@ export default function createOrderFlow({
       const html = promoItemEditorRows(prefix, { ranges, addons });
       if (optionalVariant) return html;
       return html.replaceAll("Cualquier variante", "Elige variante");
+    };
+    const tupleEditorHtml = (prefix, values = builder.values) => {
+      const selected = values.get(`${prefix}_product`);
+      const ids = Array.isArray(selected) ? selected.map(String) : selected ? [String(selected)] : [];
+      const cards = ids.map((id) => {
+        const product = byId(data.products, id);
+        if (!product) return "";
+        const variantId = values.get(`${prefix}_variant_${id}`) || "";
+        const variant = byId(data.variants, variantId);
+        const quantity = Number(values.get(`${prefix}_qty_${id}`) || 1);
+        const addonIds = values.get(`${prefix}_addon_${id}`) || [];
+        const addons = (Array.isArray(addonIds) ? addonIds : [addonIds]).map((addonId) => byId(data.addons, addonId)).filter(Boolean);
+        return `<input type="hidden" name="${prefix}_product" value="${esc(id)}"><input type="hidden" name="${prefix}_variant_${esc(id)}" value="${esc(variantId)}"><input type="hidden" name="${prefix}_qty_${esc(id)}" value="${esc(quantity)}">${addons.map((addon) => `<input type="hidden" name="${prefix}_addon_${esc(id)}" value="${esc(addon.id)}">`).join("")}<article class="promotion-buy-item" data-tuple-item="${esc(id)}"><div><strong>${esc(product.name)}</strong><small>${esc(variant?.name || "Elige variante")} · ${quantity} unidad(es)${addons.length ? ` · ${addons.map((addon) => esc(addon.name)).join(", ")}` : " · Sin agregados"}</small></div><div class="promotion-buy-item-actions"><button type="button" class="rowaction" data-tuple-edit="${esc(id)}">Editar</button><button type="button" class="rowaction danger-action" data-tuple-remove="${esc(id)}">Quitar</button></div></article>`;
+      }).join("");
+      return `<div class="promotion-tuple-editor" data-tuple-editor="${prefix}"><div class="promotion-buy-list" data-tuple-list>${cards || '<div class="promotion-buy-empty">Aún no agregas productos a esta tupla.</div>'}</div><button type="button" class="promotion-add-condition-card promotion-buy-add" data-tuple-add="${prefix}">＋ Añadir ítem</button></div>`;
+    };
+    const wireTuplePicker = (root, prefix, values, onChange = () => {}) => {
+      const editor = root.querySelector(`[data-tuple-editor="${CSS.escape(prefix)}"]`);
+      if (!editor) return;
+      const idsNow = () => {
+        const ids = values.get(`${prefix}_product`);
+        return Array.isArray(ids) ? ids.map(String) : ids ? [String(ids)] : [];
+      };
+      const redraw = () => {
+        const replacement = document.createElement("div");
+        replacement.innerHTML = tupleEditorHtml(prefix, values);
+        editor.replaceWith(replacement.firstElementChild);
+        wireTuplePicker(root, prefix, values, onChange);
+        onChange();
+      };
+      const remove = (id) => {
+        const next = idsNow().filter((current) => current !== id);
+        values.set(`${prefix}_product`, next);
+        for (const key of [...values.keys()]) if (key.startsWith(`${prefix}_`) && key.endsWith(`_${id}`)) values.delete(key);
+        redraw();
+      };
+      const openPicker = (editingId = null) => {
+        const picker = document.createElement("dialog");
+        picker.className = "password-dialog entity-dialog promotion-buy-picker";
+        let query = "";
+        const renderPicker = (product = null) => {
+          picker.classList.toggle("is-configuring", Boolean(product));
+          if (!product) {
+            const selected = idsNow();
+            const available = promoProducts().filter((item) => item.is_active && promoVariants(item.id).length > 0 && (item.id === editingId || !selected.includes(item.id)));
+            const results = ranked(available, query);
+            picker.innerHTML = `<div class="panel-title">${editingId ? "Editar ítem de la tupla" : "Añadir ítem a la tupla"}</div><label class="dialog-label promotion-buy-search-label"><span>Buscar producto</span><input class="search catalog-search promotion-buy-search" data-tuple-search placeholder="⌕ Buscar producto" value="${esc(query)}" autocomplete="off"></label><div class="promotion-buy-results">${results.map((item) => `<button type="button" class="promotion-buy-result" data-tuple-product="${esc(item.id)}"><span><strong>${esc(item.name)}</strong><small>${promoVariants(item.id).length} variante(s) disponible(s)</small></span><span aria-hidden="true">＋</span></button>`).join("") || '<p class="meta">No hay productos disponibles que coincidan con la búsqueda.</p>'}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-tuple-cancel>Cerrar</button></div>`;
+            picker.querySelector("[data-tuple-search]").addEventListener("input", (event) => { query = event.target.value; renderPicker(); const input = picker.querySelector("[data-tuple-search]"); input.focus(); input.setSelectionRange(query.length, query.length); });
+            picker.querySelectorAll("[data-tuple-product]").forEach((button) => button.onclick = () => renderPicker(byId(data.products, button.dataset.tupleProduct)));
+            picker.querySelector("[data-tuple-cancel]").onclick = () => picker.close();
+            return;
+          }
+          const variants = promoVariants(product.id);
+          const addons = catalogFeatureEnabled("catalog_addons_enabled") ? data.productAddons.filter((link) => link.product_id === product.id).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active) : [];
+          const priorVariant = editingId === product.id ? String(values.get(`${prefix}_variant_${product.id}`) || "") : "";
+          const priorQty = editingId === product.id ? Number(values.get(`${prefix}_qty_${product.id}`) || 1) : 1;
+          const priorAddons = editingId === product.id ? values.get(`${prefix}_addon_${product.id}`) || [] : [];
+          const chosenAddons = new Set(Array.isArray(priorAddons) ? priorAddons : [priorAddons]);
+          picker.innerHTML = `<div class="panel-title">${editingId ? "Editar ítem de la tupla" : "Añadir ítem"}</div><div class="promotion-buy-config"><div class="promotion-buy-config-product"><strong>${esc(product.name)}</strong><button type="button" class="rowaction" data-tuple-back>Volver a productos</button></div><div class="promotion-buy-quantity"><label class="dialog-label">Variante<select data-tuple-variant required><option value="">Elige variante</option>${variants.map((variant) => `<option value="${esc(variant.id)}" ${variant.id === priorVariant ? "selected" : ""}>${esc(variant.name)} · ${money(variant.price)}</option>`).join("")}</select></label><label class="dialog-label">Cantidad<input type="number" data-tuple-quantity min="1" max="15" step="1" inputmode="numeric" value="${esc(priorQty)}" required></label></div>${addons.length ? `<fieldset class="promotion-target-options"><legend>Agregados del producto <span class="meta">Opcional</span></legend>${addons.map((addon) => `<label><input type="checkbox" data-tuple-addon="${esc(addon.id)}" ${chosenAddons.has(addon.id) ? "checked" : ""}><span>${esc(addon.name)}</span><strong>+ ${money(addon.price)}</strong></label>`).join("")}</fieldset>` : '<p class="meta">Este producto no tiene agregados activos disponibles.</p>'}<p class="password-error" role="alert" aria-live="polite"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-tuple-cancel>Cerrar</button><button type="button" class="btn primary" data-tuple-save disabled>Guardar ítem</button></div></div>`;
+          const variantInput = picker.querySelector("[data-tuple-variant]");
+          const quantityInput = picker.querySelector("[data-tuple-quantity]");
+          const save = picker.querySelector("[data-tuple-save]");
+          const error = picker.querySelector(".password-error");
+          const refresh = () => {
+            const quantity = Number(quantityInput.value);
+            const otherUnits = idsNow().filter((id) => id !== product.id).reduce((sum, id) => sum + Number(values.get(`${prefix}_qty_${id}`) || 1), 0);
+            const valid = Boolean(variantInput.value) && Number.isInteger(quantity) && quantity >= 1 && quantity <= 15 && otherUnits + quantity <= 35;
+            save.disabled = !valid;
+            error.textContent = otherUnits + quantity > 35 ? "La tupla admite como máximo 35 unidades." : quantity > 15 ? "Cada ítem admite como máximo 15 unidades." : "";
+          };
+          variantInput.addEventListener("change", refresh);
+          quantityInput.addEventListener("input", refresh);
+          picker.querySelectorAll("[data-tuple-addon]").forEach((field) => field.addEventListener("change", refresh));
+          picker.querySelector("[data-tuple-back]").onclick = () => renderPicker();
+          picker.querySelector("[data-tuple-cancel]").onclick = () => picker.close();
+          save.onclick = () => {
+            refresh();
+            if (save.disabled) return;
+            const selected = idsNow();
+            if (!selected.includes(product.id)) selected.push(product.id);
+            values.set(`${prefix}_product`, selected);
+            values.set(`${prefix}_variant_${product.id}`, variantInput.value);
+            values.set(`${prefix}_qty_${product.id}`, String(quantityInput.value));
+            values.set(`${prefix}_addon_${product.id}`, [...picker.querySelectorAll("[data-tuple-addon]:checked")].map((field) => field.dataset.tupleAddon));
+            picker.close();
+            redraw();
+          };
+          refresh();
+        };
+        renderPicker(editingId ? byId(data.products, editingId) : null);
+        document.body.append(picker);
+        picker.showModal();
+        picker.addEventListener("close", () => picker.remove(), { once: true });
+      };
+      editor.querySelector(`[data-tuple-add="${CSS.escape(prefix)}"]`)?.addEventListener("click", () => openPicker());
+      editor.querySelectorAll("[data-tuple-edit]").forEach((button) => button.addEventListener("click", () => openPicker(button.dataset.tupleEdit)));
+      editor.querySelectorAll("[data-tuple-remove]").forEach((button) => button.addEventListener("click", () => remove(button.dataset.tupleRemove)));
     };
     const promotionMoneyInput = (name, label, { value = "", placeholder = "", required = true, min = 0 } = {}) => `<label class="dialog-label promotion-value-field">${label}<span class="promotion-value-control"><span class="promotion-value-unit">S/</span><input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-min="${min}" data-max="800" name="${name}" value="${value}" placeholder="${placeholder}" role="spinbutton" aria-valuemin="${min}" aria-valuemax="800" ${required ? "required" : ""}><span class="promotion-value-steppers"><button type="button" data-value-step="0.1" aria-label="Aumentar en 0.10">▲</button><button type="button" data-value-step="-0.1" aria-label="Reducir en 0.10">▼</button></span></span></label>`;
     const wirePromotionValueInputs = (root) => root.querySelectorAll(".promotion-value-control").forEach((control) => {
@@ -2497,20 +2756,60 @@ export default function createOrderFlow({
     };
     const primaryConditionHtml = () => {
       if (builder.primary === "cartwide") return `<div class="promotion-rule-card">${promotionMoneyInput("cart_threshold","Monto gatillo",{value:"1.0",min:0.1})}<p class="meta">Cada múltiplo alcanzado del monto gatillo habilita un uso. El máximo de usos de esta promoción limita cuántas veces puedes reclamarla en el pedido.</p></div>`;
-      if (builder.primary === "fixed_bundle") return `<div class="promotion-rule-card"><strong>Tupla específica de productos</strong><p class="meta">Selecciona productos y, si corresponde, sus agregados.</p><div class="promotion-product-editor">${itemFields("fixed", { addons: true })}</div></div>`;
-      if (builder.primary === "bcgc") return `<div class="promotion-rule-card"><strong>Compra cierta</strong><p class="meta">Cada producto admite un rango de cantidades.</p><div class="promotion-product-editor">${itemFields("buy", { ranges: true, optionalVariant: true })}</div></div>`;
+      if (builder.primary === "fixed_bundle") return `<div class="promotion-rule-card"><strong>Tupla específica de productos</strong><p class="meta">Añade los productos, variantes, cantidades y agregados que deben coincidir.</p>${tupleEditorHtml("fixed")}</div>`;
+      if (builder.primary === "bcgc") {
+        const savedIds = builder.values.get("buy_product");
+        const ids = Array.isArray(savedIds) ? savedIds.map(String) : [];
+        const selectedIds = (name) => {
+          const value = builder.values.get(name);
+          return Array.isArray(value) ? value.map(String) : [];
+        };
+        const cards = ids.map((id) => {
+          const product = byId(data.products, id);
+          if (!product) return "";
+          const variants = Array.isArray(builder.values.get(`buy_variants_${id}`)) ? builder.values.get(`buy_variants_${id}`) : [];
+          const addons = Array.isArray(builder.values.get(`buy_addons_${id}`)) ? builder.values.get(`buy_addons_${id}`) : [];
+          const anyVariants = builder.values.get(`buy_any_variants_${id}`) !== "false";
+          const anyAddons = builder.values.get(`buy_allow_addons_${id}`) === "true";
+          return `<input type="hidden" name="buy_product" value="${esc(id)}"><input type="hidden" name="buy_min_${esc(id)}" value="${esc(builder.values.get(`buy_min_${id}`) || "1")}"><input type="hidden" name="buy_max_${esc(id)}" value="${esc(builder.values.get(`buy_max_${id}`) || "3")}"><input type="hidden" name="buy_variants_${esc(id)}" value="${esc(JSON.stringify(variants))}"><input type="hidden" name="buy_any_variants_${esc(id)}" value="${anyVariants ? "true" : "false"}"><input type="hidden" name="buy_allow_addons_${esc(id)}" value="${anyAddons ? "true" : "false"}"><input type="hidden" name="buy_addons_${esc(id)}" value="${esc(JSON.stringify(addons))}"><article class="promotion-buy-item" data-buy-item="${esc(id)}"><div><strong>${esc(product.name)}</strong><small>${anyVariants ? "Cualquier variante" : `${variants.length} variante(s)`} · ${esc(builder.values.get(`buy_min_${id}`) || "1")}–${esc(builder.values.get(`buy_max_${id}`) || "3")} unidades · ${anyAddons ? `${addons.length} agregado(s) permitido(s)` : "Sin agregados"}</small></div><div class="promotion-buy-item-actions"><button type="button" class="rowaction" data-buy-edit="${esc(id)}">Editar</button><button type="button" class="rowaction danger-action" data-buy-remove="${esc(id)}">Quitar</button></div></article>`;
+        }).join("");
+        const groupsEnabled = catalogFeatureEnabled("catalog_category_groups_enabled");
+        const groups = new Set(data.groups);
+        const categoryOptions = data.categories.filter((category) => !groups.has(category.id));
+        const choiceList = (type, items, selected) => `<div class="promotion-buy-selector-list">${items.map((item) => `<label><input type="checkbox" name="${type}" value="${esc(item.id)}" ${selected.includes(item.id) ? "checked" : ""}><span>${esc(item.name)}</span></label>`).join("") || '<p class="meta">No hay opciones disponibles.</p>'}</div>`;
+        const itemPanel = `<div class="promotion-buy-tab-panel" data-buy-tab-panel="items"><div class="promotion-buy-list" data-buy-list>${cards || '<div class="promotion-buy-empty" aria-label="Lista vacía"></div>'}</div><button type="button" class="promotion-add-condition-card promotion-buy-add" data-buy-add>＋ Añadir ítem</button></div>`;
+        const categoryPanel = `<div class="promotion-buy-tab-panel" data-buy-tab-panel="categories" hidden>${choiceList("buy_category", categoryOptions, selectedIds("buy_category"))}</div>`;
+        const tagPanel = `<div class="promotion-buy-tab-panel" data-buy-tab-panel="tags" hidden>${choiceList("buy_tag", data.tags, selectedIds("buy_tag"))}</div>`;
+        const groupPanel = groupsEnabled ? `<div class="promotion-buy-tab-panel" data-buy-tab-panel="groups" hidden>${choiceList("buy_group", data.categories.filter((category) => groups.has(category.id)), selectedIds("buy_group"))}</div>` : "";
+        return `<div class="promotion-rule-card"><strong>Compra cierta</strong><nav class="promotion-buy-tabs" role="tablist" aria-label="Tipo de ítem de compra"><button type="button" class="active" role="tab" aria-selected="true" data-buy-tab="items">Ítems</button><button type="button" role="tab" aria-selected="false" data-buy-tab="categories">Categorías</button><button type="button" role="tab" aria-selected="false" data-buy-tab="tags">Etiquetas</button>${groupsEnabled ? '<button type="button" role="tab" aria-selected="false" data-buy-tab="groups">Grupos de categorías</button>' : ""}</nav>${itemPanel}${categoryPanel}${tagPanel}${groupPanel}</div>`;
+      }
       return "";
     };
-    const primaryHtml = () => {
+    const primaryHtml = (values = builder.values) => {
       if (!builder.primary) return "";
       if (builder.primary === "cartwide") return `<div class="promotion-rule-card"><strong>Descuento fijo por uso</strong>${promotionMoneyInput("cart_discount_value","Descuento",{value:"1.0",min:0.1})}<p class="meta">Este monto se descuenta cada vez que el pedido alcanza un múltiplo del monto gatillo.</p></div>`;
       if (builder.primary === "fixed_bundle") return `<div class="promotion-rule-card"><strong>Precio final de la tupla</strong><label class="dialog-label">Precio final (S/)<input type="number" min="0" step="0.01" name="fixed_price" value="0" required></label></div>`;
+      const getOptions = `<div class="promotion-consequence-options" role="group" aria-label="Tipo de beneficio"><button type="button" data-consequence-option="bundle" class="${builder.get === "bundle" ? "active" : ""}">Producto o tupla a precio especial</button><button type="button" data-consequence-option="discount_all" class="${builder.get === "discount_all" ? "active" : ""}">Descuento global</button><button type="button" data-consequence-option="discount_each" class="${builder.get === "discount_each" ? "active" : ""}">Descuento por producto</button></div>`;
+      if (!builder.get) return `<div class="promotion-rule-card promotion-consequence-choice"><strong>Elige el beneficio de esta promoción</strong>${getOptions}</div>`;
+      const selectedGet = `<div class="promotion-consequence-selected"><strong>${({bundle:"Producto o tupla a precio especial",discount_all:"Descuento global",discount_each:"Descuento por producto"})[builder.get]}</strong><button type="button" class="rowaction danger-action" data-remove-consequence-type>Quitar</button></div>`;
       const get = builder.get === "bundle"
-        ? `<div class="promotion-rule-card"><strong>Producto o tupla que recibe</strong><div class="promotion-product-editor">${itemFields("get", { addons: true })}</div><label class="dialog-label">Precio final de lo que recibe (S/)<input type="number" min="0" step="0.01" name="get_price" value="0" required></label></div>`
+        ? `<div class="promotion-rule-card"><strong>Tupla que se agregará al pedido</strong><p class="meta">Añade los productos que se entregarán con la promoción.</p>${tupleEditorHtml("get", values)}<div class="promotion-bundle-price-preview"><span>Precio actual de la tupla</span><strong data-bundle-current-total>S/ 0.00</strong></div>${promotionMoneyInput("get_price","Precio especial final",{value:String(values.get("get_price") || "0.0"),min:0})}<p class="meta">Al aplicar la promoción se agregan estos productos al pedido con este precio final.</p></div>`
         : builder.get === "discount_all"
           ? `<div class="promotion-rule-card"><strong>Descuento global a la compra</strong><div class="promotion-rule-grid"><label class="dialog-label">Tipo<select name="all_discount_type"><option value="amount">Monto fijo</option><option value="percent">Porcentaje</option></select></label><label class="dialog-label">Valor<input type="number" min="0.01" step="0.01" name="all_discount_value" value="1" required></label></div><label class="promotion-inline-check"><input type="checkbox" name="all_include_addons"> Calcular sobre productos y sus agregados</label></div>`
-          : `<div class="promotion-rule-card"><strong>Descuento por producto</strong><p class="meta">El importe fijo se aplica por unidad; el porcentaje usa el precio vigente.</p><div class="promotion-product-editor">${promoProducts().map((product) => { const variants = promoVariants(product.id); const addons = catalogFeatureEnabled("catalog_addons_enabled") ? data.productAddons.filter((link) => link.product_id === product.id).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active) : []; return `<div class="promotion-product-config"><label class="promotion-product-pick"><input type="checkbox" name="each_product" value="${esc(product.id)}"><span>${esc(product.name)}</span></label><select name="each_variant_${esc(product.id)}"><option value="">Cualquier variante</option>${variants.map((variant) => `<option value="${esc(variant.id)}">${esc(variant.name)} · ${money(variant.price)}</option>`).join("")}</select><select name="each_type_${esc(product.id)}"><option value="amount">Monto fijo por unidad</option><option value="percent">Porcentaje</option></select><label>Valor<input type="number" name="each_value_${esc(product.id)}" min="0.01" step="0.01" value="1"></label>${addons.length ? `<details class="promotion-addon-picks"><summary>Agregados que también se descuentan</summary>${addons.map((addon) => `<label><input type="checkbox" name="each_addon_${esc(product.id)}" value="${esc(addon.id)}">${esc(addon.name)}</label>`).join("")}</details>` : ""}</div>`; }).join("") || '<p class="meta">Crea productos antes de configurar esta promoción.</p>'}</div></div>`;
-      return `<div class="promotion-rule-card"><label class="dialog-label">Tipo de beneficio<select name="get_type"><option value="bundle" ${builder.get === "bundle" ? "selected" : ""}>Producto o tupla a precio especial</option><option value="discount_all" ${builder.get === "discount_all" ? "selected" : ""}>Descuento global</option><option value="discount_each" ${builder.get === "discount_each" ? "selected" : ""}>Descuento por producto</option></select></label></div>${get}`;
+          : (() => {
+            const products = promoProducts();
+            const productId = String(values.get("each_product") || "");
+            const variants = productId ? promoVariants(productId) : [];
+            const linkedAddons = productId && catalogFeatureEnabled("catalog_addons_enabled") ? data.productAddons.filter((link) => link.product_id === productId).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active) : [];
+            const readCheck = (name, fallback = false) => { const saved = values.get(name); return saved === undefined ? fallback : Array.isArray(saved) ? saved.includes("true") || saved.includes("on") : String(saved) === "true" || String(saved) === "on"; };
+            const anyVariants = readCheck("each_any_variants", true);
+            const allowAddons = readCheck("each_allow_addons", false);
+            const selectedVariants = new Set(values.get("each_variants") || []);
+            const selectedAddons = new Set(values.get("each_addons") || []);
+            const discountType = values.get("each_type") || "amount";
+            return `<div class="promotion-rule-card"><strong>Producto que recibirá el precio especial</strong><label class="dialog-label">Producto<select name="each_product" required><option value="">Elige un producto</option>${products.map((product) => `<option value="${esc(product.id)}" ${product.id === productId ? "selected" : ""}>${esc(product.name)}</option>`).join("")}</select></label>${productId ? `<label class="promotion-arbitrary-toggle promotion-consequence-switch"><span><strong>Cualquier variante</strong><small>El precio especial acepta todas las variantes de este producto.</small></span><input type="checkbox" name="each_any_variants" value="true" ${anyVariants ? "checked" : ""}><i aria-hidden="true"></i></label>${!anyVariants ? `<fieldset class="promotion-target-options"><legend>Variantes permitidas <span class="required">Elige al menos una</span></legend>${variants.map((variant) => `<label><input type="checkbox" name="each_variant_ids" value="${esc(variant.id)}" ${selectedVariants.has(variant.id) ? "checked" : ""}><span>${esc(variant.name)}</span><strong>${money(variant.price)}</strong></label>`).join("") || '<p class="meta">No hay variantes activas.</p>'}</fieldset>` : ""}${linkedAddons.length ? `<label class="promotion-arbitrary-toggle promotion-consequence-switch"><span><strong>Permitir agregados seleccionados</strong><small>El producto debe llevar solo agregados de esta lista.</small></span><input type="checkbox" name="each_allow_addons" value="true" ${allowAddons ? "checked" : ""}><i aria-hidden="true"></i></label>${allowAddons ? `<fieldset class="promotion-target-options"><legend>Agregados permitidos <span class="required">Elige al menos uno</span></legend>${linkedAddons.map((addon) => `<label><input type="checkbox" name="each_addon_ids" value="${esc(addon.id)}" ${selectedAddons.has(addon.id) ? "checked" : ""}><span>${esc(addon.name)}</span><strong>+ ${money(addon.price)}</strong></label>`).join("")}</fieldset>` : ""}` : ""}<div class="promotion-rule-grid"><label class="dialog-label">Tipo de descuento<select name="each_type"><option value="amount" ${discountType === "amount" ? "selected" : ""}>Monto fijo por unidad</option><option value="percent" ${discountType === "percent" ? "selected" : ""}>Porcentaje</option></select></label><label class="dialog-label">${discountType === "percent" ? "Porcentaje" : "Descuento por unidad (S/)"}<input type="number" name="each_value" min="0.01" max="${discountType === "percent" ? "100" : "800"}" step="0.01" value="${esc(values.get("each_value") || "1")}" required></label></div><p class="meta">Primero se aplica la promoción a la compra que califica. Después el colaborador agrega este producto manualmente para recibir el descuento, hasta alcanzar el máximo de usos.</p>` : '<p class="meta">Selecciona un producto para configurar variante y agregados.</p>'}</div>`;
+          })();
+      return `${selectedGet}${builder.get ? "" : getOptions}${get}`;
     };
     const storedRuleInputs = () => [...builder.values.entries()]
       .filter(([name]) => name.startsWith("condition_"))
@@ -2531,9 +2830,28 @@ export default function createOrderFlow({
     const saveConditionDraft = (form, { type, primary }) => {
       const nextValues = new Map(builder.values);
       const submitted = new FormData(form);
+      if (primary && type === "bcgc") for (const key of [...nextValues.keys()]) if (key.startsWith("buy_")) nextValues.delete(key);
+      if (primary && type === "fixed_bundle") for (const key of [...nextValues.keys()]) if (key.startsWith("fixed_")) nextValues.delete(key);
       for (const field of form.querySelectorAll("[name]")) {
         if (field.type === "checkbox" || field.type === "radio") nextValues.set(field.name, submitted.getAll(field.name));
         else nextValues.set(field.name, field.value);
+      }
+      if (primary && type === "bcgc") {
+        const buyIds = submitted.getAll("buy_product");
+        nextValues.set("buy_product", buyIds);
+        for (const id of buyIds) for (const key of [`buy_variants_${id}`, `buy_addons_${id}`]) {
+          try { nextValues.set(key, JSON.parse(String(submitted.get(key) || "[]"))); }
+          catch { nextValues.set(key, []); }
+        }
+      }
+      if (primary && type === "fixed_bundle") {
+        const ids = submitted.getAll("fixed_product").map(String);
+        nextValues.set("fixed_product", ids);
+        for (const id of ids) {
+          nextValues.set(`fixed_variant_${id}`, String(submitted.get(`fixed_variant_${id}`) || ""));
+          nextValues.set(`fixed_qty_${id}`, String(submitted.get(`fixed_qty_${id}`) || "1"));
+          nextValues.set(`fixed_addon_${id}`, submitted.getAll(`fixed_addon_${id}`).map(String));
+        }
       }
       let primaryConditionSnapshot = builder.primaryConditionSnapshot;
       if (primary && type === "cartwide") {
@@ -2560,6 +2878,8 @@ export default function createOrderFlow({
       document.body.append(modal);
       const form = modal.querySelector("form");
       for (const field of form.querySelectorAll("[name]")) {
+        if (field.closest("[data-tuple-editor]")) continue;
+        if (field.type === "hidden" && field.name.startsWith("buy_")) continue;
         const saved = builder.values.get(field.name);
         if (saved === undefined) continue;
         if (field.type === "checkbox" || field.type === "radio") field.checked = saved.includes(field.value);
@@ -2567,6 +2887,148 @@ export default function createOrderFlow({
       }
       if (readOnly) modal.querySelectorAll(".promotion-condition-dialog-body input,.promotion-condition-dialog-body select,.promotion-condition-dialog-body textarea,.promotion-condition-dialog-body button").forEach((field) => { field.disabled = true; });
       wirePromotionValueInputs(form);
+      if (primary && type === "bcgc") {
+        const buyList = form.querySelector("[data-buy-list]");
+        const addonEnabled = catalogFeatureEnabled("catalog_addons_enabled");
+        const encode = (value) => JSON.stringify(value || []);
+        const setHidden = (name, value) => {
+          let input = [...form.querySelectorAll('input[type="hidden"][name]')].find((field) => field.name === name);
+          if (!input) { input = document.createElement("input"); input.type = "hidden"; input.name = name; form.append(input); }
+          input.value = String(value);
+        };
+        const removeBuyItem = (id) => {
+          for (const name of ["buy_product", `buy_min_${id}`, `buy_max_${id}`, `buy_variants_${id}`, `buy_any_variants_${id}`, `buy_allow_addons_${id}`, `buy_addons_${id}`]) {
+            form.querySelectorAll(`input[name="${CSS.escape(name)}"]`).forEach((field) => { if (name !== "buy_product" || field.value === id) field.remove(); });
+          }
+          form.querySelector(`[data-buy-item="${CSS.escape(id)}"]`)?.remove();
+          if (!buyList.querySelector("[data-buy-item]")) buyList.innerHTML = '<div class="promotion-buy-empty" aria-label="Lista vacía"></div>';
+        };
+        const drawBuyCard = (item) => {
+          const product = byId(data.products, item.product_id);
+          if (!product) return;
+          const variants = item.variant_ids || [];
+          const addons = item.addon_ids || [];
+          form.querySelector(`[data-buy-item="${CSS.escape(item.product_id)}"]`)?.remove();
+          buyList.querySelector(".promotion-buy-empty")?.remove();
+          if (![...form.querySelectorAll('input[type="hidden"][name="buy_product"]')].some((field) => field.value === item.product_id)) {
+            const productInput = document.createElement("input"); productInput.type = "hidden"; productInput.name = "buy_product"; productInput.value = item.product_id; form.append(productInput);
+          }
+          setHidden(`buy_min_${item.product_id}`, item.min_quantity);
+          setHidden(`buy_max_${item.product_id}`, item.max_quantity);
+          setHidden(`buy_variants_${item.product_id}`, encode(variants));
+          setHidden(`buy_any_variants_${item.product_id}`, item.any_variants ? "true" : "false");
+          setHidden(`buy_allow_addons_${item.product_id}`, item.allow_addons ? "true" : "false");
+          setHidden(`buy_addons_${item.product_id}`, encode(addons));
+          const card = document.createElement("article");
+          card.className = "promotion-buy-item";
+          card.dataset.buyItem = item.product_id;
+          card.innerHTML = `<div><strong>${esc(product.name)}</strong><small>${item.any_variants ? "Cualquier variante" : `${variants.length} variante(s)`} · ${esc(item.min_quantity)}–${esc(item.max_quantity)} unidades · ${item.allow_addons ? `${addons.length} agregado(s) permitido(s)` : "Sin agregados"}</small></div><div class="promotion-buy-item-actions"><button type="button" class="rowaction" data-buy-edit="${esc(item.product_id)}">Editar</button><button type="button" class="rowaction danger-action" data-buy-remove="${esc(item.product_id)}">Quitar</button></div>`;
+          buyList.append(card);
+          card.querySelector("[data-buy-edit]").onclick = () => openBuyItemPicker(item.product_id);
+          card.querySelector("[data-buy-remove]").onclick = () => removeBuyItem(item.product_id);
+        };
+        const readBuyItem = (id) => {
+          const readJson = (name) => { try { return JSON.parse(form.querySelector(`[name="${CSS.escape(name)}"]`)?.value || "[]"); } catch { return []; } };
+          const variants = readJson(`buy_variants_${id}`);
+          const addons = readJson(`buy_addons_${id}`);
+          const anyVariants = form.querySelector(`[name="buy_any_variants_${CSS.escape(id)}"]`)?.value !== "false";
+          const allowAddons = form.querySelector(`[name="buy_allow_addons_${CSS.escape(id)}"]`)?.value === "true";
+          return { product_id: id, min_quantity: Number(form.querySelector(`[name="buy_min_${CSS.escape(id)}"]`)?.value || 0), max_quantity: Number(form.querySelector(`[name="buy_max_${CSS.escape(id)}"]`)?.value || 0), variant_ids: variants, any_variants: anyVariants, addon_ids: addons, allow_addons: allowAddons };
+        };
+          const openBuyItemPicker = (editingId = null) => {
+          const picker = document.createElement("dialog");
+          picker.className = "password-dialog entity-dialog promotion-buy-picker";
+          let query = "";
+          const renderPicker = (configureProduct = null) => {
+            picker.classList.toggle("is-configuring", Boolean(configureProduct));
+            if (configureProduct) {
+              const product = configureProduct;
+              const variants = promoVariants(product.id);
+              const addons = addonEnabled ? data.productAddons.filter((link) => link.product_id === product.id).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active) : [];
+              const prior = editingId === product.id ? readBuyItem(product.id) : null;
+              let anyVariants = prior ? prior.any_variants : true;
+              let chosenVariants = prior?.variant_ids || [];
+              let allowAddons = prior ? prior.allow_addons : addons.length > 0;
+              let chosenAddons = prior?.addon_ids || addons.map((addon) => addon.id);
+              if (!variants.length) anyVariants = true;
+              const drawConfiguration = () => {
+                picker.innerHTML = `<div class="panel-title">${editingId ? "Editar ítem de compra" : "Añadir ítem"}</div><div class="promotion-buy-config"><div class="promotion-buy-config-product"><strong>${esc(product.name)}</strong><button type="button" class="rowaction" data-buy-back>Volver a productos</button></div><div class="promotion-buy-quantity"><label class="dialog-label">Mín<input type="number" data-buy-min min="1" max="15" step="1" inputmode="numeric" value="${esc(prior?.min_quantity || 1)}" required></label><label class="dialog-label">Máx<input type="number" data-buy-max min="1" max="15" step="1" inputmode="numeric" value="${esc(prior?.max_quantity || 3)}" required></label></div>${variants.length ? `<label class="promotion-arbitrary-toggle"><span><strong>Cualquier variante</strong><small>La condición acepta cualquiera de las variantes disponibles.</small></span><input type="checkbox" data-buy-any-variant ${anyVariants ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-buy-choice-list" data-buy-variants ${anyVariants ? "hidden" : ""}>${variants.map((variant) => `<label><input type="checkbox" data-buy-variant="${esc(variant.id)}" ${chosenVariants.includes(variant.id) ? "checked" : ""}><span>${esc(variant.name)} · ${money(variant.price)}</span></label>`).join("")}</div>` : '<p class="meta">Este producto no tiene variantes activas.</p>'}${addons.length ? `<label class="promotion-arbitrary-toggle"><span><strong>Permitir agregados para cumplir la condición</strong><small>Solo los agregados seleccionados aquí podrán acompañar el producto.</small></span><input type="checkbox" data-buy-allow-addons ${allowAddons ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-buy-choice-list" data-buy-addons ${allowAddons ? "" : "hidden"}>${addons.map((addon) => `<label><input type="checkbox" data-buy-addon="${esc(addon.id)}" ${chosenAddons.includes(addon.id) ? "checked" : ""}><span>${esc(addon.name)}</span></label>`).join("")}</div>` : ""}<p class="password-error" role="alert" aria-live="polite"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-buy-item-cancel>Cerrar</button><button type="button" class="btn primary" data-buy-item-save disabled>Guardar ítem</button></div></div>`;
+                const anySwitch = picker.querySelector("[data-buy-any-variant]");
+                const variantList = picker.querySelector("[data-buy-variants]");
+                const addonSwitch = picker.querySelector("[data-buy-allow-addons]");
+                const addonList = picker.querySelector("[data-buy-addons]");
+                const minInput = picker.querySelector("[data-buy-min]");
+                const maxInput = picker.querySelector("[data-buy-max]");
+                const saveButton = picker.querySelector("[data-buy-item-save]");
+                const error = picker.querySelector(".password-error");
+                const refresh = () => {
+                  const selectedVariants = [...picker.querySelectorAll("[data-buy-variant]:checked")];
+                  if (anySwitch && selectedVariants.length === variants.length && variants.length > 0) {
+                    anySwitch.checked = true;
+                    chosenVariants = [];
+                    picker.querySelectorAll("[data-buy-variant]").forEach((field) => { field.checked = false; });
+                  }
+                  const min = Number(minInput.value);
+                  const max = Number(maxInput.value);
+                  const selectedVariantCount = picker.querySelectorAll("[data-buy-variant]:checked").length;
+                  const selectedAddonCount = picker.querySelectorAll("[data-buy-addon]:checked").length;
+                  const validRange = Number.isInteger(min) && Number.isInteger(max) && min >= 1 && max >= min && max <= 15;
+                  const validVariants = !anySwitch || anySwitch.checked || selectedVariantCount > 0;
+                  const validAddons = !addonSwitch || !addonSwitch.checked || selectedAddonCount > 0;
+                  const valid = validRange && validVariants && validAddons;
+                  saveButton.disabled = !valid;
+                  error.textContent = !validRange
+                    ? "El rango debe usar cantidades enteras: mínimo 1 y máximo igual o mayor al mínimo."
+                    : !validVariants
+                      ? "Elige al menos una variante o activa Cualquier variante."
+                      : !validAddons
+                        ? "Elige al menos un agregado o desactiva Permitir agregados."
+                        : "";
+                  if (variantList) variantList.hidden = Boolean(anySwitch?.checked);
+                  if (addonList) addonList.hidden = !addonSwitch?.checked;
+                };
+                anySwitch?.addEventListener("change", () => { if (anySwitch.checked) { chosenVariants = []; picker.querySelectorAll("[data-buy-variant]").forEach((field) => { field.checked = false; }); } refresh(); });
+                picker.querySelectorAll("[data-buy-variant]").forEach((field) => field.addEventListener("change", () => { chosenVariants = [...picker.querySelectorAll("[data-buy-variant]:checked")].map((input) => input.dataset.buyVariant); refresh(); }));
+                addonSwitch?.addEventListener("change", () => { picker.querySelectorAll("[data-buy-addon]").forEach((field) => { field.checked = addonSwitch.checked; }); refresh(); });
+                picker.querySelectorAll("[data-buy-addon]").forEach((field) => field.addEventListener("change", () => { const selected = [...picker.querySelectorAll("[data-buy-addon]:checked")]; chosenAddons = selected.map((input) => input.dataset.buyAddon); if (!selected.length && addonSwitch) addonSwitch.checked = false; refresh(); }));
+                minInput.addEventListener("input", refresh);
+                maxInput.addEventListener("input", refresh);
+                picker.querySelector("[data-buy-back]").onclick = () => renderPicker();
+                picker.querySelector("[data-buy-item-cancel]").onclick = () => picker.close();
+                picker.querySelector("[data-buy-item-save]").onclick = () => {
+                  const min = Number(picker.querySelector("[data-buy-min]").value);
+                  const max = Number(picker.querySelector("[data-buy-max]").value);
+                  const variantIds = anySwitch?.checked ? [] : [...picker.querySelectorAll("[data-buy-variant]:checked")].map((input) => input.dataset.buyVariant);
+                  const addonIds = addonSwitch?.checked ? [...picker.querySelectorAll("[data-buy-addon]:checked")].map((input) => input.dataset.buyAddon) : [];
+                  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min || max > 15 || (!anySwitch?.checked && !variantIds.length) || (addonSwitch?.checked && !addonIds.length)) { refresh(); return; }
+                  drawBuyCard({ product_id: product.id, min_quantity: min, max_quantity: max, any_variants: anySwitch ? anySwitch.checked : true, variant_ids: variantIds, allow_addons: addonSwitch ? addonSwitch.checked : false, addon_ids: addonIds });
+                  picker.close(); syncConditionSave();
+                };
+                refresh();
+              };
+              drawConfiguration();
+              return;
+            }
+            const eligible = promoProducts().filter((product) => product.is_active && promoVariants(product.id).length > 0 && (product.id === editingId || !form.querySelector(`[data-buy-item="${CSS.escape(product.id)}"]`)));
+            const results = ranked(eligible, query);
+            picker.innerHTML = `<div class="panel-title">Añadir ítem a Compra cierta</div><label class="promotion-buy-search-label"><span>Buscar producto</span><input class="search catalog-search promotion-buy-search" data-buy-search placeholder="⌕ Buscar producto" value="${esc(query)}" autocomplete="off"></label><div class="promotion-buy-results">${results.map((product) => `<button type="button" class="promotion-buy-result" data-buy-product="${esc(product.id)}"><span><strong>${esc(product.name)}</strong><small>${promoVariants(product.id).length} variante(s) disponible(s)</small></span><span aria-hidden="true">＋</span></button>`).join("") || '<p class="meta">No hay productos disponibles que coincidan con la búsqueda.</p>'}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-buy-item-cancel>Cerrar</button></div>`;
+            picker.querySelector("[data-buy-search]").addEventListener("input", (event) => { query = event.target.value; renderPicker(); const input = picker.querySelector("[data-buy-search]"); input.focus(); input.setSelectionRange(query.length, query.length); });
+            picker.querySelectorAll("[data-buy-product]").forEach((button) => button.onclick = () => renderPicker(byId(data.products, button.dataset.buyProduct)));
+            picker.querySelector("[data-buy-item-cancel]").onclick = () => picker.close();
+          };
+          renderPicker(editingId ? byId(data.products, editingId) : null);
+          document.body.append(picker);
+          picker.showModal();
+          picker.addEventListener("close", () => picker.remove(), { once: true });
+        };
+        buyList?.querySelectorAll("[data-buy-edit]").forEach((button) => button.onclick = () => openBuyItemPicker(button.dataset.buyEdit));
+        buyList?.querySelectorAll("[data-buy-remove]").forEach((button) => button.onclick = () => removeBuyItem(button.dataset.buyRemove));
+        form.querySelector("[data-buy-add]")?.addEventListener("click", () => openBuyItemPicker());
+        form.querySelectorAll("[data-buy-tab]").forEach((tab) => tab.addEventListener("click", () => {
+          form.querySelectorAll("[data-buy-tab]").forEach((item) => { const active = item === tab; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); });
+          form.querySelectorAll("[data-buy-tab-panel]").forEach((panel) => { panel.hidden = panel.dataset.buyTabPanel !== tab.dataset.buyTab; });
+        }));
+      }
       const dateFields = type === "period" ? [...form.querySelectorAll("[data-promotion-date-value]")] : [];
       const clockFields = type === "daily_window" ? [...form.querySelectorAll("[data-promotion-clock-value]")] : [];
       const refreshClockLabel = (field) => {
@@ -2699,6 +3161,20 @@ export default function createOrderFlow({
       });
       adjustPeriod();
       const conditionTimer = setInterval(adjustPeriod, 15000);
+      const buySelectionIsValid = (productId, min, max, anyVariants, variantIds, allowAddons, addonIds) => {
+        const product = byId(data.products, productId);
+        if (!product?.is_active || product.product_kind !== "standard" || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min || max > 15) return false;
+        if (!anyVariants) {
+          const activeVariantIds = new Set(data.variants.filter((variant) => variant.product_id === productId && variant.is_active).map((variant) => variant.id));
+          if (!variantIds.length || variantIds.some((id) => !activeVariantIds.has(id))) return false;
+        }
+        if (allowAddons) {
+          if (!catalogFeatureEnabled("catalog_addons_enabled") || !addonIds.length) return false;
+          const availableAddonIds = new Set(data.productAddons.filter((link) => link.product_id === productId).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active).map((addon) => addon.id));
+          if (addonIds.some((id) => !availableAddonIds.has(id))) return false;
+        } else if (addonIds.length) return false;
+        return true;
+      };
       const syncConditionSave = () => {
         const save = form.querySelector("[data-condition-save]");
         let complete = form.checkValidity();
@@ -2717,15 +3193,34 @@ export default function createOrderFlow({
         }
         if (primary && type === "cartwide" && !cartwideTrigger(form.elements.cart_threshold?.value).valid) complete = false;
         if (primary && type === "fixed_bundle") {
-          const items = [...form.querySelectorAll('[name="fixed_product"]:checked')];
-          if (!items.length || items.some((item) => !item.closest("[data-promo-product-row]")?.querySelector("select")?.value)) complete = false;
+          const values = new FormData(form);
+          const items = values.getAll("fixed_product");
+          const total = items.reduce((sum, id) => sum + Number(values.get(`fixed_qty_${id}`) || 0), 0);
+          if (!items.length || total > 35 || items.some((id) => {
+            const quantity = Number(values.get(`fixed_qty_${id}`));
+            const variant = values.get(`fixed_variant_${id}`);
+            return !variant || !Number.isInteger(quantity) || quantity < 1 || quantity > 15;
+          })) complete = false;
         }
         if (primary && type === "bcgc") {
-          const items = [...form.querySelectorAll('[name="buy_product"]:checked')];
-          if (!items.length || items.some((item) => { const row = item.closest("[data-promo-product-row]"); return Number(row?.querySelector('[name^="buy_min_"]')?.value) < 1 || Number(row?.querySelector('[name^="buy_max_"]')?.value) < Number(row?.querySelector('[name^="buy_min_"]')?.value); })) complete = false;
+          const values = new FormData(form);
+          const items = values.getAll("buy_product");
+          const hasAlternative = items.length || values.getAll("buy_category").length || values.getAll("buy_tag").length || values.getAll("buy_group").length;
+          const readJson = (name) => { try { return JSON.parse(String(values.get(name) || "[]")); } catch { return []; } };
+          if (!hasAlternative || items.some((id) => {
+            const min = Number(values.get(`buy_min_${id}`));
+            const max = Number(values.get(`buy_max_${id}`));
+            const anyVariants = values.get(`buy_any_variants_${id}`) !== "false";
+            const variants = readJson(`buy_variants_${id}`);
+            const allowsAddons = values.get(`buy_allow_addons_${id}`) === "true";
+            const addons = readJson(`buy_addons_${id}`);
+            return !buySelectionIsValid(id, min, max, anyVariants, variants, allowsAddons, addons);
+          })) complete = false;
         }
         if (save) save.disabled = !complete;
       };
+      const conditionTupleDraft = new Map(builder.values);
+      if (primary && type === "fixed_bundle" && !readOnly) wireTuplePicker(form, "fixed", conditionTupleDraft, syncConditionSave);
       form.addEventListener("input", syncConditionSave);
       form.addEventListener("change", syncConditionSave);
       syncConditionSave();
@@ -2758,13 +3253,17 @@ export default function createOrderFlow({
           builder.primaryConditionSnapshot = { type: "cartwide", trigger };
         }
         if (primary && type === "fixed_bundle") {
-          const selected = [...form.querySelectorAll('[name="fixed_product"]:checked')];
-          if (!selected.length || selected.some((item) => !item.closest("[data-promo-product-row]")?.querySelector("select")?.value)) { error.textContent = "Selecciona al menos un producto y una variante para la tupla."; return; }
+          const values = new FormData(form);
+          const selected = values.getAll("fixed_product");
+          const total = selected.reduce((sum, id) => sum + Number(values.get(`fixed_qty_${id}`) || 0), 0);
+          if (!selected.length || total > 35 || selected.some((id) => !values.get(`fixed_variant_${id}`) || Number(values.get(`fixed_qty_${id}`)) < 1 || Number(values.get(`fixed_qty_${id}`)) > 15)) { error.textContent = "Añade productos con variante y cantidad válida; la tupla admite hasta 35 unidades y 15 por producto."; return; }
         }
         if (primary && type === "bcgc") {
-          const selected = [...form.querySelectorAll('[name="buy_product"]:checked')];
-          if (!selected.length) { error.textContent = "Selecciona al menos un producto en Compra."; return; }
-          if (selected.some((item) => { const row = item.closest("[data-promo-product-row]"); return Number(row?.querySelector('[name^="buy_min_"]')?.value) < 1 || Number(row?.querySelector('[name^="buy_max_"]')?.value) < Number(row?.querySelector('[name^="buy_min_"]')?.value); })) { error.textContent = "Revisa el rango de cantidades de cada producto."; return; }
+          const values = new FormData(form);
+          const selected = values.getAll("buy_product");
+          const readJson = (name) => { try { return JSON.parse(String(values.get(name) || "[]")); } catch { return []; } };
+          if (!selected.length && !values.getAll("buy_category").length && !values.getAll("buy_tag").length && !values.getAll("buy_group").length) { error.textContent = "Añade al menos un ítem, categoría, etiqueta o grupo de categorías."; return; }
+          if (selected.some((id) => !buySelectionIsValid(id, Number(values.get(`buy_min_${id}`)), Number(values.get(`buy_max_${id}`)), values.get(`buy_any_variants_${id}`) !== "false", readJson(`buy_variants_${id}`), values.get(`buy_allow_addons_${id}`) === "true", readJson(`buy_addons_${id}`)))) { error.textContent = "Revisa el rango entero, las variantes activas y los agregados disponibles de cada ítem."; return; }
         }
         try {
           saveConditionDraft(form, { type, primary });
@@ -2773,7 +3272,10 @@ export default function createOrderFlow({
           return;
         }
         if (primary) {
-          if (previousPrimary !== type) clearConsequenceDraft();
+          if (previousPrimary !== type) {
+            clearConsequenceDraft();
+            if (previousPrimary === "bcgc") for (const key of [...builder.values.keys()]) if (key.startsWith("buy_")) builder.values.delete(key);
+          }
           builder.primary = type;
           builder.primaryCondition = true;
         }
@@ -2788,7 +3290,8 @@ export default function createOrderFlow({
     const draw = () => {
       const conditionCards = builder.conditions.map((type,index) => `<article class="promotion-condition-card"><strong>${esc({coupon:"Por cupón",location:"Sede específica",period:"Periodo de vigencia",weekday:"Día de la semana",daily_window:"Lapso diario"}[type] || type)}</strong><span class="meta">${esc(conditionSummary(type,index))}</span><button type="button" class="rowaction" data-condition-view="${index}">Ver</button><button type="button" class="rowaction" data-condition-edit="${index}">Editar</button><button type="button" class="rowaction danger-action" data-condition-remove="${index}">Eliminar</button></article>`).join("");
       const primaryName = { cartwide: "Monto gatillo del carrito", fixed_bundle: "Tupla específica de productos", bcgc: "Compra ciertos ítems, recibe ciertos ítems" }[builder.primary];
-      d.innerHTML = `<form method="dialog"><div class="panel-title">${existing ? "Editar promoción" : "Crear promoción"}</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>${esc({cartwide:"Descuento fijo por monto gatillo",fixed_bundle:"Precio fijo para la tupla",bcgc:"Compra ciertos ítems, recibe ciertos ítems"}[builder.primary] || "Consecuencia")}</strong><span class="meta">Una consecuencia configurada</span><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button></article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>${existing ? "Guardar cambios" : "Crear promoción"}</button></div></form>`;
+      const consequenceTitle = builder.primary === "bcgc" ? ({bundle:"Tupla a precio especial",discount_all:"Descuento global a la compra",discount_each:"Precio especial para un producto"}[builder.get] || "Beneficio en la compra de ciertos ítems") : ({cartwide:"Descuento fijo por monto gatillo",fixed_bundle:"Precio fijo para la tupla"}[builder.primary] || "Consecuencia");
+      d.innerHTML = `<form method="dialog"><div class="panel-title">${existing ? "Editar promoción" : "Crear promoción"}</div><nav class="promotion-editor-tabs" aria-label="Editor de promoción"><button type="button" class="active" data-editor-tab="conditions">Condiciones</button><button type="button" data-editor-tab="consequences">Consecuencias</button></nav><div class="promotion-editor-layout"><aside class="promotion-editor-basics"><label class="dialog-label">Nombre<input name="name" maxlength="100" required placeholder="Ej. Almuerzo de miércoles"></label><label class="dialog-label">Aclaraciones para el equipo<textarea name="note" maxlength="2000" placeholder="Escribe aquí políticas que quieras aclarar para que los empleados tengan mejor panorama"></textarea></label><label class="dialog-label">Máximo de usos de esta promoción por pedido<input type="number" name="max_claims" min="1" max="5" step="1" value="1" required readonly aria-readonly="true"></label></aside><div class="promotion-editor-panels"><section class="promotion-editor-section" data-editor-panel="conditions"><label class="promotion-arbitrary-toggle"><span><strong>Condición arbitraria</strong><small>Se puede aplicar sin cumplir otras condiciones y solicita contraseña al aplicarla.</small></span><input type="checkbox" data-arbitrary-toggle aria-label="Usar condición arbitraria" ${builder.conditions.includes("arbitrary") ? "checked" : ""}><i aria-hidden="true"></i></label><div class="promotion-condition-list" data-condition-list ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>${conditionCards}</div><button type="button" class="promotion-add-condition-card" data-add-condition ${builder.conditions.includes("arbitrary") ? "hidden" : ""}>＋ Añadir condición</button></section><section class="promotion-editor-section" data-editor-panel="consequences"><div class="promotion-consequence-list">${builder.consequenceSelected ? `<article class="promotion-condition-card promotion-consequence-card"><strong>${esc(consequenceTitle)}</strong><span class="meta">Una consecuencia configurada</span><button type="button" class="rowaction" data-view-consequence>Ver</button><button type="button" class="rowaction" data-edit-consequence>Editar</button><button type="button" class="rowaction danger-action" data-remove-consequence>Eliminar</button></article>` : ""}</div><button type="button" class="promotion-add-condition-card" data-add-consequence ${builder.consequenceSelected ? "hidden" : ""}>＋ Añadir consecuencia</button></section></div></div>${storedRuleInputs()}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-promotion>Cerrar</button><button type="submit" class="btn primary" disabled>${existing ? "Guardar cambios" : "Crear promoción"}</button></div></form>`;
       restore();
       const editorForm = d.querySelector("form");
       editorForm?.addEventListener("input", capture);
@@ -2832,11 +3335,12 @@ export default function createOrderFlow({
             } else field.value = saved;
           }
           wirePromotionValueInputs(card);
+          if (builder.primary === "fixed_bundle" && builder.primaryCondition) wireTuplePicker(card, "fixed", builder.values, () => { capture(); updateSaveState(); });
           card.querySelector("[data-view-primary]").onclick = () => openConditionConfig(builder.primary, 0, true, null, true);
           card.querySelector("[data-edit-primary]").onclick = () => openConditionConfig(builder.primary, 0, true);
           card.querySelector("[data-remove-primary]").onclick = () => {
             capture();
-            builder.values.delete("cart_threshold");
+            for (const key of [...builder.values.keys()]) if (/^(buy_|fixed_|cart_)/.test(key)) builder.values.delete(key);
             builder.primary = null;
             builder.primaryCondition = false;
             builder.primaryConditionSnapshot = null;
@@ -2857,12 +3361,15 @@ export default function createOrderFlow({
             if (current < index) next.set(name,value);
             else if (current > index) next.set(`condition_${current-1}_${match[2]}`,value);
           }
-          builder.values = next; draw();
+          builder.values = next;
+          if (!builder.primaryCondition && builder.conditions.length === 0) clearConsequenceDraft();
+          draw();
         });
         arbitraryToggle.onchange = () => {
           capture();
           builder.conditions = arbitraryToggle.checked ? ["arbitrary"] : [];
           builder.primaryCondition = false;
+          if (!arbitraryToggle.checked && !builder.primaryCondition) clearConsequenceDraft();
           draw();
         };
       }
@@ -2872,55 +3379,116 @@ export default function createOrderFlow({
         builder.primary = type;
         const modal = document.createElement("dialog");
         modal.className = "password-dialog entity-dialog promotion-condition-dialog promotion-consequence-config";
-        const openConsequenceFields = () => primaryHtml().replaceAll('class="promotion-rule-card"', 'class="promotion-rule-card is-open"');
-        modal.innerHTML = `<form method="dialog"><div class="panel-title">${readOnly ? "Ver consecuencia" : builder.consequenceSelected ? "Editar consecuencia" : "Configurar consecuencia"}</div><div class="promotion-condition-dialog-body">${openConsequenceFields()}</div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-consequence-cancel>Cerrar</button>${readOnly ? "" : '<button type="button" class="btn primary" data-consequence-save>Guardar</button>'}</div></form>`;
-        for (const field of modal.querySelectorAll("[name]")) {
-          const value = builder.consequenceValues.has(field.name)
-            ? builder.consequenceValues.get(field.name)
-            : builder.values.get(field.name);
-          if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value;
-          if (readOnly) field.disabled = true;
-        }
-        if (readOnly) modal.querySelectorAll(".promotion-condition-dialog-body button,.promotion-condition-dialog-body input,.promotion-condition-dialog-body select,.promotion-condition-dialog-body textarea").forEach((field) => { field.disabled = true; });
+        const openConsequenceFields = () => primaryHtml(consequenceDraft).replace(/class="([^"]*\bpromotion-rule-card\b[^"]*)"/g, (_match, classes) => `class="${classes.includes("is-open") ? classes : `${classes} is-open`}"`);
         const consequenceDraft = new Map(builder.values);
         for (const [name, value] of builder.consequenceValues) consequenceDraft.set(name, value);
-        const discountValue = modal.querySelector('[name="cart_discount_value"]');
-        wirePromotionValueInputs(modal);
-        const getType = modal.querySelector('[name="get_type"]');
-        getType?.addEventListener("change", () => {
-          builder.get = getType.value;
-          const values = new FormData(modal.querySelector("form"));
+        const captureConsequenceForm = () => {
           for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) {
-            if (field.type === "checkbox" || field.type === "radio") consequenceDraft.set(field.name, values.getAll(field.name));
-            else consequenceDraft.set(field.name, field.value);
+            if (field.closest("[data-tuple-editor]")) continue;
+            if (field.type === "checkbox" || field.type === "radio") {
+              const checked = [...modal.querySelectorAll(`[name="${CSS.escape(field.name)}"]:checked`)].map((item) => item.value);
+              consequenceDraft.set(field.name, checked);
+            } else consequenceDraft.set(field.name, field.value);
           }
+          if (builder.get === "bundle") {
+            const submitted = new FormData(modal.querySelector("form"));
+            const ids = submitted.getAll("get_product").map(String);
+            consequenceDraft.set("get_product", ids);
+            for (const id of ids) {
+              consequenceDraft.set(`get_variant_${id}`, String(submitted.get(`get_variant_${id}`) || ""));
+              consequenceDraft.set(`get_qty_${id}`, String(submitted.get(`get_qty_${id}`) || "1"));
+              consequenceDraft.set(`get_addon_${id}`, submitted.getAll(`get_addon_${id}`).map(String));
+            }
+          }
+        };
+        const drawConsequenceFields = () => {
           modal.querySelector(".promotion-condition-dialog-body").innerHTML = openConsequenceFields();
           for (const field of modal.querySelectorAll(".promotion-condition-dialog-body [name]")) {
-            const value = consequenceDraft.get(field.name);
-            if (value !== undefined) field.type === "checkbox" ? field.checked = value.includes(field.value) : field.value = value;
+            if (field.closest("[data-tuple-editor]")) continue;
+            const saved = consequenceDraft.get(field.name);
+            if (saved !== undefined) field.type === "checkbox" ? field.checked = Array.isArray(saved) ? saved.includes(field.value) : String(saved) === field.value : field.value = Array.isArray(saved) ? saved[0] || "" : saved;
+            if (readOnly) field.disabled = true;
           }
+          if (readOnly) modal.querySelectorAll(".promotion-condition-dialog-body button").forEach((field) => { field.disabled = true; });
           wirePromotionValueInputs(modal);
-        });
+          if (builder.get === "bundle" && !readOnly) wireTuplePicker(modal.querySelector(".promotion-condition-dialog-body"), "get", consequenceDraft, () => { refreshBundleTotal(); updateConsequenceSave(); });
+          modal.querySelectorAll("[data-consequence-option]").forEach((button) => button.addEventListener("click", () => {
+            captureConsequenceForm(); builder.get = button.dataset.consequenceOption; drawConsequenceFields();
+          }));
+          modal.querySelector("[data-remove-consequence-type]")?.addEventListener("click", () => {
+            captureConsequenceForm(); builder.get = null;
+            for (const key of ["get_product","get_price","all_discount_type","all_discount_value","all_include_addons","each_product","each_any_variants","each_variants","each_allow_addons","each_addons","each_type","each_value"]) consequenceDraft.delete(key);
+            drawConsequenceFields();
+          });
+          modal.querySelector('[name="each_product"]')?.addEventListener("change", (event) => {
+            captureConsequenceForm(); consequenceDraft.set("each_product", event.target.value); consequenceDraft.delete("each_variants"); consequenceDraft.delete("each_addons"); drawConsequenceFields();
+          });
+          modal.querySelector('[name="each_any_variants"]')?.addEventListener("change", (event) => { captureConsequenceForm(); consequenceDraft.set("each_any_variants", event.target.checked ? "true" : "false"); consequenceDraft.delete("each_variants"); drawConsequenceFields(); });
+          modal.querySelector('[name="each_allow_addons"]')?.addEventListener("change", (event) => { captureConsequenceForm(); consequenceDraft.set("each_allow_addons", event.target.checked ? "true" : "false"); if (!event.target.checked) consequenceDraft.delete("each_addons"); drawConsequenceFields(); });
+          modal.querySelector('[name="each_type"]')?.addEventListener("change", (event) => { captureConsequenceForm(); consequenceDraft.set("each_type", event.target.value); drawConsequenceFields(); });
+          const refreshBundleTotal = () => {
+            const output = modal.querySelector("[data-bundle-current-total]");
+            if (!output) return;
+            let total = 0;
+            for (const field of modal.querySelectorAll('[name="get_product"]')) {
+              const id = field.value;
+              const variantId = modal.querySelector(`[name="get_variant_${CSS.escape(id)}"]`)?.value;
+              const variant = byId(data.variants, variantId);
+              const quantity = Math.max(1, Number(modal.querySelector(`[name="get_qty_${CSS.escape(id)}"]`)?.value || 1));
+              if (variant) total += Number(variant.price) * quantity;
+              for (const addonInput of modal.querySelectorAll(`[name="get_addon_${CSS.escape(id)}"]`)) {
+                const addon = byId(data.addons, addonInput.value);
+                if (addon) total += Number(addon.price) * quantity;
+              }
+            }
+            output.textContent = money(total);
+          };
+          modal.querySelector(".promotion-condition-dialog-body")?.addEventListener("input", refreshBundleTotal);
+          modal.querySelector(".promotion-condition-dialog-body")?.addEventListener("change", refreshBundleTotal);
+          refreshBundleTotal();
+          updateConsequenceSave();
+        };
+        modal.innerHTML = `<form method="dialog"><div class="panel-title">${readOnly ? "Ver consecuencia" : builder.consequenceSelected ? "Editar consecuencia" : "Configurar consecuencia"}</div><div class="promotion-condition-dialog-body"></div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-consequence-cancel>Cerrar</button>${readOnly ? "" : '<button type="button" class="btn primary" data-consequence-save disabled>Guardar</button>'}</div></form>`;
+        const updateConsequenceSave = () => {
+          const form = modal.querySelector("form"); const save = modal.querySelector("[data-consequence-save]");
+          if (!save) return;
+          const tupleComplete = (prefix) => {
+            const rows = [...form.querySelectorAll(`[name="${prefix}_product"]`)].map((field) => field.closest("[data-tuple-item]"));
+            return rows.length > 0 && rows.every((row) => {
+              const id = row?.dataset.tupleItem;
+              const variant = form.elements.namedItem(`${prefix}_variant_${id}`); const quantity = form.elements.namedItem(`${prefix}_qty_${id}`);
+              const record = byId(data.variants, variant?.value);
+              return Boolean(record?.is_active && record.product_id === id) && Number.isInteger(Number(quantity?.value)) && Number(quantity.value) >= 1 && Number(quantity.value) <= 15;
+            }) && rows.reduce((sum, row) => sum + Number(form.elements.namedItem(`${prefix}_qty_${row?.dataset.tupleItem}`)?.value || 0), 0) <= 35;
+          };
+          const valid = builder.primary === "cartwide" ? Boolean(Number(form.elements.cart_discount_value?.value) > 0 && Number(form.elements.cart_discount_value.value) <= 800)
+            : builder.primary === "fixed_bundle" ? Boolean(tupleComplete("fixed") && Number.isFinite(Number(form.elements.fixed_price?.value)) && Number(form.elements.fixed_price.value) >= 0)
+            : builder.primary === "bcgc" && builder.get === "bundle" ? Boolean(tupleComplete("get") && Number.isFinite(Number(form.elements.get_price?.value)) && Number(form.elements.get_price.value) >= 0)
+            : builder.primary === "bcgc" && builder.get === "discount_all" ? Boolean(Number(form.elements.all_discount_value?.value) > 0 && (form.elements.all_discount_type?.value !== "percent" || Number(form.elements.all_discount_value.value) <= 100))
+            : builder.primary === "bcgc" && builder.get === "discount_each" ? Boolean(form.elements.each_product?.value && promoVariants(form.elements.each_product.value).length && (form.elements.each_any_variants?.checked || form.querySelectorAll('[name="each_variant_ids"]:checked').length) && (!form.elements.each_allow_addons?.checked || form.querySelectorAll('[name="each_addon_ids"]:checked').length) && Number(form.elements.each_value?.value) > 0 && Number(form.elements.each_value?.value) <= 800 && (form.elements.each_type?.value !== "percent" || Number(form.elements.each_value.value) <= 100)) : false;
+          save.disabled = !valid || !form.checkValidity();
+        };
+        drawConsequenceFields();
+        modal.querySelector(".promotion-condition-dialog-body").addEventListener("input", updateConsequenceSave);
+        modal.querySelector(".promotion-condition-dialog-body").addEventListener("change", updateConsequenceSave);
         modal.querySelector("[data-consequence-cancel]").onclick = () => { builder.primary = previousType; builder.get = previousGet; modal.close(); };
         modal.querySelector("[data-consequence-save]")?.addEventListener("click", () => {
           const form = modal.querySelector("form");
-          if (!form.checkValidity()) { form.reportValidity(); return; }
-          const picked = [...form.querySelectorAll('[name$="_product"]:checked')];
-          if ((type === "fixed_bundle" && !picked.length) || (type === "bcgc" && getType?.value === "bundle" && !form.querySelectorAll('[name="get_product"]:checked').length) || (type === "bcgc" && !form.querySelectorAll('[name="buy_product"]:checked').length)) { modal.querySelector(".password-error").textContent = "Selecciona los productos requeridos para esta consecuencia."; return; }
+          captureConsequenceForm();
+          if ((builder.primary === "bcgc" && !builder.get) || !form.checkValidity()) { form.reportValidity(); return; }
+          if (builder.get === "bundle" && !form.querySelectorAll('[name="get_product"]').length) { modal.querySelector(".password-error").textContent = "Añade al menos un producto a la tupla que se entregará."; return; }
+          if (builder.get === "discount_each" && (!form.elements.each_product?.value || !promoVariants(form.elements.each_product.value).length || (!form.elements.each_any_variants?.checked && !form.querySelectorAll('[name="each_variant_ids"]:checked').length) || (form.elements.each_allow_addons?.checked && !form.querySelectorAll('[name="each_addon_ids"]:checked').length))) { modal.querySelector(".password-error").textContent = "Completa producto, variantes activas y agregados permitidos."; return; }
           const nextValues = new Map(builder.values);
+          for (const key of [...nextValues.keys()]) if (key === "fixed_price" || key.startsWith("get_") || key.startsWith("all_discount_") || key === "all_include_addons" || key.startsWith("each_") || key.startsWith("cart_discount_")) nextValues.delete(key);
           const nextConsequenceValues = new Map();
-          for (const field of form.querySelectorAll("[name]")) {
-            if (field.type === "checkbox" || field.type === "radio") {
-              const checked = [...form.querySelectorAll(`[name="${CSS.escape(field.name)}"]:checked`)].map((item) => item.value);
-              nextValues.set(field.name, checked);
-              nextConsequenceValues.set(field.name, checked);
-            } else {
-              nextValues.set(field.name, field.value);
-              nextConsequenceValues.set(field.name, field.value);
-            }
-          }
+          for (const [name, saved] of consequenceDraft) { nextValues.set(name, saved); nextConsequenceValues.set(name, saved); }
           if (type === "cartwide") {
-            const trigger = getCartwideTrigger();
+            if (!builder.primaryCondition && !consequenceDraft.has("cart_threshold")) {
+              consequenceDraft.set("cart_threshold", "0.1");
+              nextValues.set("cart_threshold", "0.1");
+              nextConsequenceValues.set("cart_threshold", "0.1");
+            }
+            const trigger = builder.primaryCondition ? getCartwideTrigger() : 0.1;
             const discountValueNumber = parsePromotionAmount(form.elements.cart_discount_value?.value);
             if (!Number.isFinite(trigger) || trigger <= 0 || !Number.isFinite(discountValueNumber) || discountValueNumber <= 0 || discountValueNumber > 800) {
               modal.querySelector(".password-error").textContent = "El monto gatillo y el descuento fijo deben estar entre S/ 0.10 y S/ 800.00.";
@@ -2932,18 +3500,21 @@ export default function createOrderFlow({
           }
           builder.values = nextValues;
           builder.consequenceValues = nextConsequenceValues;
-          builder.primary = type; builder.get = getType?.value || builder.get; builder.consequenceSelected = true; modal.close(); draw();
+          builder.primary = type; builder.consequenceSelected = true; modal.close(); draw();
         });
         modal.addEventListener("close", () => modal.remove(), { once: true });
         document.body.append(modal); modal.showModal();
       };
       const addConsequence = consequencePanel?.querySelector("[data-add-consequence]");
+      if (addConsequence) addConsequence.disabled = !builder.primaryCondition && builder.conditions.length === 0;
       addConsequence?.addEventListener("click", () => {
         capture();
         const picker = document.createElement("dialog"); picker.className = "password-dialog entity-dialog promotion-condition-picker";
-        const locked = builder.primaryCondition;
-        const option = (type, label) => `<button type="button" data-consequence-choice="${type}" ${locked && builder.primary !== type ? "disabled" : ""}>${label}</button>`;
-        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Consecuencia</strong><small>Elige una sola. Su tipo debe coincidir con la condición primaria cuando hayas elegido una.</small>${option("cartwide","Descuento fijo por monto gatillo")}${option("fixed_bundle","Precio fijo para la tupla de productos")}${option("bcgc","Beneficio por compra de ciertos ítems")}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
+        const hasCondition = builder.primaryCondition || builder.conditions.length > 0;
+        if (!hasCondition) return;
+        const available = builder.primaryCondition ? [builder.primary] : ["cartwide", "bcgc"];
+        const labels = { cartwide:"Descuento fijo por monto gatillo", fixed_bundle:"Precio fijo para la tupla de productos", bcgc:"Beneficio en la compra de ciertos ítems" };
+        picker.innerHTML = `<div class="promotion-condition-picker-list"><section><strong>Consecuencia</strong><small>Elige una sola. La condición primaria limita las opciones compatibles.</small>${available.map((type) => `<button type="button" data-consequence-choice="${type}">${labels[type]}</button>`).join("")}</section></div><button type="button" class="btn secondary promotion-picker-close">Cerrar</button>`;
         picker.querySelector(".promotion-picker-close").onclick = () => picker.close();
         picker.querySelectorAll("[data-consequence-choice]").forEach((button) => button.onclick = () => { picker.close(); openConsequenceConfig(button.dataset.consequenceChoice); });
         picker.addEventListener("close", () => picker.remove(), { once: true }); document.body.append(picker); picker.showModal();
@@ -2999,17 +3570,69 @@ export default function createOrderFlow({
           return Array.isArray(saved) ? saved.length : saved ? 1 : 0;
         };
         const itemsReady = (prefix, variantRequired = false) => {
-          const liveItems = [...(form?.querySelectorAll(`[name="${prefix}_product"]:checked`) || [])];
+          const formData = form ? new FormData(form) : null;
+          const liveItems = formData?.getAll(`${prefix}_product`) || [];
           const savedIds = builder.values.get(`${prefix}_product`);
-          const ids = liveItems.length ? liveItems.map((item) => item.value) : Array.isArray(savedIds) ? savedIds : [];
+          const ids = liveItems.length ? liveItems.map(String) : Array.isArray(savedIds) ? savedIds : [];
           return ids.length > 0 && ids.every((id) => {
-            const live = liveItems.find((item) => item.value === id);
-            const row = live?.closest("[data-promo-product-row]");
-            const quantity = row?.querySelector('input[type="number"]');
+            const liveQuantity = formData?.get(`${prefix}_qty_${id}`);
+            const liveVariant = formData?.get(`${prefix}_variant_${id}`);
             const savedQuantity = builder.values.get(`${prefix}_qty_${id}`);
-            const variant = row?.querySelector("select");
             const savedVariant = builder.values.get(`${prefix}_variant_${id}`);
-            return Number(quantity?.value ?? savedQuantity ?? 1) >= 1 && (!variantRequired || Boolean(variant?.value || savedVariant));
+            const amount = Number(liveQuantity ?? savedQuantity ?? 1);
+            const variantId = String(liveVariant || savedVariant || "");
+            const variant = variantId ? byId(data.variants, variantId) : null;
+            const product = byId(data.products, id);
+            return Boolean(product?.is_active && product.product_kind === "standard") && Number.isInteger(amount) && amount >= 1 && amount <= 15 && (!variantRequired || Boolean(variant?.is_active && variant.product_id === id));
+          });
+        };
+        const selectedTupleUnits = (prefix) => {
+          const formData = form ? new FormData(form) : null;
+          const liveIds = formData?.getAll(`${prefix}_product`) || [];
+          const savedIds = builder.values.get(`${prefix}_product`);
+          const ids = liveIds.length ? liveIds.map(String) : Array.isArray(savedIds) ? savedIds : [];
+          return ids.reduce((sum, id) => sum + Number(formData?.get(`${prefix}_qty_${id}`) ?? builder.values.get(`${prefix}_qty_${id}`) ?? 0), 0);
+        };
+        const buyItemsReady = () => {
+          const formData = form ? new FormData(form) : null;
+          const liveIds = formData?.getAll("buy_product") || [];
+          const savedIds = builder.values.get("buy_product");
+          const ids = liveIds.length ? liveIds : Array.isArray(savedIds) ? savedIds : [];
+          const hasNonProductAlternative = ["buy_category", "buy_tag", "buy_group"].some((name) => {
+            const live = formData?.getAll(name) || [];
+            const saved = builder.values.get(name);
+            return live.length > 0 || Array.isArray(saved) && saved.length > 0;
+          });
+          const selectorIds = (name) => {
+            const live = formData?.getAll(name) || [];
+            const saved = builder.values.get(name);
+            return live.length ? live : Array.isArray(saved) ? saved : [];
+          };
+          const categoriesReady = selectorIds("buy_category").every((id) => data.categories.some((category) => category.id === id));
+          const tagsReady = selectorIds("buy_tag").every((id) => data.tags.some((tag) => tag.id === id));
+          const groupIds = selectorIds("buy_group");
+          const groupsReady = !groupIds.length || catalogFeatureEnabled("catalog_category_groups_enabled") && groupIds.every((id) => data.groups.includes(id));
+          const readJson = (name) => {
+            const liveValue = formData?.get(name);
+            const savedValue = builder.values.get(name);
+            try { return JSON.parse(String(liveValue ?? savedValue ?? "[]")); } catch { return []; }
+          };
+          return (ids.length > 0 || hasNonProductAlternative) && categoriesReady && tagsReady && groupsReady && ids.every((id) => {
+            const product = byId(data.products, id);
+            const min = Number(formData?.get(`buy_min_${id}`) ?? builder.values.get(`buy_min_${id}`));
+            const max = Number(formData?.get(`buy_max_${id}`) ?? builder.values.get(`buy_max_${id}`));
+            const anyVariants = String(formData?.get(`buy_any_variants_${id}`) ?? builder.values.get(`buy_any_variants_${id}`) ?? "true") !== "false";
+            const allowAddons = String(formData?.get(`buy_allow_addons_${id}`) ?? builder.values.get(`buy_allow_addons_${id}`) ?? "false") === "true";
+            const variantIds = readJson(`buy_variants_${id}`);
+            const addonIds = readJson(`buy_addons_${id}`);
+            const activeVariantIds = new Set(data.variants.filter((variant) => variant.product_id === id && variant.is_active).map((variant) => variant.id));
+            const availableAddonIds = new Set(data.productAddons.filter((link) => link.product_id === id).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active).map((addon) => addon.id));
+            return Boolean(product?.is_active && product.product_kind === "standard")
+              && Number.isInteger(min) && Number.isInteger(max) && min >= 1 && max >= min && max <= 15
+              && (anyVariants || variantIds.length > 0 && variantIds.every((variantId) => activeVariantIds.has(variantId)))
+              && (allowAddons
+                ? catalogFeatureEnabled("catalog_addons_enabled") && addonIds.length > 0 && addonIds.every((addonId) => availableAddonIds.has(addonId))
+                : addonIds.length === 0);
           });
         };
         let complete = Boolean(form?.checkValidity() && String(new FormData(form).get("name") || "").trim() && hasCondition && builder.consequenceSelected && builder.primary);
@@ -3019,13 +3642,28 @@ export default function createOrderFlow({
           if (type === "location" && !selected(`condition_${index}_location`)) complete = false;
         }
         if (builder.primaryCondition && builder.primary === "cartwide" && !cartwideTrigger(readValue("cart_threshold")).valid) complete = false;
-        if (builder.primaryCondition && builder.primary === "fixed_bundle" && !itemsReady("fixed", true)) complete = false;
-        if (builder.primaryCondition && builder.primary === "bcgc" && !selected("buy_product")) complete = false;
+        if (builder.primaryCondition && builder.primary === "fixed_bundle" && (!itemsReady("fixed", true) || selectedTupleUnits("fixed") > 35)) complete = false;
+        if (builder.primaryCondition && builder.primary === "bcgc" && !buyItemsReady()) complete = false;
         if (builder.consequenceSelected && builder.primary === "fixed_bundle" && (!Number.isFinite(Number(readValue("fixed_price"))) || Number(readValue("fixed_price")) < 0)) complete = false;
         if (builder.consequenceSelected && builder.primary === "bcgc") {
-          if (builder.get === "bundle" && (!itemsReady("get", true) || !Number.isFinite(Number(readValue("get_price"))) || Number(readValue("get_price")) < 0)) complete = false;
+          if (builder.get === "bundle" && (!itemsReady("get", true) || selectedTupleUnits("get") > 35 || !Number.isFinite(Number(readValue("get_price"))) || Number(readValue("get_price")) < 0)) complete = false;
           if (builder.get === "discount_all" && (!Number.isFinite(Number(readValue("all_discount_value"))) || Number(readValue("all_discount_value")) <= 0 || !["amount", "percent"].includes(String(readValue("all_discount_type"))) || (readValue("all_discount_type") === "percent" && Number(readValue("all_discount_value")) > 100))) complete = false;
-          if (builder.get === "discount_each" && !selected("each_product")) complete = false;
+          if (builder.get === "discount_each") {
+            const productId = readValue("each_product");
+            const checkboxState = (name, fallback = false) => {
+              const live = form?.elements.namedItem(name);
+              if (live && live.type === "checkbox") return live.checked;
+              return storedCheck(name, fallback);
+            };
+            const anyVariants = checkboxState("each_any_variants", true);
+            const allowAddons = checkboxState("each_allow_addons", false);
+            const chosenVariants = form?.querySelectorAll('[name="each_variant_ids"]:checked').length || (builder.values.get("each_variants") || []).length;
+            const chosenAddons = form?.querySelectorAll('[name="each_addon_ids"]:checked').length || (builder.values.get("each_addons") || []).length;
+            const product = byId(data.products, productId);
+            const activeVariants = data.variants.filter((variant) => variant.product_id === productId && variant.is_active);
+            const linkedAddons = data.productAddons.filter((link) => link.product_id === productId).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active);
+            if (!product?.is_active || product.product_kind !== "standard" || !activeVariants.length || (!anyVariants && !chosenVariants) || (allowAddons && (!catalogFeatureEnabled("catalog_addons_enabled") || !linkedAddons.length || !chosenAddons)) || !Number.isFinite(Number(readValue("each_value"))) || Number(readValue("each_value")) <= 0 || Number(readValue("each_value")) > 800 || (readValue("each_type") === "percent" && Number(readValue("each_value")) > 100)) complete = false;
+          }
         }
         if (builder.consequenceSelected && builder.primary === "cartwide") { const discountValue = parsePromotionAmount(readValue("cart_discount_value")); if (!Number.isFinite(discountValue) || discountValue <= 0 || discountValue > 800) complete = false; }
         if (submit) submit.disabled = !complete;
@@ -3041,7 +3679,6 @@ export default function createOrderFlow({
         d.querySelector('[data-editor-panel="consequences"]').hidden = true;
       }
       d.querySelector("[data-cancel-promotion]").onclick = () => d.close();
-      d.querySelector("[name=get_type]")?.addEventListener("change", (event) => { capture(); builder.get = event.target.value; draw(); });
       d.querySelector("form").onsubmit = async (event) => {
         event.preventDefault();
         capture();
@@ -3053,14 +3690,49 @@ export default function createOrderFlow({
         }
         const errorBox = d.querySelector(".password-error");
         const value = (name) => String(form.get(name) ?? "").trim();
-        const selectedItems = (prefix, { ranges = false, optionalVariant = false } = {}) => form.getAll(`${prefix}_product`).map((productId) => {
+          const selectedItems = (prefix, { ranges = false, optionalVariant = false } = {}) => form.getAll(`${prefix}_product`).map((productId) => {
           const item = { product_id: productId };
+            if (ranges && prefix === "buy") {
+              const readJson = (name) => { try { return JSON.parse(value(name) || "[]"); } catch { return []; } };
+              const product = byId(data.products, productId);
+              if (!product?.is_active || product.product_kind !== "standard") throw new Error("Un producto de compra ya no está disponible.");
+              const anyVariants = value(`buy_any_variants_${productId}`) !== "false";
+              const variantIds = readJson(`buy_variants_${productId}`);
+              const allowAddons = value(`buy_allow_addons_${productId}`) === "true";
+              const addonIds = readJson(`buy_addons_${productId}`);
+              item.min_quantity = Number(value(`buy_min_${productId}`));
+              item.max_quantity = Number(value(`buy_max_${productId}`));
+              item.any_variants = anyVariants;
+              if (!anyVariants) {
+                if (!variantIds.length) throw new Error("Selecciona al menos una variante o activa Cualquier variante.");
+                const activeVariantIds = new Set(data.variants.filter((variant) => variant.product_id === productId && variant.is_active).map((variant) => variant.id));
+                if (variantIds.some((id) => !activeVariantIds.has(id))) throw new Error("Una variante seleccionada ya no está disponible para este producto.");
+                item.variant_ids = variantIds;
+              }
+              item.allow_addons = allowAddons;
+              if (!Number.isInteger(item.min_quantity) || !Number.isInteger(item.max_quantity) || item.min_quantity < 1 || item.max_quantity < item.min_quantity || item.max_quantity > 15) throw new Error("Mín y Máx deben ser cantidades enteras entre 1 y 15; Máx debe ser igual o mayor que Mín.");
+              if (allowAddons) {
+                if (!catalogFeatureEnabled("catalog_addons_enabled")) throw new Error("Activa Agregados para permitirlos en esta condición.");
+                const availableAddonIds = new Set(data.productAddons.filter((link) => link.product_id === productId).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active).map((addon) => addon.id));
+                if (!addonIds.length || addonIds.some((id) => !availableAddonIds.has(id))) throw new Error("Elige agregados activos vinculados a este producto.");
+              } else if (addonIds.length) throw new Error("Desactiva Permitir agregados o selecciona una configuración válida.");
+              item.addons = allowAddons ? addonIds.map((addon_id) => ({ addon_id, min_quantity: 1, max_quantity: 10000, quantity: 1 })) : [];
+              return item;
+            }
           const variantId = value(`${prefix}_variant_${productId}`);
           if (variantId) item.variant_id = variantId; else if (!optionalVariant) throw new Error("Elige una variante para cada producto de la tupla.");
+          if (prefix !== "buy") {
+            const selectedVariant = byId(data.variants, variantId);
+            if (!selectedVariant?.is_active || selectedVariant.product_id !== productId) throw new Error("Elige una variante activa del producto seleccionado.");
+          }
           if (ranges) { item.min_quantity = Number(value(`${prefix}_min_${productId}`)); item.max_quantity = Number(value(`${prefix}_max_${productId}`)); }
           else item.quantity = Number(value(`${prefix}_qty_${productId}`));
-          if ((ranges && (item.min_quantity < 1 || item.max_quantity < item.min_quantity)) || (!ranges && item.quantity < 1)) throw new Error("Revisa las cantidades de productos seleccionadas.");
+          if ((ranges && (item.min_quantity < 1 || item.max_quantity < item.min_quantity || item.max_quantity > 15)) || (!ranges && (item.quantity < 1 || item.quantity > 15))) throw new Error("Cada producto admite entre 1 y 15 unidades; revisa las cantidades seleccionadas.");
           const addonIds = form.getAll(`${prefix}_addon_${productId}`);
+          if (addonIds.length) {
+            const linked = new Set(data.productAddons.filter((link) => link.product_id === productId).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active).map((addon) => addon.id));
+            if (!catalogFeatureEnabled("catalog_addons_enabled") || addonIds.some((id) => !linked.has(id))) throw new Error("Un agregado de la tupla ya no está disponible para este producto.");
+          }
           if (addonIds.length) item.addons = addonIds.map((addon_id) => ({ addon_id, min_quantity: 1, max_quantity: 10000, quantity: 1 }));
           return item;
         });
@@ -3094,21 +3766,37 @@ export default function createOrderFlow({
           let primary;
           if (builder.primary === "cartwide") {
             const { trigger, valid } = cartwideTrigger(value("cart_threshold"));
-            primary = { type: "cartwide", threshold: trigger, discount: { type: "amount", value: parsePromotionAmount(value("cart_discount_value")) } };
+          primary = { type: "cartwide", condition_enabled: builder.primaryCondition, threshold: trigger, discount: { type: "amount", value: parsePromotionAmount(value("cart_discount_value")) } };
             if (!valid || !Number.isFinite(primary.discount.value) || primary.discount.value <= 0 || primary.discount.value > 800) throw new Error("Revisa el monto gatillo y el descuento fijo.");
           } else if (builder.primary === "fixed_bundle") {
             const items = selectedItems("fixed"); if (!items.length) throw new Error("Selecciona al menos un producto para la tupla.");
+            if (items.reduce((sum, item) => sum + item.quantity, 0) > 35) throw new Error("Una tupla admite como máximo 35 unidades en total.");
             primary = { type: "fixed_bundle", items, price: Number(value("fixed_price")) }; if (primary.price < 0) throw new Error("El precio final de la tupla no puede ser negativo.");
           } else {
-            const buy = selectedItems("buy", { ranges: true, optionalVariant: true }); if (!buy.length) throw new Error("Selecciona al menos un producto en Compra.");
+            const buy = selectedItems("buy", { ranges: true, optionalVariant: true });
             const get = { type: builder.get };
-            if (builder.get === "bundle") { get.items = selectedItems("get"); if (!get.items.length) throw new Error("Selecciona al menos un producto en Recibe."); get.price = Number(value("get_price")); if (get.price < 0) throw new Error("El precio especial no puede ser negativo."); }
+            if (builder.get === "bundle") { get.items = selectedItems("get"); if (!get.items.length) throw new Error("Selecciona al menos un producto en Recibe."); if (get.items.reduce((sum, item) => sum + item.quantity, 0) > 35) throw new Error("Una tupla admite como máximo 35 unidades en total."); get.price = Number(value("get_price")); if (get.price < 0) throw new Error("El precio especial no puede ser negativo."); }
             if (builder.get === "discount_all") { get.discount_type = value("all_discount_type"); get.value = Number(value("all_discount_value")); get.include_addons = form.has("all_include_addons"); if (get.value <= 0 || (get.discount_type === "percent" && get.value > 100)) throw new Error("Revisa el valor del descuento global."); }
             if (builder.get === "discount_each") {
-              get.items = form.getAll("each_product").map((product_id) => ({ product_id, variant_id: value(`each_variant_${product_id}`) || null, discount_type: value(`each_type_${product_id}`), value: Number(value(`each_value_${product_id}`)), addons: form.getAll(`each_addon_${product_id}`).map((addon_id) => ({ addon_id })) }));
-              if (!get.items.length || get.items.some((item) => item.value <= 0 || (item.discount_type === "percent" && item.value > 100))) throw new Error("Selecciona productos y define un descuento válido para cada uno.");
+              const product_id = value("each_product");
+              const product = byId(data.products, product_id);
+              const any_variants = form.getAll("each_any_variants").includes("true");
+              const variant_ids = form.getAll("each_variant_ids");
+              const allow_addons = value("each_allow_addons") === "true";
+              const addon_ids = form.getAll("each_addon_ids");
+              const activeVariants = new Set(data.variants.filter((variant) => variant.product_id === product_id && variant.is_active).map((variant) => variant.id));
+              const activeAddons = new Set(data.productAddons.filter((link) => link.product_id === product_id).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active).map((addon) => addon.id));
+              get = { type: "discount_each", product_id, any_variants, variant_ids: any_variants ? [] : variant_ids, allow_addons, addons: allow_addons ? addon_ids.map((addon_id) => ({ addon_id })) : [], discount_type: value("each_type"), value: Number(value("each_value")) };
+              if (!product?.is_active || product.product_kind !== "standard" || !activeVariants.size || (!any_variants && (!variant_ids.length || variant_ids.some((id) => !activeVariants.has(id)))) || (allow_addons && (!catalogFeatureEnabled("catalog_addons_enabled") || !addon_ids.length || addon_ids.some((id) => !activeAddons.has(id)))) || get.value <= 0 || get.value > 800 || (get.discount_type === "percent" && get.value > 100)) throw new Error("Elige un producto con variantes activas, completa sus variantes y agregados permitidos, y define un descuento válido.");
             }
-            primary = { type: "bcgc", buy, get };
+            const buyCategories = form.getAll("buy_category");
+            const buyTags = form.getAll("buy_tag");
+            const buyGroups = form.getAll("buy_group");
+            if (buyCategories.some((id) => !data.categories.some((category) => category.id === id))) throw new Error("Una categoría seleccionada ya no está disponible.");
+            if (buyTags.some((id) => !data.tags.some((tag) => tag.id === id))) throw new Error("Una etiqueta seleccionada ya no está disponible.");
+            if (buyGroups.length && (!catalogFeatureEnabled("catalog_category_groups_enabled") || buyGroups.some((id) => !data.groups.includes(id)))) throw new Error("Los grupos de categorías cambiaron o se desactivaron. Revisa esa pestaña antes de guardar.");
+            if (builder.primaryCondition && !buy.length && !buyCategories.length && !buyTags.length && !buyGroups.length) throw new Error("Añade al menos una alternativa de Compra cierta.");
+            primary = { type: "bcgc", condition_enabled: builder.primaryCondition, buy, buy_categories: buyCategories, buy_tags: buyTags, buy_groups: buyGroups, get };
           }
           const name = value("name"); const note = value("note"); const maxClaims = Number(value("max_claims"));
           if (!name || maxClaims < 1 || maxClaims > 5) throw new Error("Completa el nombre y elige un máximo de usos entre 1 y 5.");
@@ -4087,19 +4775,35 @@ export default function createOrderFlow({
     if (conditions.some((condition) => condition.type === "location" && !data.locations.some((location) => location.id === condition.location_id))) return "Sede requerida ya no disponible";
     const productIds = new Set();
     const addonIds = new Set();
+    const categoryIds = new Set();
+    const tagIds = new Set();
+    const groupIds = new Set();
     const primary = promo.rule?.primary || {};
-    const referenced = primary.type === "fixed_bundle" ? primary.items || []
-      : primary.type === "bcgc" ? [...(primary.buy || []), ...(primary.get?.type === "bundle" ? primary.get.items || [] : primary.get?.type === "discount_each" ? primary.get.items || [] : [])] : [];
+      const referenced = primary.type === "fixed_bundle" ? primary.items || []
+      : primary.type === "bcgc" ? [...(primary.buy || []), ...(primary.get?.type === "bundle" ? primary.get.items || [] : primary.get?.type === "discount_each" ? [primary.get] : [])] : [];
     for (const item of referenced) {
       if (item.product_id) productIds.add(item.product_id);
       for (const addon of item.addons || []) addonIds.add(addon.addon_id);
+      for (const variantId of item.variant_ids || []) if (!byId(data.variants, variantId)?.is_active || byId(data.variants, variantId)?.product_id !== item.product_id) return "Variante de la regla ya no disponible";
     }
+    (primary.buy_categories || []).forEach((id) => categoryIds.add(id));
+    (primary.buy_tags || []).forEach((id) => tagIds.add(id));
+    (primary.buy_groups || []).forEach((id) => groupIds.add(id));
     if ([...productIds].some((id) => {
       const product = byId(data.products, id);
       return !product || !product.is_active || product.product_kind !== "standard";
     })) return "Producto de la regla ya no disponible";
+    if (primary.type === "bcgc" && primary.get?.type === "discount_each") {
+      const target = primary.get;
+      if (!promoVariants(target.product_id).length) return "El producto de precio especial ya no tiene variantes activas";
+      if (target.allow_addons && (!catalogFeatureEnabled("catalog_addons_enabled") || (target.addons || []).some((entry) => !data.addons.some((addon) => addon.id === entry.addon_id && addon.is_active) || !data.productAddons.some((link) => link.product_id === target.product_id && link.addon_id === entry.addon_id)))) return "Un agregado del producto de precio especial ya no está disponible";
+    }
+    if ([...categoryIds].some((id) => !data.categories.some((category) => category.id === id))) return "Categoría requerida ya no disponible";
+    if ([...tagIds].some((id) => !data.tags.some((tag) => tag.id === id))) return "Etiqueta requerida ya no disponible";
+    if (groupIds.size && !catalogFeatureEnabled("catalog_category_groups_enabled")) return "groups_disabled";
+    if ([...groupIds].some((id) => !data.groups.includes(id) || !data.categories.some((category) => category.id === id))) return "Grupo de categorías requerido ya no disponible";
     const referencedItems = primary.type === "fixed_bundle" ? primary.items || []
-      : primary.type === "bcgc" ? [...(primary.buy || []), ...(primary.get?.type === "bundle" || primary.get?.type === "discount_each" ? primary.get.items || [] : [])] : [];
+      : primary.type === "bcgc" ? [...(primary.buy || []), ...(primary.get?.type === "bundle" ? primary.get.items || [] : primary.get?.type === "discount_each" ? [primary.get] : [])] : [];
     if (referencedItems.some((item) => item.variant_id && (!byId(data.variants, item.variant_id)?.is_active || byId(data.variants, item.variant_id)?.product_id !== item.product_id))) return "Variante de la regla ya no disponible";
     if (addonIds.size && !catalogFeatureEnabled("catalog_addons_enabled")) return "Agregados desactivados";
     if ([...addonIds].some((id) => !byId(data.addons, id)?.is_active)) return "Agregado de la regla ya no disponible";
@@ -4117,7 +4821,7 @@ export default function createOrderFlow({
       const addonChoices = catalogFeatureEnabled("catalog_addons_enabled")
         ? data.productAddons.filter((link) => link.product_id === product.id).map((link) => byId(data.addons, link.addon_id)).filter((addon) => addon?.is_active)
         : [];
-      return `<div class="promotion-product-config" data-promo-product-row="${prefix}" data-product-id="${esc(product.id)}"><label class="promotion-product-pick"><input type="checkbox" name="${prefix}_product" value="${esc(product.id)}"><span>${esc(product.name)}</span></label><select name="${prefix}_variant_${esc(product.id)}" aria-label="Variante de ${esc(product.name)}"><option value="">${prefix === "condition" || prefix === "buy" ? "Cualquier variante" : "Elige variante"}</option>${variants.map((variant) => `<option value="${esc(variant.id)}">${esc(variant.name)} · ${money(variant.price)}</option>`).join("")}</select>${ranges ? `<label>Mín<input type="number" name="${prefix}_min_${esc(product.id)}" min="1" max="10000" value="1"></label><label>Máx<input type="number" name="${prefix}_max_${esc(product.id)}" min="1" max="10000" value="3"></label>` : `<label>Cant.<input type="number" name="${prefix}_qty_${esc(product.id)}" min="1" max="10000" value="1"></label>`}${addons && addonChoices.length ? `<details class="promotion-addon-picks"><summary>Agregados permitidos</summary>${addonChoices.map((addon) => `<label><input type="checkbox" name="${prefix}_addon_${esc(product.id)}" value="${esc(addon.id)}">${esc(addon.name)}</label>`).join("")}</details>` : ""}</div>`;
+          return `<div class="promotion-product-config" data-promo-product-row="${prefix}" data-product-id="${esc(product.id)}"><label class="promotion-product-pick"><input type="checkbox" name="${prefix}_product" value="${esc(product.id)}"><span>${esc(product.name)}</span></label><select name="${prefix}_variant_${esc(product.id)}" aria-label="Variante de ${esc(product.name)}"><option value="">${prefix === "condition" || prefix === "buy" ? "Cualquier variante" : "Elige variante"}</option>${variants.map((variant) => `<option value="${esc(variant.id)}">${esc(variant.name)} · ${money(variant.price)}</option>`).join("")}</select>${ranges ? `<label>Mín<input type="number" name="${prefix}_min_${esc(product.id)}" min="1" max="15" value="1"></label><label>Máx<input type="number" name="${prefix}_max_${esc(product.id)}" min="1" max="15" value="3"></label>` : `<label>Cant.<input type="number" name="${prefix}_qty_${esc(product.id)}" min="1" max="15" value="1"></label>`}${addons && addonChoices.length ? `<details class="promotion-addon-picks"><summary>Agregados permitidos</summary>${addonChoices.map((addon) => `<label><input type="checkbox" name="${prefix}_addon_${esc(product.id)}" value="${esc(addon.id)}">${esc(addon.name)}</label>`).join("")}</details>` : ""}</div>`;
     }).join("") || '<p class="meta">Crea productos antes de configurar esta promoción.</p>';
   }
 
@@ -4146,12 +4850,57 @@ export default function createOrderFlow({
     return ({
       coupon_invalidated: "el cupón requerido no está disponible",
       product_invalidated: "un producto o variante requerido ya no está disponible",
+      category_invalidated: "una categoría requerida ya no está disponible",
+      tag_invalidated: "una etiqueta requerida ya no está disponible",
+      groups_disabled: "los grupos de categorías están desactivados",
+      group_invalidated: "un grupo de categorías requerido ya no está disponible",
       addon_invalidated: "un agregado requerido ya no está disponible",
       addons_disabled: "los agregados requeridos están desactivados",
       location_invalidated: "una sede requerida ya no está activa",
       promotion_missing: "la promoción ya no existe",
       promotion_rule_invalid: "la regla guardada no es válida",
     })[reason] || String(reason || "una dependencia dejó de estar disponible").replaceAll("_", " ");
+  }
+
+  function promotionInvalidationHint(promo, reason) {
+    if (["groups_disabled", "addons_disabled"].includes(reason))
+      return "Puede recuperarse al volver a activar esa función del catálogo.";
+    if (reason === "coupon_invalidated") {
+      const coupon = (promo.rule?.conditions || [])
+        .filter((condition) => condition.type === "coupon")
+        .map((condition) => data.promotionCodes.find((code) => code.id === condition.code_id))
+        .find(Boolean);
+      if (coupon && coupon.active === false && Date.parse(coupon.ends_at) > Date.now())
+        return "Puede recuperarse al reactivar el código antes de su caducidad.";
+      return "El código fue eliminado o caducó. Esta promoción no se puede reparar; elimínala y crea otra si aún la necesitas.";
+    }
+    const primary = promo.rule?.primary || {};
+    const items = primary.type === "fixed_bundle" ? [...(primary.items || [])]
+      : primary.type === "bcgc" ? [...(primary.buy || []), ...(primary.get?.type === "bundle" ? primary.get.items || [] : [])]
+      : [];
+    if (primary.type === "bcgc" && primary.get?.type === "discount_each") items.push(primary.get);
+    if (reason === "product_invalidated") {
+      const missingProduct = items.some((item) => !byId(data.products, item.product_id));
+      const missingVariant = items.some((item) => [item.variant_id, ...(item.variant_ids || [])].filter(Boolean).some((id) => !byId(data.variants, id)));
+      return missingProduct || missingVariant
+        ? "Se eliminó un producto o variante requerido. Esta promoción no se puede reparar; elimínala y crea otra si aún la necesitas."
+        : "Puede recuperarse al volver a activar el producto o sus variantes requeridas.";
+    }
+    if (reason === "addon_invalidated") {
+      const addonRefs = [...items.flatMap((item) => item.addons || []), ...(primary.get?.type === "discount_each" ? primary.get.addons || [] : [])];
+      return addonRefs.some((entry) => !byId(data.addons, entry.addon_id))
+        ? "Se eliminó un agregado requerido. Esta promoción no se puede reparar; elimínala y crea otra si aún la necesitas."
+        : "Puede recuperarse al volver a activar o vincular el agregado requerido.";
+    }
+    if (reason === "location_invalidated") {
+      const locationId = (promo.rule?.conditions || []).find((condition) => condition.type === "location")?.location_id;
+      return byId(data.allLocations, locationId)
+        ? "Puede recuperarse al volver a activar la sede requerida."
+        : "Se eliminó la sede requerida. Esta promoción no se puede reparar; elimínala y crea otra si aún la necesitas.";
+    }
+    if (["category_invalidated", "tag_invalidated", "group_invalidated", "promotion_missing"].includes(reason))
+      return "Se eliminó una dependencia requerida. Esta promoción no se puede reparar; elimínala y crea otra si aún la necesitas.";
+    return "La regla no se puede aplicar en su estado actual. Revísala antes de volver a usarla.";
   }
 
   function promotionDetailLines(promo) {
@@ -4165,9 +4914,11 @@ export default function createOrderFlow({
     const itemText = (item) => {
       const name = productNames[item.product_id] || byId(data.products, item.product_id)?.name || `Producto ${String(item.product_id || "").slice(0, 8)}`;
       const variant = item.variant_id ? variantNames[item.variant_id] || byId(data.variants, item.variant_id)?.name || `variante ${String(item.variant_id).slice(0, 8)}` : "cualquier variante";
+      const selectedVariants = (item.variant_ids || []).map((id) => variantNames[id] || byId(data.variants, id)?.name || `variante ${String(id).slice(0, 8)}`);
       const qty = item.min_quantity != null ? `${item.min_quantity}–${item.max_quantity} unidades` : `${item.quantity || 1} unidad(es)`;
       const addons = (item.addons || []).map((addon) => addonNames[addon.addon_id] || byId(data.addons, addon.addon_id)?.name || `agregado ${String(addon.addon_id).slice(0, 8)}`);
-      return `${name} · ${variant} · ${qty}${addons.length ? ` · Agregados: ${addons.join(", ")}` : ""}`;
+      const variantText = selectedVariants.length ? selectedVariants.join(", ") : variant;
+      return `${name} · ${variantText} · ${qty}${addons.length ? ` · Agregados permitidos: ${addons.join(", ")}` : item.allow_addons === false ? " · Sin agregados" : ""}`;
     };
     const conditions = (rule.conditions || []).map((condition) => {
       if (condition.type === "arbitrary") return "Autorización arbitraria: no requiere otras condiciones; al aplicarla exige contraseña de Admin.";
@@ -4184,40 +4935,61 @@ export default function createOrderFlow({
     let primaryLines = [];
     let consequence = "";
     if (primary.type === "cartwide") {
-      primaryTitle = "Monto gatillo del carrito";
-      const trigger = Number(primary.threshold ?? primary.min_total ?? 0);
-      primaryLines = [`Cada múltiplo de ${money(trigger)} alcanzado en el pedido habilita un reclamo; el excedente cuenta para el siguiente.`];
+      if (primary.condition_enabled !== false) {
+        primaryTitle = "Monto gatillo del carrito";
+        const trigger = Number(primary.threshold ?? primary.min_total ?? 0);
+        primaryLines = [`Cada múltiplo de ${money(trigger)} alcanzado en el pedido habilita un reclamo; el excedente cuenta para el siguiente.`];
+      }
       consequence = `Descuento fijo por uso: ${money(primary.discount?.value)}.`;
     } else if (primary.type === "fixed_bundle") {
       primaryTitle = "Tupla específica de productos";
       primaryLines = (primary.items || []).map(itemText);
       consequence = `Precio final de la tupla: ${money(primary.price)}.`;
     } else if (primary.type === "bcgc") {
-      primaryTitle = "Compra ciertos ítems, recibe ciertos ítems";
-      primaryLines = (primary.buy || []).map((item) => `Compra: ${itemText(item)}`);
+      if (primary.condition_enabled !== false) {
+        primaryTitle = "Compra ciertos ítems, recibe ciertos ítems";
+        primaryLines = [
+          ...(primary.buy || []).map((item) => `OR · Producto: ${itemText(item)}`),
+          ...(primary.buy_categories || []).map((id) => `OR · Cualquier producto de la categoría ${snapshot.category_names?.[id] || byId(data.categories, id)?.name || "no disponible"}`),
+          ...(primary.buy_tags || []).map((id) => `OR · Cualquier producto con la etiqueta ${snapshot.tag_names?.[id] || byId(data.tags, id)?.name || "no disponible"}`),
+          ...(primary.buy_groups || []).map((id) => `OR · Cualquier producto del grupo ${snapshot.category_names?.[id] || byId(data.categories, id)?.name || "no disponible"}`),
+        ];
+      }
       const get = primary.get || {};
       if (get.type === "bundle") consequence = `Al cumplir la compra, recibe: ${(get.items || []).map(itemText).join("; ")}. Precio final: ${money(get.price)}.`;
       else if (get.type === "discount_all") consequence = `Descuento global a la compra: ${get.discount_type === "percent" ? `${get.value}%` : money(get.value)}${get.include_addons ? ", incluye agregados" : ""}.`;
-      else consequence = `Descuentos por producto: ${(get.items || []).map((item) => `${itemText(item)} · ${item.discount_type === "percent" ? `${item.value}%` : money(item.value)}${item.addons?.length ? " (incluye agregados seleccionados)" : ""}`).join("; ")}.`;
+      else if (get.type === "discount_each") consequence = `Al aplicar, el colaborador agrega manualmente ${itemText({ product_id: get.product_id, variant_ids: get.variant_ids, any_variants: get.any_variants, allow_addons: get.allow_addons, addons: get.addons })}; recibe ${get.discount_type === "percent" ? `${get.value}%` : `${money(get.value)} de descuento por unidad`}${get.allow_addons ? " con los agregados permitidos" : " sin agregados"}. Cada agregado cuenta como un uso.`;
     }
     return { rule, conditions, primaryTitle, primaryLines, consequence, snapshot };
   }
 
   function buildPromotionDetailSnapshot(name, note, rule, maxClaims) {
-    const snapshot = { name, note: note || "", rule: JSON.parse(JSON.stringify(rule)), max_claims_per_order: maxClaims, product_names: {}, variant_names: {}, addon_names: {}, code_names: {}, location_names: {} };
+    const snapshot = { name, note: note || "", rule: JSON.parse(JSON.stringify(rule)), max_claims_per_order: maxClaims, product_names: {}, variant_names: {}, addon_names: {}, category_names: {}, tag_names: {}, code_names: {}, location_names: {} };
     const primary = rule.primary || {};
     const items = [
-      ...(primary.items || []), ...(primary.buy || []), ...(primary.get?.items || []),
+      ...(primary.items || []), ...(primary.buy || []), ...(primary.get?.items || []), ...(primary.get?.type === "discount_each" ? [primary.get] : []),
     ];
     for (const item of items) {
       const product = byId(data.products, item.product_id);
       if (product) snapshot.product_names[item.product_id] = product.name;
       const variant = item.variant_id ? byId(data.variants, item.variant_id) : null;
       if (variant) snapshot.variant_names[item.variant_id] = variant.name;
+      for (const variantId of item.variant_ids || []) {
+        const selectedVariant = byId(data.variants, variantId);
+        if (selectedVariant) snapshot.variant_names[variantId] = selectedVariant.name;
+      }
       for (const addon of item.addons || []) {
         const record = byId(data.addons, addon.addon_id);
         if (record) snapshot.addon_names[addon.addon_id] = record.name;
       }
+    }
+    for (const id of [...(primary.buy_categories || []), ...(primary.buy_groups || [])]) {
+      const category = byId(data.categories, id);
+      if (category) snapshot.category_names[id] = category.name;
+    }
+    for (const id of primary.buy_tags || []) {
+      const tag = byId(data.tags, id);
+      if (tag) snapshot.tag_names[id] = tag.name;
     }
     for (const condition of rule.conditions || []) {
       if (condition.type === "coupon") {
@@ -4238,7 +5010,7 @@ export default function createOrderFlow({
     const { conditions, primaryTitle, primaryLines, consequence, snapshot } = promotionDetailLines(promo);
     const d = document.createElement("dialog");
     d.className = "password-dialog entity-dialog promotion-detail-dialog";
-    const reasonLine = invalidReason ? `<p class="promotion-invalid-notice">Promoción invalidada: ${esc(promotionInvalidLabel(invalidReason))}. No se puede aplicar.</p>` : "";
+    const reasonLine = invalidReason ? `<p class="promotion-invalid-notice">Promoción invalidada: ${esc(promotionInvalidLabel(invalidReason))}. No se puede aplicar. ${esc(promotionInvalidationHint(promo, invalidReason))}</p>` : "";
     d.innerHTML = `<div class="promotion-detail-header"><div><div class="panel-title">${esc(snapshot.name || promo.name)}</div>${orderContext ? '<p class="meta">Detalle de la promoción disponible para este pedido.</p>' : ""}</div><button type="button" class="icon" data-close-promotion-detail aria-label="Cerrar detalle">×</button></div>${reasonLine}<section class="promotion-detail-section"><h3>Condiciones</h3>${conditions.length ? `<ul>${conditions.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : '<p class="meta">Esta promoción no añade condiciones secundarias.</p>'}${primaryTitle ? `<h4>${esc(primaryTitle)}</h4>${primaryLines.length ? `<ul>${primaryLines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}` : ""}</section><section class="promotion-detail-section"><h3>Consecuencia</h3><p>${esc(consequence || "No hay una consecuencia disponible en la regla guardada.")}</p></section><section class="promotion-detail-section"><h3>Máximo por pedido</h3><p>${Number(snapshot.max_claims_per_order || promo.max_claims_per_order)} ${Number(snapshot.max_claims_per_order || promo.max_claims_per_order) === 1 ? "uso" : "usos"}</p></section><section class="promotion-detail-section"><h3>Aclaraciones para el equipo</h3><p>${esc(snapshot.note || promo.note || "No hay aclaraciones puntuales")}</p></section><div class="dialog-actions"><button type="button" class="btn secondary" data-close-promotion-detail>Cerrar</button></div>`;
     d.querySelectorAll("[data-close-promotion-detail]").forEach((button) => button.onclick = () => d.close());
     document.body.append(d);

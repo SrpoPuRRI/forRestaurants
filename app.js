@@ -12,9 +12,9 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261224-order-schedule-rpc-v56";
-import createStatistics from "./statistics.js?v=20261223-paid-tax-summary-v1";
-import createCashier from "./cashier.js?v=20261224-order-shift-cash-promo-v49";
+import createOrderFlow from "./order-flow.js?v=20261224-promo-dependency-safety-v1";
+import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
+import createCashier from "./cashier.js?v=20261224-cash-location-date-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261218-account-create-fix";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
@@ -562,6 +562,7 @@ const statistics = createStatistics({
   limaToday,
   formatDateShort,
   formatDateLong,
+  canSeeCashOperations: () => hasWorkspaceAccess("orders"),
 });
 const appearance = createAppearance({ state: s, supabase });
 const restaurantSettings = createRestaurantSettings({

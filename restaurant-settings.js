@@ -2585,8 +2585,12 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       }
       input.checked = requested;
       state.restaurantSettings = { ...(state.restaurantSettings || {}), [settingKey]: requested };
+      window.dispatchEvent(new CustomEvent("bnw:catalog-settings-changed", {
+        detail: { settingKey, enabled: requested },
+      }));
       if (settingKey === "catalog_addons_enabled") refreshAddonRankingAvailability();
       syncSaveButton();
+      render();
       toast(requested
         ? `${settingKey === "catalog_addons_enabled" ? "Agregados" : "Promociones"} activados.`
         : `${settingKey === "catalog_addons_enabled" ? "Agregados" : "Promociones"} desactivados.`);

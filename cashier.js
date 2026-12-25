@@ -10,6 +10,11 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     transactionsLoaded: false,
     transactionsLocationId: "",
     locationId: "",
+    activityDate: "",
+    availableDates: [],
+    locationStates: [],
+    locationStatesError: "",
+    loadingStates: false,
   };
 
   const locations = () => Array.isArray(getLocations()) ? getLocations() : [];
@@ -24,6 +29,15 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       dateStyle: "short",
       timeStyle: "medium",
     }).format(new Date(value));
+  }
+
+  function todayLima() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  }
+
+  function formatCashDate(value = data.activityDate || todayLima()) {
+    if (!value) return "Hoy";
+    return new Intl.DateTimeFormat("es-PE", { timeZone: "UTC", dateStyle: "full" }).format(new Date(`${value}T00:00:00Z`));
   }
 
   function cajaIcon() {
@@ -42,15 +56,19 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   function render() {
     const session = data.session || { is_open: false };
     const isOpen = Boolean(session.is_open);
-    const locationControl = state.roleKey === "admin"
-      ? `<label class="cash-location-select"><span>Sede</span><select id="cash-location-select">${locations().map((location) => `<option value="${esc(location.id)}" ${location.id === selectedLocationId() ? "selected" : ""}>${esc(location.name)}</option>`).join("")}</select></label>`
+    const isAdmin = state.roleKey === "admin" || state.role === "Administrador";
+    const locationControl = isAdmin
+      ? `<label class="cash-location-select"><span>Sede</span><select id="cash-location-select">${locations().map((location) => { const current = data.locationStates.find((row) => row.location_id === location.id); const status = current?.cash_is_open ? " · Caja abierta" : current?.shift_running ? " · Turno activo, caja cerrada" : " · Sin turno"; return `<option value="${esc(location.id)}" ${location.id === selectedLocationId() ? "selected" : ""}>${esc(location.name + status)}</option>`; }).join("")}</select></label>`
       : `<span class="cash-location-label">${esc(session.location_name || state.site || "Sede")}</span>`;
+    const dateControl = isAdmin
+      ? `<button type="button" class="cash-date-trigger" id="cash-open-date" aria-label="Elegir fecha de transacciones"><span>Fecha</span><strong>${esc(formatCashDate())}</strong><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17"/></svg></button>`
+      : `<span class="cash-date-label">${esc(formatCashDate(todayLima()))}</span>`;
     return `<section class="cash-page">
       <section class="cash-overview ${isOpen ? "is-open" : "is-closed"}">
         <div class="cash-overview-name"><strong>Caja</strong>${locationControl}<span class="cash-state-pill">${isOpen ? `ABIERTA · TURNO ${Number(session.shift_number) || 1}` : "CAJA CERRADA"}</span></div>
-        ${isOpen ? `<div class="cash-summary"><article><span>Abierto por</span><strong>${esc(session.opened_by || "—")}</strong></article><article><span>Abierta el</span><strong>${esc(formatTimestamp(session.opened_at))}</strong></article><article><span>Monto al iniciar</span><strong>${money(session.opening_amount)}</strong></article><article><span>Pedidos pagados</span><strong>${money(session.sales_total)}</strong></article><article><span>Movimientos netos</span><strong>${money(session.net_movements)}</strong></article><article><span>Efectivo esperado</span><strong>${money(session.cash_balance)}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>` : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
+        ${isOpen ? `<div class="cash-summary"><article><span>Total entre todos los métodos</span><strong>${money(session.sales_total)}</strong></article><article><span>Inicio de caja</span><strong>${esc(formatTimestamp(session.opened_at))}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>` : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
       </section>
-      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">Transacciones</div><div class="meta">Movimientos de esta sede y cobros automáticos compartidos con ella.</div></div><div class="cash-transaction-actions"><span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn primary" id="create-cash-transaction" ${!isOpen || data.busy ? "disabled" : ""}>Registrar transacción</button></div></div>
+      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">Transacciones</div><div class="meta">Movimientos de ${esc(locations().find((location) => location.id === selectedLocationId())?.name || state.site || "esta sede")}.</div></div><div class="cash-transaction-actions">${dateControl}<span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn primary" id="create-cash-transaction" ${!isOpen || data.busy ? "disabled" : ""}>Registrar transacción</button></div></div>
         <div class="cash-table-wrap"><table class="cash-transactions-table"><thead><tr><th>Fecha y hora</th><th>Tipo</th><th>Detalle</th><th>Sede</th><th>Pedido</th><th>Registrado por</th><th class="numeric">Importe</th></tr></thead><tbody id="cash-transactions-body">${renderRows()}</tbody></table></div>
       </section>
     </section>`;
@@ -128,9 +146,11 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     data.transactionError = "";
     updateTransactionDom();
     try {
-      const { data: rows, error } = await supabase.rpc("list_cash_transactions", {
+      const selectedDate = state.roleKey === "admin" || state.role === "Administrador" ? (data.activityDate || todayLima()) : todayLima();
+      const { data: rows, error } = await supabase.rpc("list_cash_transactions_for_date", {
         p_location_id: requestedLocationId || null,
-        p_limit: 100,
+        p_activity_date: selectedDate,
+        p_limit: 500,
       });
       if (error) throw error;
       if (selectedLocationId() === requestedLocationId) {
@@ -144,6 +164,74 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       updateTransactionDom();
       if (!data.transactionsLoaded && state.page === "cash") loadTransactions(true);
     }
+  }
+
+  async function loadLocationStates() {
+    if (!supabase || data.loadingStates) return;
+    data.loadingStates = true;
+    try {
+      const { data: rows, error } = await supabase.rpc("list_cash_location_states", { p_location_id: null });
+      if (error) throw error;
+      data.locationStates = Array.isArray(rows) ? rows : [];
+      data.locationStatesError = "";
+    } catch (error) {
+      data.locationStates = [];
+      data.locationStatesError = explainCashError(error);
+    } finally {
+      data.loadingStates = false;
+    }
+  }
+
+  function openDateDialog() {
+    if (state.roleKey !== "admin" && state.role !== "Administrador") return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog stats-dialog stats-date-dialog cash-date-dialog";
+    let selected = data.activityDate || todayLima();
+    let month = selected.slice(0, 7);
+    const draw = () => {
+      const [year, monthNumber] = month.split("-").map(Number);
+      const first = new Date(Date.UTC(year, monthNumber - 1, 1));
+      const count = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+      const offset = (first.getUTCDay() + 6) % 7;
+      const week = ["L", "M", "X", "J", "V", "S", "D"].map((day) => `<span class="calendar-weekday">${day}</span>`).join("");
+      let cells = Array.from({ length: offset }, () => '<span class="calendar-blank"></span>').join("");
+      for (let day = 1; day <= count; day += 1) {
+        const value = `${year}-${String(monthNumber).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const available = data.availableDates.includes(value);
+        cells += `<button type="button" class="calendar-day ${available ? "is-available" : "is-unavailable"} ${selected === value ? "selected" : ""}" data-cash-date="${value}" ${available ? "" : "disabled"}>${day}</button>`;
+      }
+      const label = new Intl.DateTimeFormat("es-PE", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
+      dialog.innerHTML = `<div class="stats-dialog-head"><div><div class="panel-title">Elegir fecha de Caja</div><div class="meta">Solo aparecen fechas con movimientos de esta sede.</div></div><button type="button" class="dialog-close" data-cash-date-close aria-label="Cerrar">×</button></div><div class="stats-calendar"><div class="calendar-top"><button type="button" class="icon" data-cash-month="-1" aria-label="Mes anterior">‹</button><strong>${esc(label)}</strong><button type="button" class="icon" data-cash-month="1" aria-label="Mes siguiente">›</button></div><div class="calendar-grid">${week}${cells}</div><div class="calendar-selection">${esc(formatCashDate(selected))}</div><div class="calendar-legend"><span><i class="unavailable"></i>Sin movimientos</span><span><i class="available"></i>Con movimientos</span><span><i class="chosen"></i>Seleccionada</span></div><div class="dialog-actions"><button type="button" class="btn secondary" data-cash-date-close>Cerrar</button><button type="button" class="btn primary" data-cash-date-save ${data.availableDates.includes(selected) ? "" : "disabled"}>Ver fecha</button></div></div>`;
+      dialog.querySelectorAll("[data-cash-date-close]").forEach((button) => button.addEventListener("click", () => dialog.close()));
+      dialog.querySelectorAll("[data-cash-month]").forEach((button) => button.addEventListener("click", () => {
+        const next = new Date(`${month}-01T00:00:00Z`);
+        next.setUTCMonth(next.getUTCMonth() + Number(button.dataset.cashMonth));
+        month = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+        draw();
+      }));
+      dialog.querySelectorAll("[data-cash-date]").forEach((button) => button.addEventListener("click", () => { selected = button.dataset.cashDate; draw(); }));
+      dialog.querySelector("[data-cash-date-save]")?.addEventListener("click", async () => {
+        if (!data.availableDates.includes(selected)) return;
+        data.activityDate = selected;
+        dialog.close();
+        data.transactionsLoaded = false;
+        await loadTransactions(true);
+        rerender();
+      });
+    };
+    draw();
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    dialog.addEventListener("close", () => dialog.remove());
+  }
+
+  async function loadAvailableDates() {
+    const locationId = selectedLocationId();
+    const { data: rows, error } = await supabase.rpc("list_cash_transaction_dates", { p_location_id: locationId || null });
+    if (error) throw error;
+    data.availableDates = (rows || []).map((row) => row.activity_date).filter(Boolean).sort();
+    const today = todayLima();
+    if (!data.activityDate) data.activityDate = data.availableDates.includes(today) ? today : (data.availableDates.at(-1) || today);
   }
 
   async function manualTransactionDialog() {
@@ -194,7 +282,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
           p_request_id: requestId,
         });
         if (createError) throw createError;
-        await Promise.all([refreshStatus(), loadTransactions(true)]);
+        await Promise.all([refreshStatus(), loadAvailableDates(), loadTransactions(true)]);
         d.close();
         toast("Transacción registrada.");
         rerender();
@@ -247,6 +335,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
           toast("Caja abierta.");
         }
         await refreshStatus();
+        await Promise.all([loadLocationStates(), loadAvailableDates()]);
         await loadTransactions(true);
         d.close();
         data.busy = false;
@@ -268,17 +357,16 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       const refreshVisibleCash = async () => {
         if (state.page !== "cash" || document.hidden) return;
         try {
-          const status = await refreshStatus();
-          if (status._changed) {
-            await loadTransactions(true);
-            rerender();
-          }
+          const before = JSON.stringify([data.session, data.locationStates]);
+          await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]);
+          const status = { _changed: before !== JSON.stringify([data.session, data.locationStates]) };
+          if (status._changed) { await loadTransactions(true); rerender(); }
         } catch (error) {
           data.transactionError = explainCashError(error);
           rerender();
         }
       };
-      cashStatusTimer = window.setInterval(refreshVisibleCash, 60_000);
+      cashStatusTimer = window.setInterval(refreshVisibleCash, 15_000);
       document.addEventListener("visibilitychange", refreshVisibleCash);
     }
     if (!cashTransactionsTimer) {
@@ -291,26 +379,28 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     }
     document.querySelector("#cash-location-select")?.addEventListener("change", async (event) => {
       data.locationId = event.target.value;
+      data.activityDate = "";
       data.transactionsLoaded = false;
       data.transactionError = "";
-      try { await Promise.all([refreshStatus(), loadTransactions(true)]); }
+      try { await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]); await loadTransactions(true); }
       catch (error) { data.transactionError = explainCashError(error); }
       rerender();
     });
+    document.querySelector("#cash-open-date")?.addEventListener("click", () => openDateDialog());
     document.querySelector("#start-cash")?.addEventListener("click", () => dialog());
     document.querySelector("#close-cash")?.addEventListener("click", () => dialog({ closing: true }));
     document.querySelector("#create-cash-transaction")?.addEventListener("click", () => manualTransactionDialog());
     document.querySelector("#refresh-cash-transactions")?.addEventListener("click", async () => {
       const button = document.querySelector("#refresh-cash-transactions");
       if (button) button.disabled = true;
-      try { await Promise.all([refreshStatus(), loadTransactions(true)]); }
+      try { await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]); await loadTransactions(true); }
       catch (error) { data.transactionError = explainCashError(error); }
       finally { if (button) button.disabled = false; }
       rerender();
     });
-    Promise.all([refreshStatus().catch((error) => { data.transactionError = explainCashError(error); return { _changed: false }; }), loadTransactions()]).then(([status]) => {
-      if (state.page === "cash" && status?._changed) rerender();
-    });
+    Promise.all([refreshStatus().catch((error) => { data.transactionError = explainCashError(error); return { _changed: false }; }), loadLocationStates(), loadAvailableDates().catch((error) => { data.transactionError = explainCashError(error); })])
+      .then(() => loadTransactions(true))
+      .then(() => { if (state.page === "cash") rerender(); });
   }
 
   function prepareLocation() {
@@ -334,6 +424,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     data.transactionError = "";
     data.transactionsLoaded = false;
     data.transactionsLocationId = "";
+    data.activityDate = "";
+    data.availableDates = [];
+    data.locationStates = [];
+    data.locationStatesError = "";
   }
 
   return { headerButton, render, bind, reset, ensureOpen, refreshStatus, prepareLocation };
