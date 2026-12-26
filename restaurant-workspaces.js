@@ -1,4 +1,4 @@
-import { mountDeliveryAddressEditor, readDeliveryAddressReference, writeDeliveryAddressReference } from "./delivery-address.js?v=20261224-maps-address-v1";
+import { mountDeliveryAddressEditor, readDeliveryAddressReference, writeDeliveryAddressReference } from "./delivery-address.js?v=20261224-geoapify-v1";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "" };
@@ -357,7 +357,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       editor.innerHTML = `<form class="delivery-task-form"><div class="panel-title">${escText(labels[index])}</div>
         ${index === 0 ? field("customer_name","Nombre del cliente",120,"Nombre y apellido") + field("customer_phone","Teléfono",40,"Número de contacto") : ""}
         ${index === 1 ? `<section class="delivery-address-editor" data-address-editor>
-          <label class="dialog-label">Buscar en Google Maps<input type="search" data-address-search placeholder="Calle, número o lugar" autocomplete="off"></label>
+          <label class="dialog-label">Buscar dirección<input type="search" data-address-search placeholder="Calle, número o lugar" autocomplete="off"></label>
           <div class="delivery-address-results" data-address-results hidden></div>
           <div class="delivery-map-frame"><div class="delivery-map" data-address-map></div><svg class="delivery-map-pin" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 1a11 11 0 0 0-11 11c0 8 11 19 11 19s11-11 11-19A11 11 0 0 0 12 1Z" fill="#c63d42" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="4" fill="#fff"/></svg></div>
           <span class="meta" data-address-notice role="status"></span>

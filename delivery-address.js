@@ -1,9 +1,7 @@
-import { GOOGLE_MAPS_BROWSER_KEY } from "./google-maps-config.js";
-
+import { GEOAPIFY_BROWSER_KEY } from "./geoapify-config.js";
 const referencePrefix = "bnw-location-v1:";
 const lima = { lat: -12.0464, lng: -77.0428 };
-let mapsPromise;
-
+let leafletPromise;
 export function readDeliveryAddressReference(value) {
   const raw = String(value || "");
   if (!raw.startsWith(referencePrefix)) return { reference: raw, location: null };
@@ -20,145 +18,118 @@ export function writeDeliveryAddressReference(reference, location) {
   return location ? referencePrefix + JSON.stringify({ reference, location }) : reference;
 }
 
-function loadMaps(key) {
-  if (globalThis.google?.maps?.importLibrary) return Promise.resolve(globalThis.google.maps);
-  if (mapsPromise) return mapsPromise;
-  mapsPromise = new Promise((resolve, reject) => {
+
+function loadLeaflet() {
+  if (globalThis.L) return Promise.resolve(globalThis.L);
+  if (leafletPromise) return leafletPromise;
+  leafletPromise = new Promise((resolve, reject) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.append(css);
     const script = document.createElement("script");
-    const callback = "__bnwMapsReady";
-    const timer = setTimeout(() => finish(new Error("Google Maps no respondió.")), 20000);
-    function finish(error) {
-      clearTimeout(timer);
-      delete globalThis[callback];
-      if (error) { script.remove(); mapsPromise = null; reject(error); }
-      else resolve(globalThis.google.maps);
-    }
-    globalThis[callback] = () => finish();
-    globalThis.gm_authFailure = () => window.dispatchEvent(new Event("bnw-maps-unavailable"));
-    const params = new URLSearchParams({ key, callback, v: "weekly", language: "es", loading: "async" });
-    script.src = "https://maps.googleapis.com/maps/api/js?" + params;
-    script.async = true;
-    script.onerror = () => finish(new Error("No se pudo cargar Google Maps."));
+    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    script.onload = () => resolve(globalThis.L);
+    script.onerror = () => { script.remove(); css.remove(); leafletPromise = null; reject(new Error("Mapa no disponible")); };
     document.head.append(script);
   });
-  return mapsPromise;
+  return leafletPromise;
 }
 
 export function mountDeliveryAddressEditor(root, initial = {}) {
-  const key = globalThis.BNW_GOOGLE_MAPS_API_KEY || GOOGLE_MAPS_BROWSER_KEY;
+  const key = globalThis.BNW_GEOAPIFY_API_KEY || GEOAPIFY_BROWSER_KEY;
   const address = root.querySelector("[data-address-text]");
   const reference = root.querySelector("[data-address-reference]");
   const search = root.querySelector("[data-address-search]");
   const results = root.querySelector("[data-address-results]");
   const mapBox = root.querySelector("[data-address-map]");
   const notice = root.querySelector("[data-address-notice]");
-  let location = initial.location ? { ...initial.location } : null;
-  let map, places, geocoder, token, timer, request = 0, selection = 0, disposed = false, manualFallback = !key;
-  address.value = initial.address || "";
-  reference.value = initial.reference || "";
-  search.disabled = true;
+  let location = initial.location || null, map, timer, request = 0, disposed = false, manual = !key;
+  address.value = initial.address || ""; reference.value = initial.reference || "";
+  search.placeholder = "Calle, número o lugar";
   const changed = () => root.dispatchEvent(new Event("input", { bubbles: true }));
-  const setNotice = (text) => { notice.textContent = text; };
-  const unavailable = () => {
+  const clear = () => { results.replaceChildren(); results.hidden = true; };
+  const tell = (text) => { notice.textContent = text; };
+  const fallback = () => {
     if (disposed) return;
-    manualFallback = true; location = null;
-    search.disabled = true; mapBox.hidden = true;
-    setNotice("No se pudo cargar Google Maps. Puedes registrar la dirección manualmente.");
-    changed();
+    manual = true; location = null; search.disabled = true; mapBox.hidden = true;
+    tell("Geoapify no está disponible. Puedes registrar la dirección manualmente."); changed();
   };
-  window.addEventListener("bnw-maps-unavailable", unavailable);
-  const clearResults = () => { results.replaceChildren(); results.hidden = true; };
-  const setLocation = (text, point, placeId = "") => {
-    address.value = text;
-    location = { lat: point.lat, lng: point.lng, placeId };
-    search.value = text;
-    clearResults();
-    setNotice("Ubicación seleccionada. Puedes ajustar el punto en el mapa.");
-    changed();
+  const api = async (path, params) => {
+    const url = new URL("https://api.geoapify.com/v1/geocode/" + path);
+    Object.entries({ ...params, apiKey: key, lang: "es" }).forEach(([k,v]) => url.searchParams.set(k,v));
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Geoapify no respondió");
+    return response.json();
   };
-  address.addEventListener("input", () => {
-    location = null;
-    if (key) setNotice("Dirección editada. Selecciona nuevamente una ubicación en Google Maps.");
-  });
-  if (!key) {
-    search.disabled = true;
-    mapBox.hidden = true;
-    setNotice("Google Maps no está configurado. Puedes registrar la dirección manualmente.");
-  } else {
-    setNotice("Cargando Google Maps…");
-    loadMaps(key).then(async (maps) => {
-      const [mapsLib, placesLib, geoLib] = await Promise.all([
-        maps.importLibrary("maps"), maps.importLibrary("places"), maps.importLibrary("geocoding")
-      ]);
-      if (disposed || manualFallback || !root.isConnected) return;
-      places = placesLib;
-      geocoder = new geoLib.Geocoder();
-      token = new places.AutocompleteSessionToken();
-      map = new mapsLib.Map(mapBox, { center: location || lima, zoom: location ? 17 : 12, mapTypeControl: false, streetViewControl: false });
-      mapBox.hidden = false;
-      search.disabled = false;
-      search.value = initial.address || "";
-      setNotice(location ? "Ubicación seleccionada." : "Busca una dirección o pulsa un punto en el mapa.");
-      const reverse = async (point) => {
-        const current = ++selection;
-        setNotice("Consultando dirección…");
-        try {
-          const response = await geocoder.geocode({ location: point });
-          if (disposed || current !== selection) return;
-          const hit = response.results?.[0];
-          if (!hit) throw new Error("Sin dirección");
-          setLocation(hit.formatted_address, point, hit.place_id || "");
-        } catch {
-          if (current === selection) { location = null; setNotice("No se encontró una dirección para ese punto. Busca otra ubicación."); changed(); }
-        }
-      };
-      map.addListener("click", (event) => {
-        if (!event.latLng) return;
-        const point = event.latLng.toJSON();
-        map.setCenter(point); void reverse(point);
+  const choose = (feature, point) => {
+    const text = feature.properties?.formatted;
+    const coords = point || feature.geometry?.coordinates;
+    if (!text || !coords) return;
+    location = { lat: coords[1], lng: coords[0], placeId: feature.properties?.place_id || "" };
+    address.value = text; search.value = text; clear();
+    tell("Ubicación seleccionada. Pulsa el mapa para ajustar el punto."); changed();
+  };
+  const reverse = async (lat, lng) => {
+    const current = ++request;
+    location = null; changed(); tell("Consultando dirección…");
+    try {
+      const data = await api("reverse", { lat, lon: lng });
+      if (disposed || current !== request) return;
+      if (!data.features?.length) { tell("No hay dirección para ese punto. Prueba otro."); return; }
+      choose(data.features[0], [lng,lat]);
+    } catch { if (!disposed && current === request) tell("No se pudo consultar la dirección. Inténtalo de nuevo."); }
+  };
+  search.disabled = true;
+  if (!key) fallback();
+  else {
+    tell("Cargando mapa…");
+    loadLeaflet().then((L) => {
+      if (disposed) return;
+      const center = location || lima;
+      map = L.map(mapBox).setView([center.lat,center.lng], location ? 17 : 12);
+      L.tileLayer("https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=" + encodeURIComponent(key), {
+        maxZoom: 20,
+        attribution: 'Powered by <a href="https://www.geoapify.com/">Geoapify</a> | © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }).addTo(map);
+      map.on("click", (event) => {
+        map.setView(event.latlng, map.getZoom());
+        void reverse(event.latlng.lat,event.latlng.lng);
       });
-      map.addListener("dragend", () => {
-        const point = map.getCenter()?.toJSON();
-        if (point) void reverse(point);
-      });
-    }).catch(unavailable);
+      map.on("dragend", () => { const p = map.getCenter(); void reverse(p.lat,p.lng); });
+      search.disabled = false; search.value = initial.address || "";
+      tell(location ? "Ubicación seleccionada." : "Busca una dirección o pulsa un punto en el mapa.");
+      setTimeout(() => map?.invalidateSize(), 50);
+    }).catch(fallback);
   }
+  address.addEventListener("input", () => { location = null; });
   search.addEventListener("input", () => {
-    clearTimeout(timer); clearResults(); const current = ++request;
-    ++selection; location = null; changed();
+    clearTimeout(timer); clear(); const current = ++request;
+    location = null; changed();
     const input = search.value.trim();
-    if (!places || input.length < 3) return;
+    if (input.length < 3 || manual) return;
     timer = setTimeout(async () => {
       try {
-        const response = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input, sessionToken: token, language: "es", region: "pe" });
+        const data = await api("autocomplete", { text: input, bias: "countrycode:pe", limit: 6 });
         if (disposed || current !== request) return;
-        results.replaceChildren();
-        for (const suggestion of response.suggestions || []) {
-          const prediction = suggestion.placePrediction;
-          if (!prediction) continue;
+        clear();
+        for (const feature of data.features || []) {
           const button = document.createElement("button");
-          button.type = "button"; button.textContent = prediction.text.toString();
-          button.onclick = async () => {
-            const chosen = ++selection; ++request; clearResults();
-            try {
-              const place = prediction.toPlace();
-              await place.fetchFields({ fields: ["id", "formattedAddress", "location"] });
-              if (disposed || chosen !== selection || !place.location || !place.formattedAddress) return;
-              const point = place.location.toJSON();
-              map.setCenter(point); map.setZoom(17);
-              setLocation(place.formattedAddress, point, place.id || "");
-              token = new places.AutocompleteSessionToken();
-            } catch { setNotice("No se pudo recuperar esa dirección. Intenta otra búsqueda."); }
+          button.type = "button"; button.textContent = feature.properties.formatted;
+          button.onclick = () => {
+            ++request;
+            const [lng,lat] = feature.geometry.coordinates;
+            map.setView([lat,lng],17); choose(feature);
           };
           results.append(button);
         }
         results.hidden = !results.childElementCount;
-      } catch { if (current === request) setNotice("No se pudo buscar en Google Maps. Inténtalo de nuevo."); }
-    }, 300);
+        if (results.hidden) tell("No se encontraron direcciones. Prueba otra búsqueda.");
+      } catch { if (!disposed && current === request) tell("No se pudo buscar la dirección. Inténtalo de nuevo."); }
+    }, 350);
   });
   return {
-    isValid: () => Boolean(address.value.trim() && reference.value.trim() && (manualFallback || location)),
+    isValid: () => Boolean(address.value.trim() && reference.value.trim() && (manual || location)),
     value: () => ({ address: address.value.trim(), reference: reference.value.trim(), location }),
-    destroy: () => { disposed = true; ++request; ++selection; clearTimeout(timer); window.removeEventListener("bnw-maps-unavailable", unavailable); }
+    destroy: () => { disposed = true; ++request; clearTimeout(timer); map?.remove(); }
   };
 }

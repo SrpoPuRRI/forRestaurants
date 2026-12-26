@@ -85,6 +85,6 @@ Quedan pendientes aplicar la migración al entorno destino, conectar las reserva
 
 ## Dirección de entrega
 
-La tarjeta de dirección permite buscar con Google Places, elegir un resultado y ajustar el punto en el mapa. Las referencias se guardan junto a la dirección y la ubicación seleccionada. Las tareas existentes con referencias de texto siguen siendo legibles.
+La tarjeta de dirección permite buscar con Geoapify, elegir un resultado y ajustar el punto en el mapa. Las referencias se guardan junto a la dirección y la ubicación seleccionada. Las tareas existentes con referencias de texto siguen siendo legibles.
 
-El despliegue necesita una clave de navegador de Google Maps en `google-maps-config.js` o en `BNW_GOOGLE_MAPS_API_KEY` antes de cargar la aplicación. Sin servicio disponible se informa al usuario y se permite ingresar una dirección y referencias manualmente, sin coordenadas.
+El despliegue necesita una clave de navegador de Geoapify en `geoapify-config.js` o en `BNW_GEOAPIFY_API_KEY` antes de cargar la aplicación. Sin servicio disponible se informa al usuario y se permite ingresar una dirección y referencias manualmente, sin coordenadas.
