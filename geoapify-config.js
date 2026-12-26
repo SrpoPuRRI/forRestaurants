@@ -1,1 +1,1 @@
-export const GEOAPIFY_BROWSER_KEY = "";
+export const GEOAPIFY_BROWSER_KEY = "218a1760ff1041ab815f4fc458cb6377";

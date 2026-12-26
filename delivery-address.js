@@ -1,4 +1,4 @@
-import { GEOAPIFY_BROWSER_KEY } from "./geoapify-config.js";
+import { GEOAPIFY_BROWSER_KEY } from "./geoapify-config.js?v=live-v9";
 const referencePrefix = "bnw-location-v1:";
 const lima = { lat: -12.0464, lng: -77.0428 };
 let leafletPromise;
