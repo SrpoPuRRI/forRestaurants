@@ -3338,7 +3338,8 @@ body.connection-blocked{overflow:hidden}
 .delivery-builder-dialog{width:min(820px,calc(100vw - 24px))}
 .delivery-order-builder{display:grid;gap:12px;min-width:0}
 .delivery-order-builder .dialog-label{margin:0}
-.delivery-order-builder .delivery-product-results{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));max-height:280px;gap:8px;padding:3px}
+.delivery-order-builder .delivery-product-results{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:54px;max-height:116px;overflow-y:auto;gap:8px;padding:3px;box-sizing:content-box}
+@media(max-width:700px){.delivery-order-builder .delivery-product-results{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;max-height:none;overflow:visible}}
 .delivery-order-builder .delivery-order-candidate{min-height:54px;border-radius:12px;font-weight:650}
 .delivery-order-builder .delivery-order-candidate:disabled{opacity:.45;cursor:not-allowed}
 .delivery-order-builder .delivery-order-candidate:hover,.delivery-order-builder .delivery-order-candidate:focus-visible{border-color:var(--muted);background:color-mix(in srgb,var(--ink) 6%,var(--white))}
@@ -3379,3 +3380,4 @@ body.connection-blocked{overflow:hidden}
 .delivery-map.is-selecting::after{content:"";position:absolute;left:50%;top:50%;z-index:500;width:20px;height:20px;border:2px solid #c63d42;border-radius:50%;pointer-events:none;animation:delivery-select-pulse .55s ease-out forwards}
 @keyframes delivery-select-pulse{from{transform:translate(-50%,-50%) scale(.6);opacity:1}to{transform:translate(-50%,-50%) scale(3);opacity:0}}
 .delivery-map-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);pointer-events:none;width:26px;height:35px;filter:drop-shadow(0 2px 2px #0005)}
+
