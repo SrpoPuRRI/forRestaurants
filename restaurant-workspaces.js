@@ -1121,3 +1121,4 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
   return { enter, cleanup, render: renderWorkspace, bind, headerButton, headerLabel, enqueueOrder, cancelOrder, linkOpenOrder, getOpenOrderTable, clearOpenOrderTable, hasOpenOrderQueue, has, state: data };
 }
+
