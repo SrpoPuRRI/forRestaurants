@@ -82,3 +82,9 @@ Quedan pendientes aplicar la migración al entorno destino, conectar las reserva
 - Cajero trabaja con su sede asignada, crea y enlaza tareas. Registra pagos desde Flujo de pedidos.
 - Repartidor ve los pedidos listos para entregar o en entrega. Puede registrar movimientos de Caja de su sede, registrar el pago del pedido vinculado y marcar la entrega como realizada.
 - El registro de pago reutiliza los métodos y la validación de Caja del flujo de pedidos. La entrega y el pago mantienen estados independientes.
+
+## Dirección de entrega
+
+La tarjeta de dirección permite buscar con Google Places, elegir un resultado y ajustar el punto en el mapa. Las referencias se guardan junto a la dirección y la ubicación seleccionada. Las tareas existentes con referencias de texto siguen siendo legibles.
+
+El despliegue necesita una clave de navegador de Google Maps en `google-maps-config.js` o en `BNW_GOOGLE_MAPS_API_KEY` antes de cargar la aplicación. Sin servicio disponible se informa al usuario y se permite ingresar una dirección y referencias manualmente, sin coordenadas.
