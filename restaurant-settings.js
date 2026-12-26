@@ -6,6 +6,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   let savedSettingsSnapshot = null;
   let settingsSaving = false;
   let logoVisibilitySupported = false;
+  let deliveryPaymentSettingSupported = false;
   let sunatPrototypeOpen = false;
   let paymentLocations = [];
   let paymentLocationMap = {};
@@ -810,8 +811,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   async function load() {
     if (!supabase || !state.restaurantId) return;
     state.settingsLoading = true;
-    const [restaurant, roles, payments, roleSettings, points, flows, routes, templates, devices, logoVisibility, locations, paymentLocationsResult] = await Promise.all([
-      supabase.from("restaurants").select(`${Object.keys(defaults).filter((key) => key !== "logo_enabled").join(",")},needs,available_role_ids,logo_path`).eq("id", state.restaurantId).single(),
+    const [restaurant, roles, payments, roleSettings, points, flows, routes, templates, devices, logoVisibility, locations, paymentLocationsResult, deliveryPaymentSetting] = await Promise.all([
+      supabase.from("restaurants").select(`${Object.keys(defaults).filter((key) => !["logo_enabled", "delivery_ready_payment_requirement"].includes(key)).join(",")},needs,available_role_ids,logo_path`).eq("id", state.restaurantId).single(),
       supabase.from("roles").select("id,key,name,permissions,sort_order").order("sort_order"),
       supabase.from("restaurant_payment_methods").select("method_key,enabled,manual_enabled,automatic_enabled").eq("restaurant_id", state.restaurantId),
       supabase.from("restaurant_role_settings").select("*").eq("restaurant_id", state.restaurantId),
@@ -823,17 +824,21 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       supabase.from("restaurants").select("logo_enabled").eq("id", state.restaurantId).maybeSingle(),
       supabase.from("locations").select("id,name").eq("restaurant_id", state.restaurantId).eq("is_active", true).order("name"),
       supabase.from("restaurant_payment_method_locations").select("method_key,location_id").eq("restaurant_id", state.restaurantId),
+      supabase.from("restaurants").select("delivery_ready_payment_requirement").eq("id", state.restaurantId).maybeSingle(),
     ]);
     logoVisibilitySupported = !logoVisibility.error;
+    deliveryPaymentSettingSupported = !deliveryPaymentSetting.error;
     const error = restaurant.error || roles.error || payments.error || roleSettings.error || locations.error || paymentLocationsResult.error;
     state.settingsError = error?.message || "";
     const settingsData = { ...(restaurant.data || {}) };
     delete settingsData.available_role_ids;
-    state.restaurantSettings = { ...defaults, ...settingsData };
+    state.restaurantSettings = { ...defaults, ...settingsData, ...(deliveryPaymentSetting.data || {}) };
     if (logoVisibilitySupported && logoVisibility.data) state.restaurantSettings.logo_enabled = logoVisibility.data.logo_enabled !== false;
     state.restaurantSettings.payment_configuration = normalizePaymentConfiguration(state.restaurantSettings.payment_configuration);
-    state.restaurantNeeds = restaurant.data?.needs || [];
-    state.availableRoleIds = restaurant.data?.available_role_ids || [];
+    if (restaurant.data) {
+      state.restaurantNeeds = restaurant.data.needs || [];
+      state.availableRoleIds = restaurant.data.available_role_ids || [];
+    }
     const enabledRoleIds = new Set(state.availableRoleIds);
     state.availableRoles = (roles.data || []).filter((role) => enabledRoleIds.has(role.id));
     state.restaurantLogoPath = restaurant.data?.logo_path || null;
@@ -2310,6 +2315,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         v.logo_path = oldLogoPath;
       }
       if (!logoVisibilitySupported) delete v.logo_enabled;
+      if (!deliveryPaymentSettingSupported) delete v.delivery_ready_payment_requirement;
       const restaurantSettingsPayload = { ...v };
       delete restaurantSettingsPayload.catalog_addons_enabled;
       delete restaurantSettingsPayload.catalog_promotions_enabled;

@@ -80,8 +80,9 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
 
   async function loadSettings() {
     if (!supabase || !state.restaurantId) return;
-    const { data: row } = await supabase.from("restaurants").select("kitchen_entry_mode,salon_entry_mode,delivery_kitchen_after_virtual_payment,delivery_ready_payment_requirement,salon_waiter_map_edit,salon_host_map_edit,salon_show_seats").eq("id", state.restaurantId).maybeSingle();
-    data.settings = row || {};
+    const { data: row } = await supabase.from("restaurants").select("kitchen_entry_mode,salon_entry_mode,delivery_kitchen_after_virtual_payment,salon_waiter_map_edit,salon_host_map_edit,salon_show_seats").eq("id", state.restaurantId).maybeSingle();
+    const { data: deliverySetting } = await supabase.from("restaurants").select("delivery_ready_payment_requirement").eq("id", state.restaurantId).maybeSingle();
+    data.settings = { ...(row || {}), ...(deliverySetting || {}) };
   }
   async function loadSalon() {
     if (!supabase || data.loading) return;
