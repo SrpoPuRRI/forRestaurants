@@ -3348,3 +3348,10 @@ body.connection-blocked{overflow:hidden}
 .delivery-step-card:disabled{opacity:.65}.delivery-step-panel{display:grid;gap:10px;min-width:0}
 .delivery-task-form [hidden]{display:none!important}
 @media(max-width:480px){.delivery-step-card{flex-direction:column;align-items:flex-start;gap:5px;font-size:11px;padding:8px}.delivery-step-cards{gap:5px}}
+.delivery-cards-dialog{width:min(480px,calc(100vw - 24px))}
+.delivery-cards-form,.delivery-config-cards{display:grid;gap:12px}
+.delivery-config-card{display:grid;place-content:center;justify-items:center;gap:5px;min-height:76px;padding:14px;border:2px dashed var(--muted);border-radius:12px;background:color-mix(in srgb,var(--ink) 5%,var(--white));color:var(--ink);font:inherit;cursor:pointer;text-align:center}
+.delivery-config-card:hover,.delivery-config-card:focus-visible{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--white))}
+.delivery-config-card.is-complete{border-style:solid;border-color:var(--accent)}
+.delivery-config-card span{max-width:100%;overflow-wrap:anywhere;color:var(--muted);font-size:12px}
+.delivery-cards-form .password-error{margin:0;min-height:0}.delivery-cards-form .dialog-actions{margin-top:4px}

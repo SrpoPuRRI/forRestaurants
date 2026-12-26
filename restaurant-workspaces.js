@@ -314,132 +314,133 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   function openDeliveryTaskDialog() {
     if (!canOperateDelivery() || !data.deliveryLocationId) return toast("Selecciona una sede activa para crear la tarea de envío.");
     const locationId = data.deliveryLocationId;
+    const draft = { customer_name: "", customer_phone: "", delivery_address: "", address_reference: "", order_note: "", items: [] };
     const dialog = document.createElement("dialog");
-    dialog.className = "password-dialog delivery-dialog";
-    dialog.innerHTML = `<form class="delivery-task-form" novalidate>
-      <div class="panel-title">Nueva tarea de envío</div>
-      <nav class="delivery-step-cards" aria-label="Pasos de la tarea">
-        ${["Agregar Cliente","Agregar Dirección","Definir Pedido"].map((label,index) => `<button type="button" class="delivery-step-card" data-delivery-step="${index}"><span>${index + 1}</span><strong>${label}</strong></button>`).join("")}
-      </nav>
-      <section class="delivery-step-panel" data-delivery-panel="0">
-        <label class="dialog-label">Nombre del cliente<input name="customer_name" maxlength="120" required autocomplete="name" placeholder="Nombre y apellido"></label>
-        <label class="dialog-label">Teléfono<input name="customer_phone" maxlength="40" autocomplete="tel" placeholder="Número de contacto"></label>
-      </section>
-      <section class="delivery-step-panel" data-delivery-panel="1" hidden>
-        <label class="dialog-label">Dirección de entrega<input name="delivery_address" maxlength="300" required placeholder="Dirección completa"></label>
-        <label class="dialog-label">Referencia<textarea name="address_reference" rows="2" maxlength="500" placeholder="Piso, departamento, referencia para llegar"></textarea></label>
-      </section>
-      <section class="delivery-step-panel" data-delivery-panel="2" hidden>
-        <section class="delivery-order-editor"><strong>Orden esperada</strong><input type="search" data-delivery-product-search placeholder="Buscar producto del catálogo" aria-label="Buscar producto del catálogo"><div class="delivery-product-results" data-delivery-products> Cargando catálogo… </div><div class="delivery-selected-products" data-delivery-selected></div><span class="meta">Máximo 15 unidades por producto y 35 en total.</span></section>
-        <label class="dialog-label">Nota para el pedido<textarea name="order_note" rows="2" maxlength="1000" placeholder="Indicaciones del cliente"></textarea></label>
-      </section>
-      <p class="password-error" role="alert"></p>
-      <div class="dialog-actions"><button type="button" class="btn secondary" data-delivery-close>Cancelar</button><button type="button" class="btn secondary" data-delivery-back hidden>Volver</button><button type="button" class="btn primary" data-delivery-next>Siguiente</button><button type="submit" class="btn primary" hidden disabled>Crear Tarea de Envío</button></div>
-    </form>`;
-    document.body.append(dialog); dialog.showModal();
-    const form = dialog.querySelector("form");
-    const selected = new Map();
-    const results = dialog.querySelector("[data-delivery-products]");
-    const selectedList = dialog.querySelector("[data-delivery-selected]");
-    const search = dialog.querySelector("[data-delivery-product-search]");
-    const submit = form.querySelector('[type="submit"]');
-    let step = 0;
-    const next = form.querySelector("[data-delivery-next]");
-    const back = form.querySelector("[data-delivery-back]");
-    const stepCards = [...form.querySelectorAll("[data-delivery-step]")];
-    const panels = [...form.querySelectorAll("[data-delivery-panel]")];
-    const validStep = (index) => [...panels[index].querySelectorAll("input[required],textarea[required]")].every((input) => input.reportValidity());
-    const showStep = (index) => {
-      step = index;
-      panels.forEach((panel,i) => { panel.hidden = i !== step; });
-      stepCards.forEach((card,i) => {
-        card.classList.toggle("is-active", i === step);
-        card.classList.toggle("is-complete", i < step);
-        card.disabled = i > step;
-        if (i === step) card.setAttribute("aria-current","step"); else card.removeAttribute("aria-current");
-      });
-      back.hidden = step === 0; next.hidden = step === 2; submit.hidden = step !== 2;
-      form.querySelector(".password-error").textContent = "";
+    dialog.className = "password-dialog delivery-dialog delivery-cards-dialog";
+    dialog.innerHTML = `<div class="delivery-cards-form"><div class="panel-title">Nueva tarea de envío</div>
+      <div class="delivery-config-cards"></div><p class="password-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button type="button" class="btn primary" data-save disabled>Crear tarea de envío</button></div></div>`;
+    document.body.append(dialog);
+    dialog.showModal();
+    const cards = dialog.querySelector(".delivery-config-cards");
+    const save = dialog.querySelector("[data-save]");
+    const errorBox = dialog.querySelector(".password-error");
+    let saving = false;
+    const labels = ["Agregar cliente", "Agregar dirección", "Definir pedido"];
+    const complete = () => [
+      Boolean(draft.customer_name.trim()),
+      Boolean(draft.delivery_address.trim()),
+      draft.items.length > 0 && draft.items.every((item) => Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 15)
+        && draft.items.reduce((sum, item) => sum + item.quantity, 0) <= 35
+    ];
+    const drawCards = () => {
+      const done = complete();
+      const summaries = [
+        draft.customer_name,
+        draft.delivery_address,
+        draft.items.length ? draft.items.reduce((sum,item) => sum + item.quantity,0) + " unidades" : ""
+      ];
+      cards.innerHTML = labels.map((label,index) => `<button type="button" class="delivery-config-card ${done[index] ? "is-complete" : ""}" data-config-card="${index}">
+        <strong>${escText(label)}</strong>${done[index] ? `<span>${escText(summaries[index])}</span>` : ""}</button>`).join("");
+      save.disabled = !done.every(Boolean);
+      cards.querySelectorAll("[data-config-card]").forEach((button) => button.onclick = () => { if (!saving) editCard(Number(button.dataset.configCard)); });
     };
-    next.onclick = () => { if (validStep(step)) showStep(Math.min(2,step + 1)); };
-    back.onclick = () => showStep(Math.max(0,step - 1));
-    form.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && event.target.matches("input:not([type=search])") && step < 2) {
-        event.preventDefault();
-        next.click();
-      }
-    });
-    stepCards.forEach((card,i) => card.onclick = () => { if (i < step) showStep(i); });
-    showStep(0);
-    let products = [];
-    const totalUnits = () => [...selected.values()].reduce((sum,item) => sum + item.quantity,0);
-    const updateProducts = () => {
-      const query = normalizeDeliveryName(search.value);
-      const matches = products.filter((product) => normalizeDeliveryName(product.name).includes(query)).slice(0,30);
-      results.innerHTML = matches.map((product) => `<button type="button" class="delivery-order-candidate" data-add-product="${escText(product.id)}" ${totalUnits() >= 35 || (selected.get(product.id)?.quantity || 0) >= 15 ? "disabled" : ""}>${escText(product.name)} <span>＋</span></button>`).join("") || '<span class="meta">No hay productos que coincidan.</span>';
-      selectedList.innerHTML = [...selected.values()].map((item) => `<div class="delivery-selected-product"><strong>${escText(item.name)}</strong><div><button type="button" data-product-step="-1" data-id="${escText(item.product_id)}" aria-label="Restar uno">−</button><span>${item.quantity}</span><button type="button" data-product-step="1" data-id="${escText(item.product_id)}" aria-label="Sumar uno" ${item.quantity >= 15 || totalUnits() >= 35 ? "disabled" : ""}>＋</button></div></div>`).join("");
-      results.querySelectorAll("[data-add-product]").forEach((button) => button.onclick = () => {
-        const product = products.find((item) => item.id === button.dataset.addProduct);
-        if (!product || totalUnits() >= 35) return;
-        const current = selected.get(product.id);
-        if (current && current.quantity < 15) current.quantity++;
-        else if (!current) selected.set(product.id,{ product_id:product.id,name:product.name,quantity:1 });
-        updateProducts();
-      });
-      selectedList.querySelectorAll("[data-product-step]").forEach((button) => button.onclick = () => {
-        const item = selected.get(button.dataset.id);
-        if (!item) return;
-        const next = item.quantity + Number(button.dataset.productStep);
-        if (next < 1) selected.delete(button.dataset.id);
-        else if (next <= 15 && (Number(button.dataset.productStep) < 0 || totalUnits() < 35)) item.quantity = next;
-        updateProducts();
-      });
-      submit.disabled = !selected.size;
-    };
-    search.addEventListener("input",updateProducts);
-    Promise.resolve(supabase.from("products").select("id,name").eq("restaurant_id",state.restaurantId).eq("product_kind","standard").eq("is_active",true).order("name"))
-      .then((catalog) => {
-        if (!dialog.open) return;
-        if (catalog.error) results.textContent = "No se pudo cargar el catálogo. Cierra e inténtalo de nuevo.";
-        else { products = catalog.data || []; updateProducts(); }
-      }).catch(() => { if (dialog.open) results.textContent = "No se pudo cargar el catálogo. Cierra e inténtalo de nuevo."; });
-    dialog.querySelector("[data-delivery-close]").onclick = () => dialog.close();
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      if (step < 2) { if (validStep(step)) showStep(step + 1); return; }
-      for (let i = 0; i < 2; i++) {
-        const invalid = [...panels[i].querySelectorAll("input[required],textarea[required]")].some((input) => !input.validity.valid);
-        if (invalid) { showStep(i); validStep(i); return; }
-      }
-      if (form.dataset.busy === "true") return;
-      const button = form.querySelector('[type="submit"]'); const error = form.querySelector(".password-error");
-      try {
+    function editCard(index) {
+      const editor = document.createElement("dialog");
+      editor.className = "password-dialog delivery-dialog";
+      const field = (key,label,limit,placeholder,multiline = false) => `<label class="dialog-label">${label}${
+        multiline ? `<textarea name="${key}" maxlength="${limit}" placeholder="${placeholder}">${escText(draft[key])}</textarea>`
+          : `<input name="${key}" maxlength="${limit}" placeholder="${placeholder}" value="${escText(draft[key])}">`
+      }</label>`;
+      editor.innerHTML = `<form class="delivery-task-form"><div class="panel-title">${escText(labels[index])}</div>
+        ${index === 0 ? field("customer_name","Nombre del cliente",120,"Nombre y apellido") + field("customer_phone","Teléfono",40,"Número de contacto") : ""}
+        ${index === 1 ? field("delivery_address","Dirección de entrega",300,"Dirección completa") + field("address_reference","Referencia",500,"Piso, departamento o referencia",true) : ""}
+        ${index === 2 ? `<section class="delivery-order-editor"><strong>Orden esperada</strong><input type="search" data-search placeholder="Buscar producto del catálogo" aria-label="Buscar producto"><div class="delivery-product-results" data-results>Cargando catálogo…</div><div class="delivery-selected-products" data-selected></div><span class="meta">Máximo 15 unidades por producto y 35 en total.</span></section>` + field("order_note","Nota para el pedido",1000,"Indicaciones del cliente",true) : ""}
+        <p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button type="submit" class="btn primary" data-save>Guardar</button></div></form>`;
+      document.body.append(editor);
+      editor.showModal();
+      const form = editor.querySelector("form");
+      const submit = form.querySelector("[data-save]");
+      const message = form.querySelector(".password-error");
+      const items = new Map(draft.items.map((item) => [item.product_id,{ ...item }]));
+      const total = () => [...items.values()].reduce((sum,item) => sum + item.quantity,0);
+      const sync = () => {
         const values = new FormData(form);
-        const expected = [...selected.values()];
-        if (!expected.length) throw new Error("Añade al menos un producto a la orden esperada.");
-        form.dataset.busy = "true"; button.disabled = true; error.textContent = "";
-        const { error: rpcError } = await supabase.rpc("delivery_create_manual_task", {
-          p_location_id: locationId,
-          p_customer_name: String(values.get("customer_name") || "").trim(),
-          p_customer_phone: String(values.get("customer_phone") || "").trim(),
-          p_delivery_address: String(values.get("delivery_address") || "").trim(),
-          p_address_reference: String(values.get("address_reference") || "").trim(),
-          p_expected_order: expected,
-          p_order_note: String(values.get("order_note") || "").trim(),
+        submit.disabled = index === 0 ? !String(values.get("customer_name") || "").trim()
+          : index === 1 ? !String(values.get("delivery_address") || "").trim() : !items.size;
+      };
+      if (index === 2) {
+        const search = form.querySelector("[data-search]");
+        const results = form.querySelector("[data-results]");
+        const selected = form.querySelector("[data-selected]");
+        let products = [];
+        let loaded = false;
+        const draw = () => {
+          if (!loaded) return;
+          const matches = products.filter((product) => normalizeDeliveryName(product.name).includes(normalizeDeliveryName(search.value))).slice(0,30);
+          results.innerHTML = matches.map((product) => `<button type="button" class="delivery-order-candidate" data-add="${escText(product.id)}" ${total() >= 35 || (items.get(product.id)?.quantity || 0) >= 15 ? "disabled" : ""}>${escText(product.name)} <span>＋</span></button>`).join("") || '<span class="meta">No hay productos que coincidan.</span>';
+          selected.innerHTML = [...items.values()].map((item) => `<div class="delivery-selected-product"><strong>${escText(item.name)}</strong><div><button type="button" data-change="-1" data-id="${escText(item.product_id)}" aria-label="Restar uno">−</button><span>${item.quantity}</span><button type="button" data-change="1" data-id="${escText(item.product_id)}" aria-label="Sumar uno" ${item.quantity >= 15 || total() >= 35 ? "disabled" : ""}>＋</button></div></div>`).join("");
+          results.querySelectorAll("[data-add]").forEach((button) => button.onclick = () => {
+            const product = products.find((entry) => entry.id === button.dataset.add);
+            if (!product || total() >= 35) return;
+            const item = items.get(product.id);
+            if (item && item.quantity < 15) item.quantity++;
+            else if (!item) items.set(product.id,{ product_id: product.id, name: product.name, quantity: 1 });
+            draw();
+          });
+          selected.querySelectorAll("[data-change]").forEach((button) => button.onclick = () => {
+            const item = items.get(button.dataset.id);
+            if (!item) return;
+            const change = Number(button.dataset.change);
+            if (item.quantity + change < 1) items.delete(item.product_id);
+            else if (item.quantity + change <= 15 && (change < 0 || total() < 35)) item.quantity += change;
+            draw();
+          });
+          sync();
+        };
+        search.addEventListener("input", draw);
+        Promise.resolve(supabase.from("products").select("id,name").eq("restaurant_id",state.restaurantId)
+          .eq("product_kind","standard").eq("is_active",true).order("name")).then((result) => {
+          if (!editor.open) return;
+          if (result.error) { results.textContent = "No se pudo cargar el catálogo."; return; }
+          products = result.data || []; loaded = true; draw();
+        }).catch(() => { if (editor.open) results.textContent = "No se pudo cargar el catálogo."; });
+      }
+      form.addEventListener("input", sync);
+      form.querySelector("[data-close]").onclick = () => editor.close();
+      form.onsubmit = (event) => {
+        event.preventDefault(); sync();
+        if (submit.disabled) return;
+        const values = new FormData(form);
+        for (const key of ["customer_name","customer_phone","delivery_address","address_reference","order_note"])
+          if (values.has(key)) draft[key] = String(values.get(key) || "").trim();
+        if (index === 2) draft.items = [...items.values()];
+        editor.close(); drawCards();
+      };
+      editor.addEventListener("close", () => editor.remove(), { once: true });
+      sync();
+    }
+    dialog.querySelector("[data-close]").onclick = () => { if (!saving) dialog.close(); };
+    dialog.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
+    save.onclick = async () => {
+      if (!complete().every(Boolean) || save.disabled) return;
+      saving = true; save.disabled = true; errorBox.textContent = "";
+      try {
+        const { error } = await supabase.rpc("delivery_create_manual_task", {
+          p_location_id: locationId, p_customer_name: draft.customer_name, p_customer_phone: draft.customer_phone,
+          p_delivery_address: draft.delivery_address, p_address_reference: draft.address_reference,
+          p_expected_order: draft.items, p_order_note: draft.order_note
         });
-        if (rpcError) throw rpcError;
-        dialog.close(); toast("tarea de envío creada."); await loadDelivery();
-      } catch (failure) {
-        form.dataset.busy = "false"; button.disabled = false;
-        const text = String(failure?.message || failure || "");
-        error.textContent = text.includes("delivery_location_forbidden") ? "Tu cuenta solo puede registrar entregas en su sede asignada."
-          : text.includes("delivery_expected_order") ? "Añade productos válidos al pedido esperado."
-            : text.includes("delivery_address_required") ? "Escribe la dirección de entrega."
-        : text.includes("delivery_order_item_limit") ? "El pedido esperado supera las 35 unidades."
-                : failure instanceof Error ? failure.message : "No se pudo crear la tarea de envío.";
+        if (error) throw error;
+        dialog.close(); toast("Tarea de envío creada."); await loadDelivery();
+      } catch (error) {
+        saving = false;
+        errorBox.textContent = "No se pudo crear la tarea de envío. Revisa los datos e inténtalo de nuevo.";
+        save.disabled = !complete().every(Boolean);
       }
     };
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    drawCards();
   }
   async function openDeliveryOrderPicker(taskId) {
     const task = data.deliveryTasks.find((item) => item.id === taskId);
