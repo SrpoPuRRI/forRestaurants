@@ -349,7 +349,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     };
     function editCard(index) {
       const editor = document.createElement("dialog");
-      editor.className = "password-dialog delivery-dialog";
+      editor.className = "password-dialog delivery-dialog" + (index === 2 ? " delivery-builder-dialog" : "");
       const field = (key,label,limit,placeholder,multiline = false) => `<label class="dialog-label">${label}${
         multiline ? `<textarea name="${key}" maxlength="${limit}" placeholder="${placeholder}">${escText(draft[key])}</textarea>`
           : `<input name="${key}" maxlength="${limit}" placeholder="${placeholder}" value="${escText(draft[key])}">`
@@ -364,7 +364,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           <label class="dialog-label">Dirección de entrega<input data-address-text maxlength="300" placeholder="Calle y número"></label>
           <label class="dialog-label">Referencias<textarea data-address-reference maxlength="500" rows="3" placeholder="Piso, departamento, color de fachada o indicaciones para llegar"></textarea></label>
         </section>` : ""}
-        ${index === 2 ? `<section class="delivery-order-editor"><strong>Orden esperada</strong><input type="search" data-search placeholder="Buscar producto del catálogo" aria-label="Buscar producto"><div class="delivery-product-results" data-results>Cargando catálogo…</div><div class="delivery-selected-products" data-selected></div><span class="meta">Máximo 15 unidades por producto y 35 en total.</span></section>` + field("order_note","Nota para el pedido",1000,"Indicaciones del cliente",true) : ""}
+        ${index === 2 ? `<section class="delivery-order-builder"><label class="dialog-label">Catálogo<input type="search" data-search placeholder="Buscar producto" aria-label="Buscar producto"></label><div class="delivery-product-results" data-results>Cargando catálogo…</div><div class="delivery-order-summary"><strong>Pedido seleccionado</strong><span class="meta" data-unit-count></span></div><div class="delivery-selected-products" data-selected></div><span class="meta">Máximo 15 unidades por producto y 35 en total.</span></section>` + field("order_note","Nota para el pedido",1000,"Indicaciones del cliente",true) : ""}
         <p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button type="submit" class="btn primary" data-save>Guardar</button></div></form>`;
       document.body.append(editor);
       editor.showModal();
@@ -389,9 +389,10 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
         let loaded = false;
         const draw = () => {
           if (!loaded) return;
+          form.querySelector("[data-unit-count]").textContent = total() + " / 35 unidades";
           const matches = products.filter((product) => normalizeDeliveryName(product.name).includes(normalizeDeliveryName(search.value))).slice(0,30);
           results.innerHTML = matches.map((product) => `<button type="button" class="delivery-order-candidate" data-add="${escText(product.id)}" ${total() >= 35 || (items.get(product.id)?.quantity || 0) >= 15 ? "disabled" : ""}>${escText(product.name)} <span>＋</span></button>`).join("") || '<span class="meta">No hay productos que coincidan.</span>';
-          selected.innerHTML = [...items.values()].map((item) => `<div class="delivery-selected-product"><strong>${escText(item.name)}</strong><div><button type="button" data-change="-1" data-id="${escText(item.product_id)}" aria-label="Restar uno">−</button><span>${item.quantity}</span><button type="button" data-change="1" data-id="${escText(item.product_id)}" aria-label="Sumar uno" ${item.quantity >= 15 || total() >= 35 ? "disabled" : ""}>＋</button></div></div>`).join("");
+          selected.innerHTML = [...items.values()].map((item) => `<div class="delivery-selected-product"><strong>${escText(item.name)}</strong><div><button type="button" data-change="-1" data-id="${escText(item.product_id)}" aria-label="Restar uno">−</button><span>${item.quantity}</span><button type="button" data-change="1" data-id="${escText(item.product_id)}" aria-label="Sumar uno" ${item.quantity >= 15 || total() >= 35 ? "disabled" : ""}>＋</button></div></div>`).join("") || '<p class="meta">Añade productos del catálogo para definir el pedido.</p>';
           results.querySelectorAll("[data-add]").forEach((button) => button.onclick = () => {
             const product = products.find((entry) => entry.id === button.dataset.add);
             if (!product || total() >= 35) return;
