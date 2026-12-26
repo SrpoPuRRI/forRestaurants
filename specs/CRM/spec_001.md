@@ -19,4 +19,4 @@ Se guardan borradores con nombre, segmento y mensaje. El envío automático, las
 
 ## Ejecución local
 
-La interfaz utiliza la migración 202612240020_crm_core.sql. La migración aún no se ha aplicado ni validado contra una base local. Antes de usar datos reales debe completarse la configuración de acceso y comprobarse la conversión y los vínculos en el entorno de prueba. No se ha publicado esta versión.
+La interfaz utiliza la migración 202612240028_crm_core.sql. La migración aún no se ha aplicado ni validado contra una base local. Antes de usar datos reales debe completarse la configuración de acceso y comprobarse la conversión y los vínculos en el entorno de prueba. No se ha publicado esta versión.
