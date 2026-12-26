@@ -83,10 +83,22 @@ Cada restaurante con Salón tiene una cola de pedidos por servir. Si Cocina est�
 - Varios pisos: las referencias dicen **Piso N · Mesa N** tanto en Cocina como en Salón.
 - Desactivar la necesidad Salón oculta el espacio de trabajo y conserva el historial existente.
 
+## Reservas y clientes efímeros
+
+Las reservas para comer en el local pertenecen a Salón; no se crean ni se administran desde Delivery. Pueden originarse en una conversación por WhatsApp u otro canal que el restaurante habilite, pero el canal de conversación no cambia el módulo dueño de la reserva. La reserva puede asociarse a un cliente persistente de CRM o a un cliente efímero compartido con Delivery.
+
+- Mesero y Portero pueden crear y gestionar reservas conforme a los permisos del restaurante. Portero se enfoca principalmente en revisar la lista de reservas y consultar qué mesas están disponibles, reservadas u ocupadas.
+- La reserva guarda el horario, cantidad de personas, estado y, si corresponde, la mesa asignada. Al llegar el cliente, Portero o Mesero puede marcar que reclamó la reserva; al sentarlo, la ocupación de la mesa se refleja en el mapa y el pedido de salón sigue el flujo de Flujo de pedidos y sus reglas de integración.
+- Una reserva pendiente puede usar un cliente efímero de `ephemeral_customers`, la lista compartida por Salón y Delivery. Al reclamar o cancelar la reserva, el cliente efímero se elimina solo si no queda vinculado a otra reserva o Task viva.
+- CRM puede consultar los clientes efímeros y convertirlos manualmente en clientes persistentes. La conversión conserva los vínculos con sus reservas; CRM no pasa a ser dueño de las reservas.
+- La falta de CRM no impide crear ni operar reservas. Campos obligatorios de contacto, confirmaciones, lista de espera, no-show y reglas de retención requieren definición antes de implementar.
+
+Este apartado documenta el comportamiento acordado; no afirma que las reservas o la lista de espera ya estén implementadas.
+
 ## Permisos y relación con caja
 
 El administrador puede editar el plano. Mesero y Portero solo pueden hacerlo si su permiso de edición de mapa está activo. Abrir pedidos en una mesa y la disponibilidad de caja se rigen por las reglas de Caja en su propia especificación.
 
 ## Pendiente
 
-Reservas, lista de espera, anfitriones, asignación de meseros, transferencias/divisiones de cuenta, permisos por acción y reglas de pedidos abiertos al combinar Cocina, Salón y Delivery se definen por separado. La cola del editor requiere validación final en una cuenta de producción después de aplicar la migración. También queda pendiente pulir el algoritmo de sillas y su comportamiento visual en los pisos.
+Implementar reservas y lista de espera con las reglas anteriores; definir anfitriones, asignación de meseros, transferencias/divisiones de cuenta, permisos por acción, confirmaciones, no-show y reglas de pedidos abiertos al combinar Cocina, Salón y Delivery. La cola del editor requiere validación final en una cuenta de producción después de aplicar la migración. También queda pendiente pulir el algoritmo de sillas y su comportamiento visual en los pisos.

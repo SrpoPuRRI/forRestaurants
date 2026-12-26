@@ -10,6 +10,7 @@ Este directorio contiene las especificaciones del producto y decisiones que guí
 - [Cuentas](Cuentas/spec_001.md)
 - [CRM](CRM/spec_001.md)
 - [Flujo de pedidos](Flujo%20de%20pedidos/spec_001.md)
+- [Delivery](Delivery/spec_001.md)
 - [Salón](Sal%C3%B3n/spec_001.md)
 - [Cocina](Cocina/spec_001.md)
 - [Estadísticas](Estad%C3%ADsticas/spec_001.md)

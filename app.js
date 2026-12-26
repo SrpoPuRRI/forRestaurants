@@ -16,7 +16,7 @@ import createOrderFlow from "./order-flow.js?v=20261224-promo-dependency-safety-
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
 import createCashier from "./cashier.js?v=20261224-cash-location-date-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261218-account-create-fix";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261207-salon-refresh-indicator-v1";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261224-delivery-local-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -1028,7 +1028,7 @@ function hasWorkspaceAccess(workspace) {
     bar: ["barista", "bartender"],
     salon: ["waiter", "host"],
     crm: ["social_manager"],
-    delivery: ["courier"],
+    delivery: ["cashier", "courier"],
     catalog: ["cook"],
   };
   // El rol especial Empleado representa la unión de los roles operativos
