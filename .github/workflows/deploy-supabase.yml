@@ -32,13 +32,8 @@ jobs:
           result=$?
           printf '%s\n' "$output"
           if [ "$result" -ne 0 ]; then
-            summary=$(echo "$output" | tail -n 15)
-            summary=${summary//'%'/'%25'}
-            summary=${summary//$''/'%0D'}
-            summary=${summary//$'
-'/'%0A'}
+            summary=$(echo "$output" | tail -n 15 | awk '{printf "%s ", $0}')
             echo "::error title=Migration failure summary::$summary"
-
             printf '%s\n' "$output" | grep -E '^(ERROR|DETAIL|HINT|LINE [0-9]+:|Failed to|Error:)' | while IFS= read -r line; do
               safe_line=${line//'%'/'%25'}
               safe_line=${safe_line//$'\r'/'%0D'}
