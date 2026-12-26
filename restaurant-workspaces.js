@@ -137,15 +137,23 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const available = new Set((state.availableRoleIds || []).map(String));
     return (state.availableRoles || []).some((role) => role.key === "cashier" && available.has(String(role.id)));
   };
-  async function loadDelivery() {
+  async function loadDelivery({ silent = false } = {}) {
     if (!supabase || !state.restaurantId || data.deliveryLoading) return;
-    data.deliveryLoading = true; data.deliveryError = ""; refreshView();
+    const previous = JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryError, data.deliveryLocationId]);
+    data.deliveryLoading = true;
+    if (!silent) { data.deliveryError = ""; refreshView(); }
+    const finish = () => {
+      data.deliveryLoading = false;
+      const changed = previous !== JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryError, data.deliveryLocationId]);
+      if (data.page === "delivery" && (!silent || changed)) refreshView();
+    };
     let locationQuery = supabase.from("locations").select("id,name,is_active").eq("restaurant_id",state.restaurantId).eq("is_active",true).order("name");
     if (!isAdmin()) locationQuery = state.locationId ? locationQuery.eq("id",state.locationId) : locationQuery.limit(0);
     const locationsResult = await locationQuery;
     if (locationsResult.error) {
       data.deliveryError = "No se pudieron cargar las sedes de Delivery. Revisa la conexión y la migración local.";
-      data.deliveryTasks = []; data.deliveryLocations = []; data.deliveryLoading = false; refreshView(); return;
+      if (!silent) { data.deliveryTasks = []; data.deliveryLocations = []; }
+      finish(); return;
     }
     data.deliveryLocations = locationsResult.data || [];
     if (!data.deliveryLocations.some((location) => location.id === data.deliveryLocationId))
@@ -161,9 +169,10 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
         : "No se pudieron cargar las tareas de envío.";
       data.deliveryTasks = [];
     } else {
+      data.deliveryError = "";
       data.deliveryTasks = taskResult.data || [];
     }
-    data.deliveryLoading = false; refreshView();
+    finish();
   }
   async function enter(page) {
     data.page = page;
@@ -181,7 +190,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
         data.poll = setInterval(loadKitchen, 7000);
       } else {
         await loadDelivery();
-        data.poll = setInterval(loadDelivery, 9000);
+        data.poll = setInterval(() => loadDelivery({ silent: true }), 9000);
       }
     }
   }
@@ -274,14 +283,33 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
             : "";
       return `<article class="delivery-task-card"><header class="delivery-task-header"><div><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span><h2>${escText(task.customer_name_snapshot)}</h2><span class="meta">${location ? escText(location.name) + " · " : ""}${formatTime(task.created_at)} · Registró ${escText(task.created_by_name_snapshot)}</span></div><div class="delivery-task-actions">${actions}${canOperate && task.status === "ready_for_delivery" ? `<button class="btn primary" type="button" data-delivery-finish="${escText(task.id)}">Confirmar entrega</button>` : ""}${canOperate && !["completed","cancelled"].includes(task.status) ? `<button class="btn secondary" type="button" data-delivery-cancel="${escText(task.id)}">Cancelar Tarea de Envío</button>` : ""}</div></header><div class="delivery-task-grid"><div><span class="delivery-field-label">Dirección de entrega</span><p>${escText(task.delivery_address)}${task.address_reference ? `<br><span class="meta">Referencia: ${escText(task.address_reference)}</span>` : ""}</p>${task.customer_phone_snapshot ? `<span class="meta">${escText(task.customer_phone_snapshot)}</span>` : ""}</div><div><span class="delivery-field-label">Orden esperada</span>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<p class="delivery-task-note">${escText(task.order_note)}</p>` : ""}</div></div>${task.linked_open_order_id ? `<footer class="delivery-task-footer"><span class="meta">Pedido vinculado · ${escText(task.linked_open_order_id.slice(0,8))}</span>${task.ready_at ? `<span class="meta">Lista desde ${formatTime(task.ready_at)}</span>` : ""}</footer>` : ""}</article>`;
     }).join("");
-    return `<section class="page-head delivery-page-head"><div><div class="eyebrow">Espacio de trabajo</div><h1>Delivery</h1><p class="desc">Tareas de envío vinculadas a pedidos reales de Flujo de pedidos.</p></div><div class="delivery-head-actions">${isAdmin() && data.deliveryLocations.length > 1 ? `<label class="delivery-location-picker"><span class="meta">Sede</span><select id="delivery-location-select">${data.deliveryLocations.map((location) => `<option value="${escText(location.id)}" ${location.id === data.deliveryLocationId ? "selected" : ""}>${escText(location.name)}</option>`).join("")}</select></label>` : selectedLocation ? `<span class="delivery-location-chip">${escText(selectedLocation.name)}</span>` : ""}${canOperate ? `<button class="btn primary" type="button" data-delivery-create>＋ Crear Tarea de Envío</button>` : ""}<button class="btn secondary" type="button" data-delivery-refresh aria-label="Actualizar Delivery">Actualizar</button></div></section>${data.deliveryError ? `<div class="inline-error" role="alert">${escText(data.deliveryError)}</div>` : ""}${data.deliveryLoading ? '<div class="stats-loading-bar">Actualizando Delivery…</div>' : ""}<section class="delivery-task-list">${tasks || `<article class="panel delivery-empty"><span class="delivery-empty-mark">↗</span><h2>${data.deliveryLocations.length ? "No hay tareas de envío" : "No hay sedes activas"}</h2><p>${data.deliveryLocations.length ? "Las entregas registradas aparecerán aquí. Puedes crear una tarea de envío desde un pedido recibido por las redes del restaurante." : "Activa o asigna una sede antes de registrar entregas."}</p>${canOperate && data.deliveryLocations.length ? `<button class="btn secondary" type="button" data-delivery-create>Crear primera Tarea de Envío</button>` : ""}</article>`}</section>`;
+    return `<section class="page-head delivery-page-head"><div><div class="eyebrow">Espacio de trabajo</div><h1>Delivery</h1><p class="desc">Tareas de envío vinculadas a pedidos reales de Flujo de pedidos.</p></div><div class="delivery-head-actions">${isAdmin() && data.deliveryLocations.length > 1 ? `<label class="delivery-location-picker"><span class="meta">Sede</span><select id="delivery-location-select">${data.deliveryLocations.map((location) => `<option value="${escText(location.id)}" ${location.id === data.deliveryLocationId ? "selected" : ""}>${escText(location.name)}</option>`).join("")}</select></label>` : selectedLocation ? `<span class="delivery-location-chip">${escText(selectedLocation.name)}</span>` : ""}${canOperate ? `<button class="btn primary" type="button" data-delivery-create>＋ Crear Tarea de Envío</button>` : ""}<button class="btn secondary" type="button" data-delivery-refresh aria-label="Actualizar Delivery">Actualizar</button></div></section>${data.deliveryError ? `<div class="inline-error" role="alert">${escText(data.deliveryError)}</div>` : ""}<section class="delivery-task-list">${tasks || `<article class="panel delivery-empty"><span class="delivery-empty-mark">↗</span><h2>${data.deliveryLocations.length ? "No hay tareas de envío" : "No hay sedes activas"}</h2><p>${data.deliveryLocations.length ? "Las entregas registradas aparecerán aquí. Puedes crear una tarea de envío desde un pedido recibido por las redes del restaurante." : "Activa o asigna una sede antes de registrar entregas."}</p>${canOperate && data.deliveryLocations.length ? `<button class="btn secondary" type="button" data-delivery-create>Crear primera Tarea de Envío</button>` : ""}</article>`}</section>`;
   }
   function openDeliveryTaskDialog() {
     if (!canOperateDelivery() || !data.deliveryLocationId) return toast("Selecciona una sede activa para crear la tarea de envío.");
     const locationId = data.deliveryLocationId;
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog delivery-dialog";
-    dialog.innerHTML = `<form class="delivery-task-form"><div class="panel-title">Nueva tarea de envío</div><p class="meta">Registra lo solicitado por el cliente. El pedido real se crea en Flujo de pedidos y luego se enlaza aquí.</p><label class="dialog-label">Nombre del cliente<input name="customer_name" maxlength="120" required autocomplete="name" placeholder="Nombre y apellido"></label><label class="dialog-label">Teléfono<input name="customer_phone" maxlength="40" autocomplete="tel" placeholder="Número de contacto"></label><label class="dialog-label">Dirección de entrega<input name="delivery_address" maxlength="300" required placeholder="Dirección completa"></label><label class="dialog-label">Referencia<textarea name="address_reference" rows="2" maxlength="500" placeholder="Piso, departamento, referencia para llegar"></textarea></label><section class="delivery-order-editor"><strong>Orden esperada</strong><input type="search" data-delivery-product-search placeholder="Buscar producto del catálogo" aria-label="Buscar producto del catálogo"><div class="delivery-product-results" data-delivery-products> Cargando catálogo… </div><div class="delivery-selected-products" data-delivery-selected></div><span class="meta">Máximo 15 unidades por producto y 35 en total.</span></section><label class="dialog-label">Nota para el pedido<textarea name="order_note" rows="2" maxlength="1000" placeholder="Indicaciones del cliente"></textarea></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-delivery-close>Cancelar</button><button type="submit" class="btn primary" disabled>Crear Tarea de Envío</button></div></form>`;
+    dialog.innerHTML = `<form class="delivery-task-form" novalidate>
+      <div class="panel-title">Nueva tarea de envío</div>
+      <nav class="delivery-step-cards" aria-label="Pasos de la tarea">
+        ${["Agregar Cliente","Agregar Dirección","Definir Pedido"].map((label,index) => `<button type="button" class="delivery-step-card" data-delivery-step="${index}"><span>${index + 1}</span><strong>${label}</strong></button>`).join("")}
+      </nav>
+      <section class="delivery-step-panel" data-delivery-panel="0">
+        <label class="dialog-label">Nombre del cliente<input name="customer_name" maxlength="120" required autocomplete="name" placeholder="Nombre y apellido"></label>
+        <label class="dialog-label">Teléfono<input name="customer_phone" maxlength="40" autocomplete="tel" placeholder="Número de contacto"></label>
+      </section>
+      <section class="delivery-step-panel" data-delivery-panel="1" hidden>
+        <label class="dialog-label">Dirección de entrega<input name="delivery_address" maxlength="300" required placeholder="Dirección completa"></label>
+        <label class="dialog-label">Referencia<textarea name="address_reference" rows="2" maxlength="500" placeholder="Piso, departamento, referencia para llegar"></textarea></label>
+      </section>
+      <section class="delivery-step-panel" data-delivery-panel="2" hidden>
+        <section class="delivery-order-editor"><strong>Orden esperada</strong><input type="search" data-delivery-product-search placeholder="Buscar producto del catálogo" aria-label="Buscar producto del catálogo"><div class="delivery-product-results" data-delivery-products> Cargando catálogo… </div><div class="delivery-selected-products" data-delivery-selected></div><span class="meta">Máximo 15 unidades por producto y 35 en total.</span></section>
+        <label class="dialog-label">Nota para el pedido<textarea name="order_note" rows="2" maxlength="1000" placeholder="Indicaciones del cliente"></textarea></label>
+      </section>
+      <p class="password-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="btn secondary" data-delivery-close>Cancelar</button><button type="button" class="btn secondary" data-delivery-back hidden>Volver</button><button type="button" class="btn primary" data-delivery-next>Siguiente</button><button type="submit" class="btn primary" hidden disabled>Crear Tarea de Envío</button></div>
+    </form>`;
     document.body.append(dialog); dialog.showModal();
     const form = dialog.querySelector("form");
     const selected = new Map();
@@ -289,6 +317,34 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const selectedList = dialog.querySelector("[data-delivery-selected]");
     const search = dialog.querySelector("[data-delivery-product-search]");
     const submit = form.querySelector('[type="submit"]');
+    let step = 0;
+    const next = form.querySelector("[data-delivery-next]");
+    const back = form.querySelector("[data-delivery-back]");
+    const stepCards = [...form.querySelectorAll("[data-delivery-step]")];
+    const panels = [...form.querySelectorAll("[data-delivery-panel]")];
+    const validStep = (index) => [...panels[index].querySelectorAll("input[required],textarea[required]")].every((input) => input.reportValidity());
+    const showStep = (index) => {
+      step = index;
+      panels.forEach((panel,i) => { panel.hidden = i !== step; });
+      stepCards.forEach((card,i) => {
+        card.classList.toggle("is-active", i === step);
+        card.classList.toggle("is-complete", i < step);
+        card.disabled = i > step;
+        if (i === step) card.setAttribute("aria-current","step"); else card.removeAttribute("aria-current");
+      });
+      back.hidden = step === 0; next.hidden = step === 2; submit.hidden = step !== 2;
+      form.querySelector(".password-error").textContent = "";
+    };
+    next.onclick = () => { if (validStep(step)) showStep(Math.min(2,step + 1)); };
+    back.onclick = () => showStep(Math.max(0,step - 1));
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.target.matches("input:not([type=search])") && step < 2) {
+        event.preventDefault();
+        next.click();
+      }
+    });
+    stepCards.forEach((card,i) => card.onclick = () => { if (i < step) showStep(i); });
+    showStep(0);
     let products = [];
     const totalUnits = () => [...selected.values()].reduce((sum,item) => sum + item.quantity,0);
     const updateProducts = () => {
@@ -324,6 +380,11 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     dialog.querySelector("[data-delivery-close]").onclick = () => dialog.close();
     form.onsubmit = async (event) => {
       event.preventDefault();
+      if (step < 2) { if (validStep(step)) showStep(step + 1); return; }
+      for (let i = 0; i < 2; i++) {
+        const invalid = [...panels[i].querySelectorAll("input[required],textarea[required]")].some((input) => !input.validity.valid);
+        if (invalid) { showStep(i); validStep(i); return; }
+      }
       if (form.dataset.busy === "true") return;
       const button = form.querySelector('[type="submit"]'); const error = form.querySelector(".password-error");
       try {
