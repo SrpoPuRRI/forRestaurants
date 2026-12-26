@@ -1,4 +1,4 @@
-create table public.crm_customers (
+create table if not exists public.crm_customers (
   id uuid primary key default gen_random_uuid(),
   restaurant_id uuid not null references public.restaurants(id) on delete cascade,
   full_name text not null check (btrim(full_name)<>''),
@@ -13,9 +13,9 @@ create table public.crm_customers (
   created_at timestamptz not null default now(),
   unique(id,restaurant_id)
 );
-alter table public.ephemeral_customers add column crm_customer_id uuid references public.crm_customers(id);
-alter table public.delivery_tasks add column crm_customer_id uuid references public.crm_customers(id);
-create table public.crm_order_links (
+alter table public.ephemeral_customers add column if not exists crm_customer_id uuid references public.crm_customers(id);
+alter table public.delivery_tasks add column if not exists crm_customer_id uuid references public.crm_customers(id);
+create table if not exists public.crm_order_links (
   restaurant_id uuid not null references public.restaurants(id) on delete cascade,
   customer_id uuid not null,
   order_id uuid not null,
@@ -23,7 +23,7 @@ create table public.crm_order_links (
   foreign key(customer_id,restaurant_id) references public.crm_customers(id,restaurant_id),
   foreign key(order_id,restaurant_id) references public.orders(id,restaurant_id)
 );
-create table public.crm_campaign_drafts (
+create table if not exists public.crm_campaign_drafts (
   id uuid primary key default gen_random_uuid(),
   restaurant_id uuid not null references public.restaurants(id) on delete cascade,
   name text not null check (btrim(name)<>''),
@@ -31,7 +31,7 @@ create table public.crm_campaign_drafts (
   message text not null default '',
   created_at timestamptz not null default now()
 );
-create function public.crm_convert_customer(p_ephemeral_id uuid)
+create or replace function public.crm_convert_customer(p_ephemeral_id uuid)
 returns uuid language plpgsql as $$
 declare e public.ephemeral_customers%rowtype; v_customer_id uuid;
 begin
