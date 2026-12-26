@@ -12,11 +12,11 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261224-promo-dependency-safety-v1";
+import createOrderFlow from "./order-flow.js?v=20261224-delivery-roles-v5";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
-import createCashier from "./cashier.js?v=20261224-cash-location-date-v1";
+import createCashier from "./cashier.js?v=20261224-delivery-roles-v5";
 import createRestaurantSettings from "./restaurant-settings.js?v=20261224-delivery-provider-demo-v3";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261224-delivery-steps-v4";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20261224-delivery-roles-v5";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -297,6 +297,8 @@ const workspaces = createRestaurantWorkspaces({
   esc,
   refreshCatalog: () => orderFlow?.reloadCatalog(),
   hasActiveOrder: () => orderFlow?.hasActiveOrder() || false,
+  payDeliveryOrder: (id, onPaid) => orderFlow?.payDeliveryOrder(id, onPaid),
+  registerDeliveryMovement: (locationId) => cashier.manualTransactionDialog({ locationId, fromDelivery: true }),
   printTicket: (event, options) => orderFlow?.printTicket(event, options),
   navigate: (page) => {
     s.page = page;
@@ -1088,7 +1090,7 @@ function nav(m) {
     list.push(["crm", "", "CRM"]);
   list.push(["stats", "", "Estadísticas"]);
   if (needs.includes("delivery") && hasWorkspaceAccess("delivery"))
-    list.push(["delivery", "", "Delivery"]);
+    list.push(["delivery", "", "Servicio de Delivery"]);
   if (hasWorkspaceAccess("orders"))
     list.push(["orders", "", m ? "Pedidos" : "Flujo de pedidos"]);
   if (needs.includes("kitchen") && hasWorkspaceAccess("kitchen")) {
@@ -1150,7 +1152,7 @@ function title() {
     kitchen: "Cocina",
     bar: "Barra",
     salon: "Salón",
-    delivery: "Delivery",
+    delivery: "Servicio de Delivery",
     cash: "Caja",
   }[s.page];
 }

@@ -1784,11 +1784,11 @@ export default function createOrderFlow({
   }
 
   // Muestra el diálogo para confirmar el pago del pedido.
-  async function payDialog() {
-    const order = activeOrder();
+  async function payDialog({ deliveryOrder = null, onDeliveryPaid = null } = {}) {
+    const order = deliveryOrder || activeOrder();
     if (!order?.items?.length) { toast("Agrega al menos un producto o movimiento."); return; }
     if (order.items.some((item) => item.promotion_part === "pending_product")) { toast("Agrega el producto configurado para completar la promoción o quita la promoción pendiente antes de registrar el pago."); return; }
-    if (!(await prepareAdminOrderLocation())) return;
+    if (!deliveryOrder && !(await prepareAdminOrderLocation())) return;
     try { await requireOpenCash(order.location_id || currentLocationId()); }
     catch (error) { toast(explainOrderOperationError(error)); return; }
     try { await refreshPaymentMethods(); }
@@ -1828,7 +1828,7 @@ export default function createOrderFlow({
     const manualTotal = () => allocations.reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0);
     const formatted = (value) => money(value);
     const draw = () => {
-      const current = activeOrder();
+      const current = deliveryOrder || activeOrder();
       if (!current) { d.close(); return; }
       const currentSpecials = current.items.filter((item) => isSpecial(item) && !isPromotionDiscount(item));
       const currentNetSpecials = currentSpecials.reduce((sum, item) => sum + (orderItemKind(item) === "expense" ? -1 : 1) * lineAmount(item), 0);
@@ -1885,7 +1885,7 @@ export default function createOrderFlow({
         d.querySelectorAll("[data-cancel-payment]").forEach((cancelButton) => { cancelButton.disabled = true; });
         button.disabled = true; errorBox.textContent = "";
         try {
-          const orderNow = activeOrder();
+          const orderNow = deliveryOrder || activeOrder();
           if (!orderNow?.items?.length) throw new Error("Agrega al menos un producto o movimiento.");
           const currentSpecialNet = orderNow.items.filter((item) => isSpecial(item) && !isPromotionDiscount(item)).reduce((sum, item) => sum + (orderItemKind(item) === "expense" ? -1 : 1) * lineAmount(item), 0);
           const currentProductAmount = orderTotal(orderNow.items) - currentSpecialNet;
@@ -1893,8 +1893,8 @@ export default function createOrderFlow({
           if (Math.round((selectedTotal() + allocationsToSave.reduce((sum, row) => sum + row.amount, 0) - currentProductAmount) * 100) !== 0) throw new Error("Distribuye exactamente el saldo del pedido.");
           const existingIds = [...selected];
           let result;
-          let sourceOpenOrderId = isOpenOrder() ? data.activeOpen.id : null;
-          if (!sourceOpenOrderId && state.orderTableId && workspaces?.has("salon")) {
+          let sourceOpenOrderId = deliveryOrder?.id || (isOpenOrder() ? data.activeOpen.id : null);
+          if (!deliveryOrder && !sourceOpenOrderId && state.orderTableId && workspaces?.has("salon")) {
             const { data: openId, error: openError } = await supabase.rpc("create_open_order", {
               p_location_id: orderNow.location_id || currentLocationId(), p_note: orderNow.note || null, p_items: toRpcItems(orderNow.items),
             });
@@ -1910,7 +1910,9 @@ export default function createOrderFlow({
             sourceOpenOrderId = openId;
           }
           const sharedPaymentArgs = { p_existing_transaction_ids: existingIds, p_manual_allocations: allocationsToSave, p_request_id: requestId };
-          if (isOpenOrder()) {
+          if (deliveryOrder) {
+            result = await supabase.rpc("pay_open_order_manual", { p_order_id: deliveryOrder.id, p_expected_revision: deliveryOrder.revision, ...sharedPaymentArgs });
+          } else if (isOpenOrder()) {
             const currentOpen = data.activeOpen;
             if (state.orderTableId && workspaces?.has("salon")) {
               const linked = await workspaces.linkOpenOrder(currentOpen.id);
@@ -1930,13 +1932,17 @@ export default function createOrderFlow({
           }
           if (result.error) throw result.error;
           const paidOrderId = result.data?.order_id;
-          const paidQueueOrder = { id: paidOrderId, kind: "paid", source_open_order_id: sourceOpenOrderId, location_id: orderNow.location_id || currentLocationId(), table_label: state.orderTableLabel, note: orderNow.note || "", items: toWorkspaceItems(orderNow.items) };
+          const paidQueueOrder = { id: paidOrderId, kind: "paid", source_open_order_id: sourceOpenOrderId, location_id: orderNow.location_id || currentLocationId(), table_label: deliveryOrder ? null : state.orderTableLabel, note: orderNow.note || "", items: toWorkspaceItems(orderNow.items) };
           let paidQueueWritten = false;
           if (paidOrderId && workspaces?.has("kitchen") && (state.restaurantSettings?.kitchen_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("kitchen", paidQueueOrder);
-          if (paidOrderId && !workspaces?.has("kitchen") && workspaces?.has("salon") && (state.restaurantSettings?.salon_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("salon", paidQueueOrder);
-          if (sourceOpenOrderId && workspaces?.has("salon") && (paidQueueWritten || await workspaces.hasOpenOrderQueue(sourceOpenOrderId) || !paidQueueOrder.items.length)) await workspaces.clearOpenOrderTable(sourceOpenOrderId);
-          d.close(); data.activeDraft = null; data.activeOpen = null; data.promotionCouponCode = ""; state.orderTableId = null; state.orderTableLabel = "";
-          await refreshOpenOrders(false); render();
+          if (!deliveryOrder && paidOrderId && !workspaces?.has("kitchen") && workspaces?.has("salon") && (state.restaurantSettings?.salon_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("salon", paidQueueOrder);
+          if (!deliveryOrder && sourceOpenOrderId && workspaces?.has("salon") && (paidQueueWritten || await workspaces.hasOpenOrderQueue(sourceOpenOrderId) || !paidQueueOrder.items.length)) await workspaces.clearOpenOrderTable(sourceOpenOrderId);
+          d.close();
+          if (deliveryOrder) await onDeliveryPaid?.();
+          else {
+            data.activeDraft = null; data.activeOpen = null; data.promotionCouponCode = ""; state.orderTableId = null; state.orderTableLabel = "";
+            await refreshOpenOrders(false); render();
+          }
           if (paidOrderId && (state.restaurantNeeds || []).includes("printing_systems"))
             await printTicket({ type: "paid_order_created", data: { order_id: paidOrderId, table_label: paidQueueOrder.table_label || null, source_open_order_id: sourceOpenOrderId || null, open_order: sourceOpenOrderId ? { id: sourceOpenOrderId, location_id: paidQueueOrder.location_id || null, table_label: paidQueueOrder.table_label || null, note: paidQueueOrder.note || "", status: "open", items: paidQueueOrder.items } : null } });
           else toast("Pago registrado correctamente.");
@@ -5543,8 +5549,16 @@ export default function createOrderFlow({
     stopPolling();
   }
 
+  async function payDeliveryOrder(id, onPaid) {
+    const { data: order, error } = await supabase.from("open_orders")
+      .select("id,location_id,items,note,revision,status").eq("id", id).eq("restaurant_id", state.restaurantId).maybeSingle();
+    if (error || !order || order.status !== "open") { toast("El pedido ya no está abierto. Actualiza la vista de Delivery."); return; }
+    await payDialog({ deliveryOrder: order, onDeliveryPaid: onPaid });
+  }
+
   return {
     renderOrders,
+    payDeliveryOrder,
     renderCatalog,
     bind,
     enter,

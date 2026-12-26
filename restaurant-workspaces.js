@@ -1,5 +1,5 @@
 // Workspaces opcionales: CRM demostrativo, Delivery próximamente, KDS y mapa Salón.
-export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket }) {
+export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "" };
   const needs = () => state.restaurantNeeds || [];
   const has = (need) => needs().includes(need);
@@ -137,14 +137,21 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const available = new Set((state.availableRoleIds || []).map(String));
     return (state.availableRoles || []).some((role) => role.key === "cashier" && available.has(String(role.id)));
   };
+  const courierDeliveryView = () => {
+    if (canOperateDelivery()) return false;
+    if (hasRole("courier")) return true;
+    const available = new Set((state.availableRoleIds || []).map(String));
+    return hasRole("employee") && (state.availableRoles || []).some((role) => role.key === "courier" && available.has(String(role.id)));
+  };
+  data.deliveryOrderStatuses = {};
   async function loadDelivery({ silent = false } = {}) {
     if (!supabase || !state.restaurantId || data.deliveryLoading) return;
-    const previous = JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryError, data.deliveryLocationId]);
+    const previous = JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryOrderStatuses, data.deliveryError, data.deliveryLocationId]);
     data.deliveryLoading = true;
     if (!silent) { data.deliveryError = ""; refreshView(); }
     const finish = () => {
       data.deliveryLoading = false;
-      const changed = previous !== JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryError, data.deliveryLocationId]);
+      const changed = previous !== JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryOrderStatuses, data.deliveryError, data.deliveryLocationId]);
       if (data.page === "delivery" && (!silent || changed)) refreshView();
     };
     let locationQuery = supabase.from("locations").select("id,name,is_active").eq("restaurant_id",state.restaurantId).eq("is_active",true).order("name");
@@ -162,6 +169,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       .select("id,location_id,customer_id,customer_name_snapshot,customer_phone_snapshot,delivery_address,address_reference,expected_order,order_note,status,linked_open_order_id,created_by_name_snapshot,created_at,updated_at,ready_at")
       .eq("restaurant_id",state.restaurantId).order("created_at",{ascending:false}).limit(200);
     if (!isAdmin() && state.locationId) taskQuery = taskQuery.eq("location_id",state.locationId);
+    if (courierDeliveryView()) taskQuery = taskQuery.in("status", ["ready_for_delivery", "in_delivery"]);
     const taskResult = await taskQuery;
     if (taskResult.error) {
       data.deliveryError = taskResult.error.code === "42P01" || taskResult.error.message?.includes("delivery_tasks")
@@ -171,6 +179,12 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     } else {
       data.deliveryError = "";
       data.deliveryTasks = taskResult.data || [];
+      const ids = [...new Set(data.deliveryTasks.map((task) => task.linked_open_order_id).filter(Boolean))];
+      data.deliveryOrderStatuses = {};
+      if (ids.length) {
+        const { data: orders } = await supabase.from("open_orders").select("id,status").eq("restaurant_id",state.restaurantId).in("id",ids);
+        data.deliveryOrderStatuses = Object.fromEntries((orders || []).map((order) => [order.id, order.status]));
+      }
     }
     finish();
   }
@@ -214,6 +228,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     data.kitchen = [];
     data.service = [];
     data.deliveryTasks = [];
+    data.deliveryOrderStatuses = {};
     data.deliveryLocations = [];
     data.deliveryLocationId = "";
     data.deliveryError = "";
@@ -270,20 +285,31 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   const deliveryExpectedMarkup = (items) => `<ul class="delivery-expected-list">${(Array.isArray(items) ? items : []).map((item) => `<li><span>${Number(item.quantity || 1)} ×</span> ${escText(item.name || "Ítem")}</li>`).join("") || "<li>Sin detalle capturado</li>"}</ul>`;
   function renderDelivery() {
     const canOperate = canOperateDelivery();
-    const selectedLocation = data.deliveryLocations.find((location) => location.id === data.deliveryLocationId);
-    const visibleTasks = data.deliveryTasks.filter((task) => isAdmin() ? (!data.deliveryLocationId || task.location_id === data.deliveryLocationId) : task.location_id === state.locationId);
+    const courier = courierDeliveryView();
+    const visibleTasks = data.deliveryTasks.filter((task) =>
+      (isAdmin() ? task.location_id === data.deliveryLocationId : task.location_id === state.locationId)
+      && (!courier || ["ready_for_delivery","in_delivery"].includes(task.status)));
     const tasks = visibleTasks.map((task) => {
-      const location = data.deliveryLocations.find((item) => item.id === task.location_id);
-      const actions = task.status === "waiting_order" && canOperate
+      const orderStatus = data.deliveryOrderStatuses[task.linked_open_order_id];
+      const actions = canOperate && task.status === "waiting_order"
         ? `<button class="btn primary" type="button" data-delivery-link="${escText(task.id)}">Enlazar pedido</button>`
         : task.status === "order_linked" && canOperate && !has("kitchen")
           ? `<button class="btn primary" type="button" data-delivery-ready="${escText(task.id)}">Marcar lista para entregar</button>`
           : task.status === "order_linked" && has("kitchen")
-            ? `<span class="meta delivery-waiting-kitchen">Esperando que Cocina marque el pedido como preparado</span>`
-            : "";
-      return `<article class="delivery-task-card"><header class="delivery-task-header"><div><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span><h2>${escText(task.customer_name_snapshot)}</h2><span class="meta">${location ? escText(location.name) + " · " : ""}${formatTime(task.created_at)} · Registró ${escText(task.created_by_name_snapshot)}</span></div><div class="delivery-task-actions">${actions}${canOperate && task.status === "ready_for_delivery" ? `<button class="btn primary" type="button" data-delivery-finish="${escText(task.id)}">Confirmar entrega</button>` : ""}${canOperate && !["completed","cancelled"].includes(task.status) ? `<button class="btn secondary" type="button" data-delivery-cancel="${escText(task.id)}">Cancelar Tarea de Envío</button>` : ""}</div></header><div class="delivery-task-grid"><div><span class="delivery-field-label">Dirección de entrega</span><p>${escText(task.delivery_address)}${task.address_reference ? `<br><span class="meta">Referencia: ${escText(task.address_reference)}</span>` : ""}</p>${task.customer_phone_snapshot ? `<span class="meta">${escText(task.customer_phone_snapshot)}</span>` : ""}</div><div><span class="delivery-field-label">Orden esperada</span>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<p class="delivery-task-note">${escText(task.order_note)}</p>` : ""}</div></div>${task.linked_open_order_id ? `<footer class="delivery-task-footer"><span class="meta">Pedido vinculado · ${escText(task.linked_open_order_id.slice(0,8))}</span>${task.ready_at ? `<span class="meta">Lista desde ${formatTime(task.ready_at)}</span>` : ""}</footer>` : ""}</article>`;
+            ? '<span class="meta delivery-waiting-kitchen">Esperando que Cocina marque el pedido como preparado</span>' : "";
+      return `<article class="delivery-task-card"><header class="delivery-task-header"><div><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span><h2>${escText(task.customer_name_snapshot)}</h2><span class="meta">${formatTime(task.created_at)} · Registró ${escText(task.created_by_name_snapshot)}</span></div><div class="delivery-task-actions">${actions}
+      ${courier && orderStatus === "open" ? `<button class="btn secondary" type="button" data-delivery-pay="${escText(task.linked_open_order_id)}">Registrar pago</button>` : ""}
+      ${orderStatus === "paid" ? '<span class="delivery-match-badge">Pedido pagado</span>' : ""}
+      ${(canOperate || courier) && ["ready_for_delivery","in_delivery"].includes(task.status) ? `<button class="btn primary" type="button" data-delivery-finish="${escText(task.id)}">Marcar como entregado</button>` : ""}
+      ${canOperate && !["completed","cancelled"].includes(task.status) ? `<button class="btn secondary" type="button" data-delivery-cancel="${escText(task.id)}">Cancelar Tarea de Envío</button>` : ""}</div></header>
+      <div class="delivery-task-grid"><div><span class="delivery-field-label">Dirección de entrega</span><p>${escText(task.delivery_address)}${task.address_reference ? `<br><span class="meta">Referencia: ${escText(task.address_reference)}</span>` : ""}</p>${task.customer_phone_snapshot ? `<span class="meta">${escText(task.customer_phone_snapshot)}</span>` : ""}</div><div><span class="delivery-field-label">Orden esperada</span>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<p class="delivery-task-note">${escText(task.order_note)}</p>` : ""}</div></div></article>`;
     }).join("");
-    return `<section class="page-head delivery-page-head"><div><div class="eyebrow">Espacio de trabajo</div><h1>Delivery</h1><p class="desc">Tareas de envío vinculadas a pedidos reales de Flujo de pedidos.</p></div><div class="delivery-head-actions">${isAdmin() && data.deliveryLocations.length > 1 ? `<label class="delivery-location-picker"><span class="meta">Sede</span><select id="delivery-location-select">${data.deliveryLocations.map((location) => `<option value="${escText(location.id)}" ${location.id === data.deliveryLocationId ? "selected" : ""}>${escText(location.name)}</option>`).join("")}</select></label>` : selectedLocation ? `<span class="delivery-location-chip">${escText(selectedLocation.name)}</span>` : ""}${canOperate ? `<button class="btn primary" type="button" data-delivery-create>＋ Crear Tarea de Envío</button>` : ""}<button class="btn secondary" type="button" data-delivery-refresh aria-label="Actualizar Delivery">Actualizar</button></div></section>${data.deliveryError ? `<div class="inline-error" role="alert">${escText(data.deliveryError)}</div>` : ""}<section class="delivery-task-list">${tasks || `<article class="panel delivery-empty"><span class="delivery-empty-mark">↗</span><h2>${data.deliveryLocations.length ? "No hay tareas de envío" : "No hay sedes activas"}</h2><p>${data.deliveryLocations.length ? "Las entregas registradas aparecerán aquí. Puedes crear una tarea de envío desde un pedido recibido por las redes del restaurante." : "Activa o asigna una sede antes de registrar entregas."}</p>${canOperate && data.deliveryLocations.length ? `<button class="btn secondary" type="button" data-delivery-create>Crear primera Tarea de Envío</button>` : ""}</article>`}</section>`;
+    return `<section class="page-head delivery-page-head"><div><div class="eyebrow">Espacio de trabajo</div><h1>Servicio de Delivery</h1></div><div class="delivery-head-actions">
+      ${isAdmin() && data.deliveryLocations.length ? `<label class="delivery-location-picker"><span class="meta">Sede</span><select id="delivery-location-select">${data.deliveryLocations.map((location) => `<option value="${escText(location.id)}" ${location.id === data.deliveryLocationId ? "selected" : ""}>${escText(location.name)}</option>`).join("")}</select></label>` : ""}
+      ${canOperate && data.deliveryLocationId ? '<button class="btn primary" type="button" data-delivery-create>＋ Crear Tarea de Envío</button>' : ""}
+      ${courier && state.locationId ? '<button class="btn secondary" type="button" data-delivery-movement>Registrar movimiento</button>' : ""}
+      </div></section>${data.deliveryError ? `<div class="inline-error" role="alert">${escText(data.deliveryError)}</div>` : ""}
+      <section class="delivery-task-list">${tasks || `<article class="panel delivery-empty"><h2>${courier ? "No hay pedidos listos para entregar" : "No hay tareas de envío"}</h2>${canOperate && data.deliveryLocationId ? '<button class="btn secondary" type="button" data-delivery-create>Crear primera Tarea de Envío</button>' : ""}</article>`}</section>`;
   }
   function openDeliveryTaskDialog() {
     if (!canOperateDelivery() || !data.deliveryLocationId) return toast("Selecciona una sede activa para crear la tarea de envío.");
@@ -463,7 +489,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     await loadDelivery();
   }
   function closeDeliveryTask(taskId, cancel) {
-    if (!canOperateDelivery()) return;
+    if (!canOperateDelivery() && !(courierDeliveryView() && !cancel)) return;
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog delivery-dialog";
     dialog.innerHTML = `<form class="delivery-task-form"><div class="panel-title">${cancel ? "Cancelar Tarea de Envío" : "Confirmar entrega"}</div><p class="meta">${cancel ? "Indica por qué se cancela esta entrega." : "Confirma que el pedido fue entregado al cliente."}</p>${cancel ? '<label class="dialog-label">Motivo<textarea name="reason" required maxlength="500" rows="3"></textarea></label>' : ""}<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Volver</button><button type="submit" class="btn primary">${cancel ? "Cancelar Tarea de Envío" : "Confirmar entrega"}</button></div></form>`;
@@ -1016,7 +1042,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   function bind() {
     document.querySelectorAll("[data-crm-tab]").forEach((b)=>b.onclick=()=>{data.crmTab=b.dataset.crmTab;refreshView();});
     document.querySelectorAll("[data-delivery-create]").forEach((button) => button.onclick = openDeliveryTaskDialog);
-    document.querySelectorAll("[data-delivery-refresh]").forEach((button) => button.onclick = loadDelivery);
+    document.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, () => loadDelivery()));
+    document.querySelectorAll("[data-delivery-movement]").forEach((button) => button.onclick = () => registerDeliveryMovement(state.locationId));
     document.getElementById("delivery-location-select")?.addEventListener("change", (event) => { data.deliveryLocationId = event.target.value; refreshView(); });
     document.querySelectorAll("[data-delivery-link]").forEach((button) => button.onclick = () => openDeliveryOrderPicker(button.dataset.deliveryLink));
     document.querySelectorAll("[data-delivery-ready]").forEach((button) => button.onclick = () => markDeliveryReady(button.dataset.deliveryReady));

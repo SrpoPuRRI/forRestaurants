@@ -234,9 +234,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     if (!data.activityDate) data.activityDate = data.availableDates.includes(today) ? today : (data.availableDates.at(-1) || today);
   }
 
-  async function manualTransactionDialog() {
-    if (!data.session?.is_open) return;
-    const locationId = selectedLocationId();
+  async function manualTransactionDialog({ locationId = selectedLocationId(), fromDelivery = false } = {}) {
+    if (fromDelivery) {
+      try { await ensureOpen(locationId); } catch (error) { toast(explainCashError(error)); return; }
+    } else if (!data.session?.is_open) return;
     const [{ data: rows, error }, { data: locationRows, error: locationError }] = await Promise.all([
       supabase.from("restaurant_payment_methods")
         .select("method_key,enabled,manual_enabled")
@@ -282,10 +283,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
           p_request_id: requestId,
         });
         if (createError) throw createError;
-        await Promise.all([refreshStatus(), loadAvailableDates(), loadTransactions(true)]);
+        if (!fromDelivery) await Promise.all([refreshStatus(), loadAvailableDates(), loadTransactions(true)]);
         d.close();
         toast("Transacción registrada.");
-        rerender();
+        if (!fromDelivery) rerender();
       } catch (cause) {
         const message = String(cause?.message || "");
         errorBox.textContent = message.includes("cash_session_closed")
@@ -430,5 +431,5 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     data.locationStatesError = "";
   }
 
-  return { headerButton, render, bind, reset, ensureOpen, refreshStatus, prepareLocation };
+  return { headerButton, render, bind, reset, ensureOpen, refreshStatus, prepareLocation, manualTransactionDialog };
 }

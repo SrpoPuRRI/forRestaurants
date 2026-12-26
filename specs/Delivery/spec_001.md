@@ -75,3 +75,10 @@ No se incluyen integración de proveedor, cálculo/cobertura de tarifa, distanci
 La migración `202612240019_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La interfaz local permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
 
 Quedan pendientes aplicar la migración al entorno destino, conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto.
+
+## Vistas de Servicio de Delivery
+
+- Administración selecciona una sede en la cabecera. La lista y las nuevas Tareas de Envío corresponden a esa sede.
+- Cajero trabaja con su sede asignada, crea y enlaza tareas. Registra pagos desde Flujo de pedidos.
+- Repartidor ve los pedidos listos para entregar o en entrega. Puede registrar movimientos de Caja de su sede, registrar el pago del pedido vinculado y marcar la entrega como realizada.
+- El registro de pago reutiliza los métodos y la validación de Caja del flujo de pedidos. La entrega y el pago mantienen estados independientes.
