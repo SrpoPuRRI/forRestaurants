@@ -1,4 +1,5 @@
 import { mountDeliveryAddressEditor, readDeliveryAddressReference, writeDeliveryAddressReference } from "./delivery-address.js?v=20261224-map-cursor-v10";
+import createCrmWorkspace from "./crm-workspace.js?v=local-v3";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "" };
@@ -10,15 +11,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     (hasRole("waiter") && data.settings.salon_waiter_map_edit) ||
     (hasRole("host") && data.settings.salon_host_map_edit));
   const escText = (value) => esc(String(value ?? ""));
-  let crmCustomers = [], crmLoading = false, crmError = "";
-  async function loadCrm() {
-    if (!supabase || !state.restaurantId || crmLoading) return;
-    crmLoading = true; crmError = ""; refreshView();
-    const { data: rows, error } = await supabase.from("ephemeral_customers")
-      .select("id,full_name,phone,location_id,created_at").eq("restaurant_id",state.restaurantId).order("created_at",{ascending:false});
-    crmCustomers = rows || []; crmError = error ? "No se pudieron cargar los clientes." : "";
-    crmLoading = false; if (data.page === "crm") refreshView();
-  }
+  const crm = createCrmWorkspace({ supabase, state, refresh: refreshView, esc, toast });
   const mapFloors = () => data.editingMap && data.draftFloors ? data.draftFloors : data.floors;
   const mapTables = () => data.editingMap && data.draftTables ? data.draftTables : data.tables;
   const cellKey = (row, column) => `${row}:${column}`;
@@ -200,7 +193,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
   async function enter(page) {
     data.page = page;
-    if (page === "crm") { await loadCrm(); return; }
+    if (page === "crm") { await crm.load(); return; }
     clearInterval(data.poll); data.poll = null;
     clearTimeout(data.press?.timer);
     clearTimeout(data.press?.menuTimer);
@@ -263,25 +256,6 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     state.orderTableLabel = "";
   }
 
-  function renderCrm() {
-    const query = normalizeDeliveryName(data.crmQuery);
-    const rows = crmCustomers.filter((c) => normalizeDeliveryName(c.full_name + " " + (c.phone || "")).includes(query));
-    const locations = new Set(crmCustomers.map((c) => c.location_id));
-    return `<section class="page-head"><div><div class="eyebrow">Relaciones con clientes</div><h1>CRM</h1><p class="desc">Clientes temporales vinculados a entregas y reservas.</p></div></section>
-      <div class="crm-kpis"><article class="panel"><span class="meta">Clientes temporales</span><strong>${crmCustomers.length}</strong></article><article class="panel"><span class="meta">Sedes con clientes visibles</span><strong>${locations.size}</strong></article></div>
-      <section class="panel crm-panel"><div class="crm-toolbar"><strong>Clientes</strong><input class="search" id="crm-search" placeholder="Buscar nombre o teléfono" value="${escText(data.crmQuery)}"></div>
-      ${crmLoading ? '<p class="meta">Cargando clientes…</p>' : crmError ? `<p class="inline-error">${escText(crmError)}</p>` : rows.length ? `<div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Cliente</th><th>Teléfono</th><th>Registrado</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr><td><strong>${escText(c.full_name)}</strong></td><td>${escText(c.phone || "Sin teléfono")}</td><td>${escText(new Intl.DateTimeFormat("es-PE",{dateStyle:"short",timeZone:"America/Lima"}).format(new Date(c.created_at)))}</td><td><button class="rowaction" data-crm-profile="${escText(c.id)}">Ver ficha</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="meta">No hay clientes que mostrar.</p>'}</section>`;
-  }
-  function showCrmProfile(id) {
-    const customer = crmCustomers.find((c) => c.id === id);
-    if (!customer) return;
-    const dialog = document.createElement("dialog");
-    dialog.className = "password-dialog";
-    dialog.innerHTML = `<div class="panel-title">Ficha de cliente</div><h2>${escText(customer.full_name)}</h2><p>${escText(customer.phone || "Sin teléfono registrado")}</p><div class="dialog-actions"><button class="btn secondary" type="button">Cerrar</button></div>`;
-    document.body.append(dialog); dialog.showModal();
-    dialog.querySelector("button").onclick = () => dialog.close();
-    dialog.addEventListener("close",() => dialog.remove(),{once:true});
-  }
   const deliveryStatusLabel = (status) => ({
     waiting_order: "Esperando pedido",
     order_linked: "Pedido enlazado",
@@ -656,7 +630,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     dialog.addEventListener("close", () => dialog.remove());
   }
   function renderWorkspace(page = data.page) {
-    if (page === "crm") return renderCrm();
+    if (page === "crm") return crm.render();
     if (page === "delivery") return renderDelivery();
     if (page === "bar") return `<section class="page-head"><div><div class="eyebrow">Espacio de trabajo</div><h1>Barra</h1><p class="desc">Área separada de preparación de bebidas.</p></div></section><section class="panel coming-soon-panel"><div class="coming-soon-mark">◉</div><h2>Barra separada</h2><p>El espacio está habilitado. La distribución automática de artículos entre Cocina y Barra aún no está definida.</p></section>`;
     if (page === "kitchen") return renderKitchen();
@@ -1089,8 +1063,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
 
   function bind() {
-    document.querySelectorAll("[data-crm-profile]").forEach((b) => b.onclick = () => showCrmProfile(b.dataset.crmProfile));
-    document.querySelectorAll("[data-crm-tab]").forEach((b)=>b.onclick=()=>{data.crmTab=b.dataset.crmTab;refreshView();});
+    if (data.page === "crm") crm.bind();
     document.querySelectorAll("[data-delivery-create]").forEach((button) => button.onclick = openDeliveryTaskDialog);
     document.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, () => loadDelivery()));
     document.querySelectorAll("[data-delivery-movement]").forEach((button) => button.onclick = () => registerDeliveryMovement(state.locationId));
@@ -1099,8 +1072,6 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.querySelectorAll("[data-delivery-ready]").forEach((button) => button.onclick = () => markDeliveryReady(button.dataset.deliveryReady));
     document.querySelectorAll("[data-delivery-finish]").forEach((button) => button.onclick = () => closeDeliveryTask(button.dataset.deliveryFinish,false));
     document.querySelectorAll("[data-delivery-cancel]").forEach((button) => button.onclick = () => closeDeliveryTask(button.dataset.deliveryCancel,true));
-    document.querySelectorAll("[data-crm-demo]").forEach((b)=>b.onclick=()=>toast("Esta pantalla CRM es una vista de muestra; todavía no guarda clientes ni campañas."));
-    document.getElementById("crm-search")?.addEventListener("input",(e)=>{data.crmQuery=e.target.value;refreshView();document.getElementById("crm-search")?.focus();});
     document.querySelectorAll("[data-table]").forEach((el)=>el.onclick=()=>{const table=(data.editingMap?mapTables():data.tables).find((item)=>item.id===el.dataset.table);if(!table)return;if(data.editingMap){if(data.editorTool==="table"){toast("Elige una celda libre para agregar una mesa.");return;}data.selectedTableId=table.id;data.editorTool="select";data.cellMenu=null;data.doorMenu=null;refreshView();return;}const floor=data.floors.find((item)=>item.id===table.floor_id);if(table.status==="occupied"){toast("Mesa ocupada. Revisa el pedido desde Flujo de pedidos.");return;}if(hasActiveOrder?.()){toast("Termina, publica o cancela el pedido actual antes de abrir otra mesa.");return;}state.orderTableId=table.id;state.orderTableLabel=data.floors.length>1?`${floor?.name || "Piso"} · Mesa ${table.table_number}`:`Mesa ${table.table_number}`;navigate("orders");});
     document.getElementById("salon-edit-map")?.addEventListener("click",()=>data.editingMap?requestMapExit():startMapEdit());
     document.getElementById("salon-save-map")?.addEventListener("click",saveMapDraft);

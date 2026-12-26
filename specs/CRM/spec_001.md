@@ -1,32 +1,22 @@
-# Black&White POS — CRM 001
+# CRM 001
 
-**Estado:** Prototipo visual local; sin conexión a base de datos  
-**Tipo:** Pestaña opcional por restaurante.
+## Primera versión local
 
-## Propósito
+CRM administra fichas persistentes, etiquetas, notas, cumpleaños, contacto y consentimiento comercial. Los clientes temporales de Delivery aparecen por separado y pueden convertirse en persistentes. La conversión conserva el vínculo con las tareas existentes.
 
-Ayudar al restaurante a reconocer a sus clientes y comunicarse con ellos con consentimiento y contexto de sus visitas y pedidos.
+Las visitas se vinculan manualmente desde la ficha a pedidos pagados correctos. Los pedidos históricos no se modifican. La ficha muestra visitas y gasto de los pedidos vinculados. Los indicadores consideran únicamente esos vínculos.
 
-## Prototipo actual y alcance por especificar
+## Segmentos
 
-- Fichas, historial, preferencias, frecuencia, etiquetas y segmentos de clientes.
-- Fidelización, puntos, cupones, promociones, tarjetas de regalo y encuestas.
-- Registro de canal de origen y campañas.
-- Conectores de mensajería y redes, incluyendo WhatsApp, Instagram y TikTok, sujetos a capacidades y permisos del proveedor.
-- Plantillas, automatizaciones y métricas de campañas.
+- Nuevos: hasta una visita vinculada.
+- Frecuentes: al menos tres visitas vinculadas.
+- En riesgo: última visita hace 30 días o más.
+- Cumpleaños: mes actual en Lima.
 
-La pantalla actual muestra datos de ejemplo, búsqueda y secciones visuales de CRM. No lee ni guarda información de clientes, pedidos o campañas.
+## Campañas
 
-## Relación inicial con Salón y Delivery
+Se guardan borradores con nombre, segmento y mensaje. El envío automático, las integraciones de mensajería, puntos y encuestas quedan para otra entrega. El consentimiento comercial se registra con fecha al seleccionarlo.
 
-CRM podrá consultar clientes efímeros compartidos con Salón y Delivery. Estos registros representan personas asociadas a una Task de Delivery o a una reserva de Salón todavía pendiente de reclamo. La ausencia de CRM no impide crear Tasks ni reservas: sus formularios pueden crear o seleccionar un cliente efímero.
+## Ejecución local
 
-Un administrador o empleado con permiso competente podrá convertir manualmente un cliente efímero en persistente. La conversión preserva los enlaces de Tasks y reservas. Cuando una Task se completa o una reserva se reclama, el registro efímero se elimina solo si ya no tiene ningún otro vínculo activo.
-
-Las Tasks de Delivery distinguen el canal/origen y el actor que las creó: proveedor automático, empleado o IA. La IA solo crea Tasks a partir de conversaciones disponibles mediante una integración de CRM autorizada. CRM no es el motor de reservas ni de Delivery: Salón es dueño de reservas y Delivery es dueño de sus Tasks.
-
-El consentimiento, alcance de los datos personales, roles de CRM, proveedores de mensajería/IA y plazos de retención siguen pendientes; no se deben inferir de este contrato inicial.
-
-## Pendientes
-
-Definir consentimiento, datos mínimos, canales prioritarios, permisos, integraciones disponibles y reglas de retención y eliminación de datos.
+La interfaz utiliza la migración 202612240020_crm_core.sql. La migración aún no se ha aplicado ni validado contra una base local. Antes de usar datos reales debe completarse la configuración de acceso y comprobarse la conversión y los vínculos en el entorno de prueba. No se ha publicado esta versión.
