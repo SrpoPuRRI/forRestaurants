@@ -3352,7 +3352,7 @@ body.connection-blocked{overflow:hidden}
 .delivery-cards-form,.delivery-config-cards{display:grid;gap:12px}
 .delivery-config-card{display:grid;place-content:center;justify-items:center;gap:5px;min-height:76px;padding:14px;border:2px dashed var(--muted);border-radius:12px;background:color-mix(in srgb,var(--ink) 5%,var(--white));color:var(--ink);font:inherit;cursor:pointer;text-align:center}
 .delivery-config-card:hover,.delivery-config-card:focus-visible{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--white))}
-.delivery-config-card.is-complete{border-style:solid;border-color:var(--accent)}
+.delivery-config-card.is-complete,.delivery-config-card.is-complete:hover,.delivery-config-card.is-complete:focus-visible{border-style:solid;border-color:#43966a}
 .delivery-config-card span{max-width:100%;overflow-wrap:anywhere;color:var(--muted);font-size:12px}
 .delivery-cards-form .password-error{margin:0;min-height:0}.delivery-cards-form .dialog-actions{margin-top:4px}
 .delivery-address-editor{display:grid;gap:10px;min-width:0}
