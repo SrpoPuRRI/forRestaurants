@@ -31,9 +31,8 @@ jobs:
         run: |
           history=$(supabase migration list --linked 2>&1)
           echo "$history"
-          echo "$history" | grep '2026122400' | while IFS= read -r line; do
-            echo "::notice title=Migration history::$line"
-          done
+          recent=$(echo "$history" | grep -E '20261224001[1-9]|202612240020' | paste -sd ',' -)
+          echo "::notice title=Recent migration history::$recent"
       - name: Apply database migrations
         shell: bash
         run: |
