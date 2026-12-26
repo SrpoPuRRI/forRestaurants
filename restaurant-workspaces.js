@@ -10,6 +10,15 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     (hasRole("waiter") && data.settings.salon_waiter_map_edit) ||
     (hasRole("host") && data.settings.salon_host_map_edit));
   const escText = (value) => esc(String(value ?? ""));
+  let crmCustomers = [], crmLoading = false, crmError = "";
+  async function loadCrm() {
+    if (!supabase || !state.restaurantId || crmLoading) return;
+    crmLoading = true; crmError = ""; refreshView();
+    const { data: rows, error } = await supabase.from("ephemeral_customers")
+      .select("id,full_name,phone,location_id,created_at").eq("restaurant_id",state.restaurantId).order("created_at",{ascending:false});
+    crmCustomers = rows || []; crmError = error ? "No se pudieron cargar los clientes." : "";
+    crmLoading = false; if (data.page === "crm") refreshView();
+  }
   const mapFloors = () => data.editingMap && data.draftFloors ? data.draftFloors : data.floors;
   const mapTables = () => data.editingMap && data.draftTables ? data.draftTables : data.tables;
   const cellKey = (row, column) => `${row}:${column}`;
@@ -191,6 +200,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
   async function enter(page) {
     data.page = page;
+    if (page === "crm") { await loadCrm(); return; }
     clearInterval(data.poll); data.poll = null;
     clearTimeout(data.press?.timer);
     clearTimeout(data.press?.menuTimer);
@@ -254,13 +264,23 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
 
   function renderCrm() {
-    const rows = [
-      ["LM", "Lucía Mendoza", "Frecuente", "12 visitas", "Hoy, 10:42"],
-      ["AR", "Andrés Rojas", "Nuevo", "1 visita", "Ayer, 18:16"],
-      ["VP", "Valeria Paredes", "VIP", "28 visitas", "Ayer, 13:05"],
-      ["CM", "Carlos Medina", "Frecuente", "8 visitas", "10 nov, 09:34"],
-    ].filter((row) => row[1].toLowerCase().includes(data.crmQuery.toLowerCase()));
-    return `<section class="page-head"><div><div class="eyebrow">Relaciones con clientes · Vista de muestra</div><h1>CRM</h1><p class="desc">Un vistazo a las visitas y preferencias de tus clientes.</p></div><button class="btn primary" type="button" data-crm-demo="campaign">＋ Nueva campaña</button></section><div class="crm-preview-banner"><span class="crm-preview-dot"></span>Prototipo visual · Los datos mostrados son de ejemplo y no se guardan</div><div class="crm-kpis"><article class="panel"><span class="meta">Clientes registrados</span><strong>1,284</strong><span class="crm-kpi-note">+8.4% este mes</span></article><article class="panel"><span class="meta">Clientes recurrentes</span><strong>62%</strong><span class="crm-kpi-note">Visitaron más de una vez</span></article><article class="panel"><span class="meta">Visitas este mes</span><strong>3,816</strong><span class="crm-kpi-note">En todas tus sedes</span></article><article class="panel"><span class="meta">Campañas activas</span><strong>3</strong><span class="crm-kpi-note">Una termina mañana</span></article></div><section class="panel crm-panel"><div class="crm-toolbar"><div class="crm-tabs"><button data-crm-tab="clientes" class="${data.crmTab === "clientes" ? "active" : ""}">Clientes</button><button data-crm-tab="campanas" class="${data.crmTab === "campanas" ? "active" : ""}">Campañas <span>3</span></button><button data-crm-tab="segmentos" class="${data.crmTab === "segmentos" ? "active" : ""}">Segmentos</button></div><input class="search" id="crm-search" placeholder="Buscar cliente" value="${escText(data.crmQuery)}"></div>${data.crmTab === "clientes" ? `<div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Cliente</th><th>Segmento</th><th>Visitas</th><th>Última visita</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr><td><span class="crm-avatar">${r[0]}</span><strong>${r[1]}</strong></td><td><span class="crm-tag ${r[2].toLowerCase()}">${r[2]}</span></td><td>${r[3]}</td><td>${r[4]}</td><td><button class="rowaction" data-crm-demo="profile">Ver perfil</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="crm-campaigns">${(data.crmTab === "campanas" ? [["☕", "Vuelve por tu favorito", "WhatsApp · 128 clientes", "En curso"], ["🎉", "Cumpleaños de noviembre", "WhatsApp · 34 clientes", "Programada"], ["✨", "Novedades de temporada", "Instagram · 420 personas", "En curso"]] : [["Clientes frecuentes", "8 o más visitas en los últimos 60 días", "184 clientes"], ["Hace tiempo que no vienen", "Sin visitas en los últimos 30 días", "96 clientes"], ["Nuevos clientes", "Primera visita en los últimos 14 días", "73 clientes"]]).map((x) => `<article class="crm-campaign-card"><span class="crm-campaign-icon">${x[0]}</span><div><strong>${x[1]}</strong><p class="meta">${x[2]}</p></div><span class="crm-tag">${x[3]}</span></article>`).join("")}</div>`}</section>`;
+    const query = normalizeDeliveryName(data.crmQuery);
+    const rows = crmCustomers.filter((c) => normalizeDeliveryName(c.full_name + " " + (c.phone || "")).includes(query));
+    const locations = new Set(crmCustomers.map((c) => c.location_id));
+    return `<section class="page-head"><div><div class="eyebrow">Relaciones con clientes</div><h1>CRM</h1><p class="desc">Clientes temporales vinculados a entregas y reservas.</p></div></section>
+      <div class="crm-kpis"><article class="panel"><span class="meta">Clientes temporales</span><strong>${crmCustomers.length}</strong></article><article class="panel"><span class="meta">Sedes con clientes visibles</span><strong>${locations.size}</strong></article></div>
+      <section class="panel crm-panel"><div class="crm-toolbar"><strong>Clientes</strong><input class="search" id="crm-search" placeholder="Buscar nombre o teléfono" value="${escText(data.crmQuery)}"></div>
+      ${crmLoading ? '<p class="meta">Cargando clientes…</p>' : crmError ? `<p class="inline-error">${escText(crmError)}</p>` : rows.length ? `<div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Cliente</th><th>Teléfono</th><th>Registrado</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr><td><strong>${escText(c.full_name)}</strong></td><td>${escText(c.phone || "Sin teléfono")}</td><td>${escText(new Intl.DateTimeFormat("es-PE",{dateStyle:"short",timeZone:"America/Lima"}).format(new Date(c.created_at)))}</td><td><button class="rowaction" data-crm-profile="${escText(c.id)}">Ver ficha</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="meta">No hay clientes que mostrar.</p>'}</section>`;
+  }
+  function showCrmProfile(id) {
+    const customer = crmCustomers.find((c) => c.id === id);
+    if (!customer) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog";
+    dialog.innerHTML = `<div class="panel-title">Ficha de cliente</div><h2>${escText(customer.full_name)}</h2><p>${escText(customer.phone || "Sin teléfono registrado")}</p><div class="dialog-actions"><button class="btn secondary" type="button">Cerrar</button></div>`;
+    document.body.append(dialog); dialog.showModal();
+    dialog.querySelector("button").onclick = () => dialog.close();
+    dialog.addEventListener("close",() => dialog.remove(),{once:true});
   }
   const deliveryStatusLabel = (status) => ({
     waiting_order: "Esperando pedido",
@@ -1069,6 +1089,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
 
   function bind() {
+    document.querySelectorAll("[data-crm-profile]").forEach((b) => b.onclick = () => showCrmProfile(b.dataset.crmProfile));
     document.querySelectorAll("[data-crm-tab]").forEach((b)=>b.onclick=()=>{data.crmTab=b.dataset.crmTab;refreshView();});
     document.querySelectorAll("[data-delivery-create]").forEach((button) => button.onclick = openDeliveryTaskDialog);
     document.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, () => loadDelivery()));
