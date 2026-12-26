@@ -62,7 +62,7 @@ before insert or update of quantity,order_id,line_kind on public.order_items
 for each row execute function public.guard_paid_order_item_unit_limits();
 
 alter function public.catalog_promotion_rule_valid(jsonb)
-  rename to catalog_promotion_rule_valid_before_order_unit_limits;
+  rename to catalog_promotion_rule_valid_before_order_unit_limits_v2;
 
 create or replace function public.catalog_promotion_rule_valid(p_rule jsonb)
 returns boolean
@@ -79,7 +79,7 @@ declare
   v_primary_type text:=p_rule #>> '{primary,type}';
   v_get_type text:=p_rule #>> '{primary,get,type}';
 begin
-  if not public.catalog_promotion_rule_valid_before_order_unit_limits(p_rule) then return false; end if;
+  if not public.catalog_promotion_rule_valid_before_order_unit_limits_v2(p_rule) then return false; end if;
   if v_primary_type='fixed_bundle' then
     v_items:=coalesce(p_rule #> '{primary,items}','[]'::jsonb);
     v_total:=0;
@@ -111,6 +111,6 @@ $$;
 
 revoke all on function public.guard_order_item_unit_limits() from public,anon,authenticated;
 revoke all on function public.guard_paid_order_item_unit_limits() from public,anon,authenticated;
-revoke all on function public.catalog_promotion_rule_valid_before_order_unit_limits(jsonb) from public,anon,authenticated;
+revoke all on function public.catalog_promotion_rule_valid_before_order_unit_limits_v2(jsonb) from public,anon,authenticated;
 revoke all on function public.catalog_promotion_rule_valid(jsonb) from public,anon,authenticated;
 notify pgrst,'reload schema';
