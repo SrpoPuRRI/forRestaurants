@@ -3362,4 +3362,8 @@ body.connection-blocked{overflow:hidden}
 .delivery-address-results button:hover,.delivery-address-results button:focus-visible{background:color-mix(in srgb,var(--accent) 12%,var(--white))}
 .delivery-map-frame{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:12px}
 .delivery-map{height:clamp(180px,32vh,300px);width:100%;background:var(--white)}
+.delivery-map.leaflet-container,.delivery-map.leaflet-container.leaflet-grab,.delivery-map .leaflet-interactive{cursor:crosshair}
+.delivery-map.leaflet-container:active,.delivery-map.leaflet-container.leaflet-dragging{cursor:grabbing}
+.delivery-map.is-selecting::after{content:"";position:absolute;left:50%;top:50%;z-index:500;width:20px;height:20px;border:2px solid #c63d42;border-radius:50%;pointer-events:none;animation:delivery-select-pulse .55s ease-out forwards}
+@keyframes delivery-select-pulse{from{transform:translate(-50%,-50%) scale(.6);opacity:1}to{transform:translate(-50%,-50%) scale(3);opacity:0}}
 .delivery-map-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);pointer-events:none;width:26px;height:35px;filter:drop-shadow(0 2px 2px #0005)}

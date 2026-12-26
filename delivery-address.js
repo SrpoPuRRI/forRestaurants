@@ -92,6 +92,10 @@ export function mountDeliveryAddressEditor(root, initial = {}) {
         attribution: 'Powered by <a href="https://www.geoapify.com/">Geoapify</a> | © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       }).addTo(map);
       map.on("click", (event) => {
+        const container = map.getContainer();
+        container.classList.remove("is-selecting");
+        void container.offsetWidth;
+        container.classList.add("is-selecting");
         map.setView(event.latlng, map.getZoom());
         void reverse(event.latlng.lat,event.latlng.lng);
       });
