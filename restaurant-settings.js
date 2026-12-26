@@ -7,6 +7,8 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   let settingsSaving = false;
   let logoVisibilitySupported = false;
   let deliveryPaymentSettingSupported = false;
+  const deliveryProviderDemos = new Map();
+  const deliveryProviders = ["Rappi", "PedidosYa", "inDrive"];
   let sunatPrototypeOpen = false;
   let paymentLocations = [];
   let paymentLocationMap = {};
@@ -1050,8 +1052,9 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const needs = state.restaurantNeeds || [];
     const comingSoon = (name) => `<section class="panel settings-panel settings-coming-soon"><div class="panel-head"><div><div class="panel-title">${name}</div></div><span class="coming-soon-badge">Próximamente</span></div></section>`;
     const crmSection = comingSoon("CRM");
+    const selectedDeliveryProvider = deliveryProviderDemos.get(state.restaurantId) || "";
     const deliverySection = needs.includes("delivery")
-      ? `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">Delivery</div><div class="meta">Define cuándo una Task puede quedar lista para entregar.</div></div></div><label class="settings-field">La Task puede marcarse lista desde<select data-setting="delivery_ready_payment_requirement"><option value="open" ${v.delivery_ready_payment_requirement === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.delivery_ready_payment_requirement === "paid" ? "selected" : ""}>Pedido pagado</option></select><span class="meta">Si Cocina está activa, además se requiere que marque el pedido como preparado.</span></label></section>`
+      ? `<section class="panel settings-panel"><div class="panel-head"><div class="panel-title">Delivery</div></div><label class="settings-field">La Tarea de Envío puede marcarse lista desde<select data-setting="delivery_ready_payment_requirement" ${deliveryPaymentSettingSupported ? "" : "disabled"}><option value="open" ${v.delivery_ready_payment_requirement === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.delivery_ready_payment_requirement === "paid" ? "selected" : ""}>Pedido pagado</option></select></label><div class="delivery-provider-card"><strong>Conectar un proveedor de servicio de delivery</strong><div class="delivery-provider-actions"><button type="button" class="btn secondary" data-delivery-provider-select>${selectedDeliveryProvider ? esc(selectedDeliveryProvider) : "Selecciona"}</button><button type="button" class="btn secondary" data-delivery-provider-clear ${selectedDeliveryProvider ? "" : "hidden"}>Quitar</button></div><span class="meta">Selección demostrativa. Aún no conecta el servicio.</span></div></section>`
       : "";
     const printingSection = needs.includes("printing_systems") ? renderPrintingSettings() : "";
     const sunatLocationFields = paymentLocations.map((location) => `<div class="sunat-location-row"><strong>${esc(location.name)}</strong><label class="settings-field">Código de establecimiento<input data-sunat-draft maxlength="4" placeholder="0000" aria-label="Código de establecimiento de ${esc(location.name)}"></label><label class="settings-field">Serie de boleta<input data-sunat-draft maxlength="4" placeholder="B001" aria-label="Serie de boleta de ${esc(location.name)}"></label><label class="settings-field">Serie de factura<input data-sunat-draft maxlength="4" placeholder="F001" aria-label="Serie de factura de ${esc(location.name)}"></label></div>`).join("");
@@ -2431,6 +2434,39 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     }
   }
   function bind() {
+    document.querySelector("[data-delivery-provider-select]")?.addEventListener("click", () => {
+      const restaurantId = state.restaurantId;
+      const dialog = document.createElement("dialog");
+      dialog.className = "password-dialog delivery-provider-dialog";
+      dialog.innerHTML = `<form><div class="panel-title">Seleccionar proveedor</div><div class="delivery-provider-options">${deliveryProviders.map((provider) => `<label class="delivery-provider-option"><input type="radio" name="provider" value="${provider}" ${deliveryProviderDemos.get(restaurantId) === provider ? "checked" : ""}> <span>${provider}</span></label>`).join("")}</div><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cancelar</button><button type="submit" class="btn primary">Seleccionar</button></div></form>`;
+      document.body.append(dialog);
+      const form = dialog.querySelector("form");
+      const submit = form.querySelector('[type="submit"]');
+      const sync = () => { submit.disabled = !form.querySelector('input:checked'); };
+      form.addEventListener("change", sync);
+      form.querySelector("[data-close]").onclick = () => dialog.close();
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const provider = form.querySelector('input:checked')?.value;
+        if (!deliveryProviders.includes(provider)) return;
+        deliveryProviderDemos.set(restaurantId, provider);
+        const select = document.querySelector("[data-delivery-provider-select]");
+        if (select) select.textContent = provider;
+        const clear = document.querySelector("[data-delivery-provider-clear]");
+        if (clear) clear.hidden = false;
+        dialog.close();
+      };
+      dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      sync();
+      dialog.showModal();
+    });
+    document.querySelector("[data-delivery-provider-clear]")?.addEventListener("click", (event) => {
+      deliveryProviderDemos.delete(state.restaurantId);
+      const select = document.querySelector("[data-delivery-provider-select]");
+      if (select) select.textContent = "Selecciona";
+      event.currentTarget.hidden = true;
+    });
+
     const saveButton = document.getElementById("save-restaurant-settings");
     savedSettingsSnapshot = settingsSnapshot();
     syncSaveButton();
