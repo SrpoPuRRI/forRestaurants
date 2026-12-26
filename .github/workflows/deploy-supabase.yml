@@ -30,10 +30,8 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           history=$(supabase migration list --linked 2>&1)
-          printf '%s
-' "$history"
-          printf '%s
-' "$history" | grep -E '^[[:space:]]*2026122400[0-9]+[[:space:]]*\|' | while IFS= read -r line; do
+          echo "$history"
+          echo "$history" | grep '2026122400' | while IFS= read -r line; do
             echo "::notice title=Migration history::$line"
           done
       - name: Apply database migrations
