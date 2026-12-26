@@ -364,7 +364,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           <label class="dialog-label">Dirección de entrega<input data-address-text maxlength="300" placeholder="Calle y número"></label>
           <label class="dialog-label">Referencias<textarea data-address-reference maxlength="500" rows="3" placeholder="Piso, departamento, color de fachada o indicaciones para llegar"></textarea></label>
         </section>` : ""}
-        ${index === 2 ? `<section class="delivery-order-builder"><label class="dialog-label">Catálogo<input type="search" data-search placeholder="Buscar producto" aria-label="Buscar producto"></label><div class="delivery-product-results" data-results>Cargando catálogo…</div><div class="delivery-order-summary"><strong>Pedido seleccionado</strong><span class="meta" data-unit-count></span></div><div class="delivery-selected-products" data-selected></div><span class="meta">Máximo 15 unidades por producto y 35 en total.</span></section>` + field("order_note","Nota para el pedido",1000,"Indicaciones del cliente",true) : ""}
+        ${index === 2 ? `<section class="delivery-order-builder"><label class="dialog-label">Catálogo<input type="search" data-search placeholder="Buscar producto" aria-label="Buscar producto"></label><div class="delivery-product-results" data-results>Cargando catálogo…</div><div class="delivery-order-summary"><strong>Pedido seleccionado</strong><button type="button" class="btn secondary delivery-note-button" data-note-open aria-label="Nota de pedido"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Nota de pedido</span></button></div><div class="delivery-selected-products" data-selected></div><input type="hidden" name="order_note" data-order-note></section>` : ""}
         <p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button type="submit" class="btn primary" data-save>Guardar</button></div></form>`;
       document.body.append(editor);
       editor.showModal();
@@ -382,6 +382,18 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           : index === 1 ? !addressEditor.isValid() : !items.size;
       };
       if (index === 2) {
+        const note = form.querySelector("[data-order-note]");
+        note.value = draft.order_note;
+        form.querySelector("[data-note-open]").onclick = () => {
+          const popup = document.createElement("dialog");
+          popup.className = "password-dialog delivery-dialog";
+          popup.innerHTML = '<form class="delivery-task-form"><div class="panel-title">Nota de pedido</div><label class="dialog-label">Indicaciones<textarea maxlength="1000" rows="5"></textarea></label><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button class="btn primary">Guardar</button></div></form>';
+          document.body.append(popup); popup.showModal();
+          popup.querySelector("textarea").value = note.value;
+          popup.querySelector("[data-close]").onclick = () => popup.close();
+          popup.querySelector("form").onsubmit = (event) => { event.preventDefault(); note.value = popup.querySelector("textarea").value.trim(); popup.close(); };
+          popup.addEventListener("close", () => popup.remove(), { once: true });
+        };
         const search = form.querySelector("[data-search]");
         const results = form.querySelector("[data-results]");
         const selected = form.querySelector("[data-selected]");
@@ -389,7 +401,6 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
         let loaded = false;
         const draw = () => {
           if (!loaded) return;
-          form.querySelector("[data-unit-count]").textContent = total() + " / 35 unidades";
           const matches = products.filter((product) => normalizeDeliveryName(product.name).includes(normalizeDeliveryName(search.value))).slice(0,30);
           results.innerHTML = matches.map((product) => `<button type="button" class="delivery-order-candidate" data-add="${escText(product.id)}" ${total() >= 35 || (items.get(product.id)?.quantity || 0) >= 15 ? "disabled" : ""}>${escText(product.name)} <span>＋</span></button>`).join("") || '<span class="meta">No hay productos que coincidan.</span>';
           selected.innerHTML = [...items.values()].map((item) => `<div class="delivery-selected-product"><strong>${escText(item.name)}</strong><div><button type="button" data-change="-1" data-id="${escText(item.product_id)}" aria-label="Restar uno">−</button><span>${item.quantity}</span><button type="button" data-change="1" data-id="${escText(item.product_id)}" aria-label="Sumar uno" ${item.quantity >= 15 || total() >= 35 ? "disabled" : ""}>＋</button></div></div>`).join("") || '<p class="meta">Añade productos del catálogo para definir el pedido.</p>';

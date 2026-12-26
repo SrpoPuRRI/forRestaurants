@@ -3341,6 +3341,9 @@ body.connection-blocked{overflow:hidden}
 .delivery-order-builder .delivery-product-results{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));max-height:280px;gap:8px;padding:3px}
 .delivery-order-builder .delivery-order-candidate{min-height:54px;border-radius:12px;font-weight:650}
 .delivery-order-builder .delivery-order-candidate:disabled{opacity:.45;cursor:not-allowed}
+.delivery-order-builder .delivery-order-candidate:hover,.delivery-order-builder .delivery-order-candidate:focus-visible{border-color:var(--muted);background:color-mix(in srgb,var(--ink) 6%,var(--white))}
+.delivery-note-button{display:inline-flex;align-items:center;gap:7px}.delivery-note-button svg{width:18px;height:18px}
+@media(max-width:600px){.delivery-note-button span{display:none}.delivery-note-button{padding:9px}}
 .delivery-order-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
 .delivery-order-builder .delivery-selected-product{padding:12px;border-radius:11px}
 .delivery-order-builder .delivery-selected-product button{width:34px;height:34px}
