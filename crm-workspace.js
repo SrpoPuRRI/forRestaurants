@@ -1,5 +1,5 @@
 export default function createCrmWorkspace({ supabase, state, refresh, esc, toast }) {
-  let customers = [], temporary = [], links = [], orders = [], campaigns = [], segments = [], memberships = [], addresses = [], locations = [], locationId = "", tab = "customers", query = "", segment = "all", loading = false, error = "", loadedFor = "";
+  let customers = [], temporary = [], links = [], orders = [], campaigns = [], segments = [], memberships = [], addresses = [], locations = [], socialAccounts = [], connectionAttempts = [], conversations = [], messages = [], selectedConversationId = "", composeDraft = "", pendingSend = null, oauthUrl = "", connectionStarting = "", locationId = "", tab = "customers", query = "", segment = "all", loading = false, socialLoading = false, sendingMessage = false, error = "", socialError = "", loadedFor = "";
   const e = (v) => esc(String(v ?? ""));
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
   const currentLocationId = () => locationId || state.locationId || "";
@@ -17,7 +17,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   }
   async function load() {
     if (!supabase || !state.restaurantId || loading) return;
-    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; locationId=""; loadedFor=state.restaurantId; }
+    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; socialAccounts=[]; connectionAttempts=[]; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; locationId=""; loadedFor=state.restaurantId; }
     loading=true; error=""; refresh();
     const rid=state.restaurantId;
     const locationResult = await supabase.from("locations").select("id,name")
@@ -68,21 +68,243 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
       if (state.restaurantId !== rid) void load();
     }
   }
+  async function socialRequest(action, extra = {}) {
+    const result = await supabase.functions.invoke("zernio-crm", {
+      body: { action, restaurant_id: state.restaurantId, location_id: currentLocationId(), ...extra },
+    });
+    if (result.error) {
+      let payload = result.data;
+      if (!payload && result.error.context instanceof Response) {
+        try { payload = await result.error.context.clone().json(); } catch { payload = null; }
+      }
+      throw new Error(payload?.error || payload?.message || result.error.message || "No se pudo completar la operación de redes.");
+    }
+    if (result.data?.error) throw new Error(result.data.message || result.data.error);
+    return result.data || {};
+  }
+  const socialErrorText = (value) => ({
+    crm_not_enabled: "CRM no está habilitado para este restaurante.",
+    crm_role_required: "Tu cuenta no tiene acceso al CRM.",
+    location_access_denied: "No tienes acceso a esta sede.",
+    restaurant_admin_required: "Solo un administrador puede configurar los canales.",
+    connection_not_found: "No se encontró esa conexión pendiente.",
+    social_account_already_assigned: "Esta cuenta social ya pertenece a otro restaurante.",
+    conversation_access_denied: "No tienes acceso a esta conversación o el canal no está listo.",
+    messaging_restriction: "La plataforma aún no habilitó los mensajes para esta cuenta.",
+    zernio_api_error: "Zernio rechazó la operación. Revisa la conexión y los permisos del canal.",
+    messaging_access_unverified: "La plataforma todavía no confirmó acceso de mensajería para esta cuenta.",
+    insufficient_permissions: "A Zernio le faltan permisos para este canal.",
+    reconnect_required: "La cuenta social necesita volver a autorizarse.",
+    platform_api_error: "La plataforma social rechazó la operación. Revisa sus permisos y restricciones.",
+  }[String(value)] || String(value || "No se pudo completar la operación."));
+  async function loadSocialChannels({ sync = false, quiet = false } = {}) {
+    if (!currentLocationId() || socialLoading) return;
+    socialLoading = true; socialError = ""; if (!quiet) refresh();
+    try {
+      const result = await socialRequest(sync ? "sync_location" : "list_channels");
+      socialAccounts = result.channels || [];
+      connectionAttempts = result.attempts || [];
+    } catch (err) {
+      socialError = socialErrorText(err.message);
+    } finally {
+      socialLoading = false;
+      if (!quiet) refresh();
+    }
+  }
+  async function loadConversations({ quiet = false } = {}) {
+    if (!currentLocationId() || socialLoading) return;
+    socialLoading = true; socialError = ""; if (!quiet) refresh();
+    try {
+      const result = await socialRequest("list_conversations");
+      conversations = result.conversations || [];
+      socialAccounts = result.channels || [];
+    } catch (err) {
+      socialError = socialErrorText(err.message);
+    } finally {
+      socialLoading = false;
+      if (!quiet) refresh();
+    }
+  }
+  async function loadMessages(conversationId) {
+    if (selectedConversationId !== conversationId) {
+      composeDraft = "";
+      pendingSend = null;
+    }
+    selectedConversationId = conversationId;
+    messages = [];
+    socialError = "";
+    refresh();
+    try {
+      const result = await socialRequest("list_messages", { conversation_id: conversationId });
+      if (selectedConversationId === conversationId) messages = result.messages || [];
+      await loadConversations({ quiet: true });
+    } catch (err) {
+      socialError = socialErrorText(err.message);
+    }
+    refresh();
+  }
+  async function startSocialConnection(platform) {
+    if (connectionStarting) return;
+    connectionStarting = platform; socialError = ""; refresh();
+    const popup = window.open("about:blank", "zernio-social-auth", "popup,width=650,height=760");
+    try {
+      const redirect_url = platform === "whatsapp" ? `${window.location.origin}${window.location.pathname}` : undefined;
+      const result = await socialRequest("start_connection", { platform, redirect_url });
+      if (!result.auth_url) {
+        popup?.close();
+        oauthUrl = "";
+        await loadSocialChannels({ quiet: true });
+        toast("Cuenta conectada; se actualizó su estado.");
+        refresh();
+        return;
+      }
+      oauthUrl = popup ? "" : result.auth_url;
+      if (popup) popup.location.href = result.auth_url;
+      else window.open(result.auth_url, "_blank", "noopener,noreferrer");
+      toast("Completa la autorización en la ventana de Zernio.");
+      void watchSocialConnection(result.connection_id, popup);
+    } catch (err) {
+      popup?.close();
+      oauthUrl = "";
+      socialError = socialErrorText(err.message);
+      refresh();
+    } finally {
+      connectionStarting = "";
+      refresh();
+    }
+  }
+  async function watchSocialConnection(connectionId, popup) {
+    for (let attempt = 0; attempt < 36; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      try {
+        const result = await socialRequest("refresh_connection", { connection_id: connectionId });
+        if (result.status === "connected") {
+          popup?.close();
+          oauthUrl = "";
+          await loadSocialChannels({ quiet: true });
+          toast("Conexión finalizada. Revisa la asignación de la cuenta a su sede.");
+          refresh();
+          return;
+        }
+        if (["failed", "expired"].includes(result.status)) {
+          popup?.close();
+          socialError = result.status === "expired" ? "La autorización venció. Inicia una conexión nueva." : "Zernio no pudo completar la conexión.";
+          refresh();
+          return;
+        }
+      } catch {
+        if (popup?.closed) return;
+      }
+    }
+    socialError = "La conexión sigue pendiente. Actualiza el estado cuando termines la autorización.";
+    await loadSocialChannels({ quiet: true });
+    refresh();
+  }
+  async function assignSocialAccount(accountId, targetLocationId) {
+    try {
+      await socialRequest("assign_account", { account_id: accountId, target_location_id: targetLocationId });
+      await loadSocialChannels({ quiet: true });
+      toast("Cuenta asignada a la sede.");
+      refresh();
+    } catch (err) {
+      socialError = socialErrorText(err.message);
+      refresh();
+    }
+  }
+  async function sendSocialMessage(form) {
+    if (sendingMessage || !selectedConversationId) return;
+    const text = String(new FormData(form).get("message") || "").trim();
+    if (!text) return;
+    if (!pendingSend || pendingSend.conversationId !== selectedConversationId || pendingSend.message !== text) {
+      pendingSend = { conversationId: selectedConversationId, message: text, key: crypto.randomUUID() };
+    }
+    composeDraft = text;
+    sendingMessage = true; refresh();
+    try {
+      await socialRequest("send_message", {
+        conversation_id: selectedConversationId,
+        message: text,
+        idempotency_key: pendingSend.key,
+      });
+      composeDraft = "";
+      pendingSend = null;
+      await Promise.all([loadMessages(selectedConversationId), loadConversations({ quiet: true })]);
+      toast("Respuesta enviada a Zernio.");
+    } catch (err) {
+      socialError = socialErrorText(err.message);
+      refresh();
+    } finally {
+      sendingMessage = false;
+      refresh();
+    }
+  }
+  function renderSocialChannels() {
+    const platforms = [
+      ["facebook", "Facebook"],
+      ["instagram", "Instagram"],
+      ["tiktok", "TikTok"],
+      ["whatsapp", "WhatsApp"],
+    ];
+    const rows = platforms.map(([key, label]) => {
+      const accountsForPlatform = socialAccounts.filter((item) => item.platform === key);
+      const accountMarkup = accountsForPlatform.map((item) =>
+        '<article class="crm-social-account"><div><strong>'+e(item.display_name || item.username || label)+'</strong><p class="meta">'+e(item.username ? "@"+item.username : label)+' · '+e(item.permission_status === "ready" ? "Lectura de bandeja verificada" : item.permission_status === "reconnect_required" ? "Requiere reconexión" : item.permission_status === "restricted" ? "Permisos de mensajería pendientes" : item.permission_status === "verification_failed" ? "No se pudo verificar" : key === "tiktok" ? "Prueba de recepción pendiente" : "Pendiente de verificación")+'</p></div>'+
+        (isAdmin() ? '<label class="dialog-label">Sede<select data-crm-account-location="'+e(item.zernio_account_id)+'">'+locations.map((loc)=>'<option value="'+e(loc.id)+'" '+(loc.id===currentLocationId()?"selected":"")+'>'+e(loc.name)+'</option>').join("")+'</select></label>' : '')+
+        '</article>'
+      ).join("");
+      return '<section class="crm-social-platform"><div class="crm-social-platform-head"><div><strong>'+label+'</strong><span class="meta">'+(accountsForPlatform.length ? accountsForPlatform.length+" cuenta(s)" : "Sin cuentas conectadas")+'</span></div>'+
+        (isAdmin() ? '<button class="btn secondary" type="button" data-crm-connect="'+key+'" '+(connectionStarting===key?"disabled":"")+'>'+(connectionStarting===key?"Conectando…":"Conectar")+'</button>' : '')+'</div>'+
+        (key==="tiktok" ? '<p class="meta">Para habilitar la bandeja, usa una cuenta Business, permite mensajes directos y confirma que llegó un mensaje de prueba.</p>' : '')+
+        (accountMarkup || '<p class="meta">Conecta una cuenta para habilitar esta red en la bandeja.</p>')+'</section>';
+    }).join("");
+    const pending = connectionAttempts.filter((item)=>["awaiting_authorization","awaiting_selection"].includes(item.status));
+    const finished = connectionAttempts.filter((item)=>["failed","expired"].includes(item.status));
+    return '<div class="crm-social-toolbar"><div><strong>Canales por sede</strong><p class="meta">La autorización se realiza en la plataforma social. No compartas contraseñas con el restaurante.</p></div>'+
+      (isAdmin() ? '<button class="btn secondary" type="button" data-crm-social-sync '+(socialLoading?"disabled":"")+'>Actualizar estado</button>' : '')+'</div>'+
+      (pending.length ? '<p class="crm-social-pending">Hay '+pending.length+' autorización(es) en curso. Esta pantalla revisa su estado durante unos minutos.</p>' : '')+
+      (finished.map((item)=>'<p class="crm-social-pending">'+e(item.platform)+' · '+(item.status==="expired"?"La autorización venció.":"No se completó la autorización.")+(item.error_code?" "+e(item.error_code):"")+'</p>').join(""))+
+      (oauthUrl ? '<p class="crm-social-pending">El navegador bloqueó la ventana emergente. <a href="'+e(oauthUrl)+'" target="_blank" rel="noopener noreferrer">Abrir autorización de Zernio</a></p>' : '')+
+      '<div class="crm-social-platforms">'+rows+'</div>'+
+      '<p class="crm-social-note">La verificación confirma acceso a la bandeja de lectura y revisa restricciones reportadas por Zernio; el primer envío también depende de los permisos y reglas vigentes de cada plataforma.</p>';
+  }
+  function renderSocialInbox() {
+    const conversationRows = conversations.filter((item)=>item.id).map((item) => {
+      const title = item.participantName || item.participantUsername || item.platformConversationId || "Conversación";
+      const preview = item.lastMessage || "";
+      return '<button type="button" class="crm-inbox-item '+(selectedConversationId===item.id?"active":"")+'" data-crm-conversation="'+e(item.id)+'"><strong>'+e(title)+'</strong><span class="meta">'+e(item.platform || "")+(Number(item.unreadCount)>0?" · "+Number(item.unreadCount)+" sin leer":"")+'</span><span>'+e(preview)+'</span></button>';
+    }).join("");
+    const current = conversations.find((item)=>item.id===selectedConversationId);
+    const messageRows = messages.map((item) => '<article class="crm-inbox-message '+(item.direction==="outgoing"?"outgoing":"incoming")+'"><p>'+e(item.message || item.text || item.content || "")+'</p><span class="meta">'+e(item.senderName || (item.direction==="outgoing"?"Restaurante":"Cliente"))+(item.createdAt?" · "+date(item.createdAt):"")+'</span></article>').join("");
+    return '<div class="crm-social-toolbar"><div><strong>Bandeja de mensajes</strong><p class="meta">Conversaciones de las cuentas asignadas a esta sede. Actualiza para consultar mensajes recientes.</p></div><button class="btn secondary" type="button" data-crm-inbox-refresh '+(socialLoading?"disabled":"")+'>Actualizar</button></div>'+
+      (socialAccounts.some((item)=>item.messaging_ready) ? '' : '<p class="crm-social-pending">Esta sede todavía no tiene una cuenta con acceso verificado a la bandeja.</p>')+
+      '<div class="crm-inbox"><aside class="crm-inbox-list">'+(conversationRows || '<p class="meta">No hay conversaciones disponibles. Conecta una cuenta y vuelve a actualizar.</p>')+'</aside>'+
+      '<section class="crm-inbox-thread">'+(current ? '<header><strong>'+e(current.participantName || current.contactName || current.username || "Conversación")+'</strong><span class="meta">'+e(current.platform || "")+'</span></header>'+
+        '<div class="crm-inbox-messages">'+(messageRows || '<p class="meta">No hay mensajes en esta conversación.</p>')+'</div>'+
+        '<form class="crm-inbox-compose" data-crm-send><textarea name="message" rows="2" maxlength="4000" placeholder="Escribe una respuesta..." required '+(sendingMessage?"disabled":"")+'>'+e(composeDraft)+'</textarea><button class="btn primary" type="submit" '+(sendingMessage?"disabled":"")+'>'+(sendingMessage?"Enviando…":"Responder")+'</button></form>'
+        : '<div class="crm-inbox-empty"><strong>Selecciona una conversación</strong><span class="meta">El historial aparecerá aquí.</span></div>')+'</section></div>';
+  }
   function render() {
     const rows=customers.filter((c) => (segment === "all" || memberships.some((m) => m.customer_id === c.id && m.segment_id === segment)) &&
       (c.full_name+" "+c.phone).toLowerCase().includes(query.toLowerCase()));
-    const tabs=[["customers","Clientes"],["temporary","Temporales"],["segments","Segmentos"],["campaigns","Campañas"]];
-    const tabCounts={customers:customers.length,temporary:temporary.filter((c)=>!c.crm_customer_id).length,segments:segments.length,campaigns:campaigns.length};
+    const tabs=[["customers","Clientes"],["temporary","Temporales"],["segments","Segmentos"],["campaigns","Campañas"],["inbox","Bandeja"]];
+    if (isAdmin()) tabs.push(["channels","Canales"]);
+    if (!tabs.some(([key])=>key===tab)) tab="customers";
+    const tabCounts={customers:customers.length,temporary:temporary.filter((c)=>!c.crm_customer_id).length,segments:segments.length,campaigns:campaigns.length,inbox:conversations.length,channels:socialAccounts.length};
     const activeCustomers=customers.filter((c)=>visits(c.id).length>0);
     const repeat=activeCustomers.filter((c)=>visits(c.id).length>1).length;
-    const head='<section class="page-head crm-page-head"><div><div class="eyebrow">Relaciones con clientes</div><h1>CRM</h1>'+ (isAdmin() && locations.length ? '<label class="dialog-label">Sede<select data-crm-location>'+locations.map((item)=>'<option value="'+e(item.id)+'" '+(item.id===currentLocationId()?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>' : '')+'</div><button class="btn primary" data-crm-action="new" '+(!currentLocationId()?"disabled":"") +'>＋ Cliente</button></section><div class="crm-kpis"><article class="panel"><span class="meta">Clientes en la sede</span><strong>'+customers.length+'</strong></article><article class="panel"><span class="meta">Visitas vinculadas</span><strong>'+links.length+'</strong></article><article class="panel"><span class="meta">Recurrentes entre clientes con visitas</span><strong>'+(activeCustomers.length?Math.round(100*repeat/activeCustomers.length):0)+'%</strong></article></div>';
+    const socialTab=tab==="inbox"||tab==="channels";
+    const head='<section class="page-head crm-page-head"><div><div class="eyebrow">Relaciones con clientes</div><h1>CRM</h1>'+ (isAdmin() && locations.length ? '<label class="dialog-label">Sede<select data-crm-location>'+locations.map((item)=>'<option value="'+e(item.id)+'" '+(item.id===currentLocationId()?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>' : '')+'</div>'+(!socialTab?'<button class="btn primary" data-crm-action="new" '+(!currentLocationId()?"disabled":"") +'>＋ Cliente</button>':'')+'</section>';
+    const kpis='<div class="crm-kpis"><article class="panel"><span class="meta">Clientes en la sede</span><strong>'+customers.length+'</strong></article><article class="panel"><span class="meta">Visitas vinculadas</span><strong>'+links.length+'</strong></article><article class="panel"><span class="meta">Recurrentes entre clientes con visitas</span><strong>'+(activeCustomers.length?Math.round(100*repeat/activeCustomers.length):0)+'%</strong></article></div>';
     let body="";
     if (tab==="customers") body='<div class="crm-toolbar"><input class="search" data-crm-query placeholder="Buscar cliente" value="'+e(query)+'"><select data-crm-segment><option value="all" '+(segment==="all"?"selected":"")+'>Todos los clientes</option>'+segments.map((item) => '<option value="'+e(item.id)+'" '+(segment===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></div>'+
       (rows.map((c) => { const v=visits(c.id); const campaignStatus=c.is_able_to_campaigns===true?"Puede recibir campañas":c.is_able_to_campaigns===false?"No acepta campañas":"Consentimiento pendiente"; return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong><p class="meta">'+e(c.phone || "Sin teléfono")+' · '+e(campaignStatus)+' · '+v.length+' visitas · S/ '+v.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p></div><button class="rowaction" data-crm-edit="'+e(c.id)+'">Ver ficha</button></article>'; }).join("") || '<p class="meta">No hay clientes que coincidan.</p>');
     if (tab==="temporary") body=temporary.filter((c)=>!c.crm_customer_id).map((c)=>{const address=addresses.find((item)=>item.ephemeral_customer_id===c.id);return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong>'+(address?'<p class="meta">'+e(address.address_name)+' · '+e(address.formatted_address)+'</p>':'')+'</div><button class="rowaction" data-crm-convert="'+e(c.id)+'">Convertir en cliente</button></article>';}).join("") || '<p class="meta">No hay clientes temporales disponibles.</p>';
     if (tab==="segments") body='<button class="btn secondary" data-crm-action="segment">＋ Crear segmento</button>'+ (segments.map((item)=>'<article class="crm-campaign-card"><div><strong>'+e(item.name)+'</strong><p class="meta">'+e(item.description || "Sin descripción")+' · '+memberships.filter((m)=>m.segment_id===item.id).length+' clientes</p></div><button class="rowaction" data-crm-filter="'+e(item.id)+'">Ver clientes</button><button class="rowaction" data-crm-segment-edit="'+e(item.id)+'">Editar</button></article>').join("") || '<p class="meta">Todavía no hay segmentos para este restaurante.</p>');
     if (tab==="campaigns") body='<button class="btn secondary" data-crm-action="campaign" '+(!segments.length?"disabled":"") +'>＋ Borrador de campaña</button>'+ (campaigns.map((c)=>'<article class="crm-campaign-card"><strong>'+e(c.name)+'</strong><span class="meta">'+e(segmentName(c.segment_id))+' · Borrador</span><button class="rowaction" data-crm-campaign="'+e(c.id)+'">Editar</button></article>').join("") || '<p class="meta">No hay borradores.</p>');
-    return head+'<section class="panel crm-panel"><div class="crm-tabs" role="tablist" aria-label="Secciones de CRM">'+tabs.map(([k,v])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" data-crm-tab="'+k+'" class="'+(tab===k?"active":"")+'"><span>'+v+'</span><span class="crm-tab-count">'+tabCounts[k]+'</span></button>').join("")+'</div>'+(loading?'<p>Cargando…</p>':(error?'<p class="inline-error" role="alert">'+e(error)+'</p><button class="btn secondary" data-crm-retry>Reintentar</button>':'')+body)+'</section>';
+    if (tab==="channels") body=renderSocialChannels();
+    if (tab==="inbox") body=renderSocialInbox();
+    const panelError=socialTab?socialError:error;
+    return head+(socialTab?"":kpis)+'<section class="panel crm-panel"><div class="crm-tabs" role="tablist" aria-label="Secciones de CRM">'+tabs.map(([k,v])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" data-crm-tab="'+k+'" class="'+(tab===k?"active":"")+'"><span>'+v+'</span><span class="crm-tab-count">'+tabCounts[k]+'</span></button>').join("")+'</div>'+(socialTab&&socialLoading?'<p class="crm-social-loading">Consultando canales…</p>':loading&&!socialTab?'<p>Cargando…</p>':(panelError?'<p class="inline-error" role="alert">'+e(panelError)+'</p>'+(!socialTab?'<button class="btn secondary" data-crm-retry>Reintentar</button>':''):'')+body)+'</section>';
   }
   function dialog(title, content, onSubmit) {
     const d=document.createElement("dialog"); d.className="password-dialog delivery-dialog";
@@ -199,9 +421,15 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   function bind() {
     document.querySelector("[data-crm-retry]")?.addEventListener("click",()=>void load());
     document.querySelector("[data-crm-location]")?.addEventListener("change",(event)=>{
-      locationId=event.target.value; segment="all"; void load();
+      locationId=event.target.value; segment="all"; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; socialAccounts=[]; connectionAttempts=[]; void load();
+      if (tab==="channels") void loadSocialChannels();
+      if (tab==="inbox") void loadConversations();
     });
-    document.querySelectorAll("[data-crm-tab]").forEach((b)=>b.onclick=()=>{tab=b.dataset.crmTab;refresh();});
+    document.querySelectorAll("[data-crm-tab]").forEach((b)=>b.onclick=()=>{
+      tab=b.dataset.crmTab; refresh();
+      if (tab==="channels") void loadSocialChannels();
+      if (tab==="inbox") void loadConversations();
+    });
     document.querySelector("[data-crm-query]")?.addEventListener("input",(ev)=>{query=ev.target.value; const pos=ev.target.selectionStart;refresh();const el=document.querySelector("[data-crm-query]");el?.focus();el?.setSelectionRange(pos,pos);});
     document.querySelector("[data-crm-segment]")?.addEventListener("change",(ev)=>{segment=ev.target.value;refresh();});
     document.querySelectorAll("[data-crm-edit]").forEach((b)=>b.onclick=()=>edit(b.dataset.crmEdit));
@@ -212,6 +440,13 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     document.querySelectorAll("[data-crm-segment-edit]").forEach((b)=>b.onclick=()=>editSegment(b.dataset.crmSegmentEdit));
     document.querySelector('[data-crm-action="campaign"]')?.addEventListener("click",()=>editCampaign());
     document.querySelectorAll("[data-crm-campaign]").forEach((b)=>b.onclick=()=>editCampaign(b.dataset.crmCampaign));
+    document.querySelectorAll("[data-crm-connect]").forEach((b)=>b.onclick=()=>void startSocialConnection(b.dataset.crmConnect));
+    document.querySelector("[data-crm-social-sync]")?.addEventListener("click",()=>void loadSocialChannels({sync:true}));
+    document.querySelectorAll("[data-crm-account-location]").forEach((select)=>select.addEventListener("change",()=>void assignSocialAccount(select.dataset.crmAccountLocation,select.value)));
+    document.querySelector("[data-crm-inbox-refresh]")?.addEventListener("click",()=>void loadConversations());
+    document.querySelectorAll("[data-crm-conversation]").forEach((button)=>button.addEventListener("click",()=>void loadMessages(button.dataset.crmConversation)));
+    document.querySelector("[data-crm-send] textarea")?.addEventListener("input",(event)=>{composeDraft=event.target.value;});
+    document.querySelector("[data-crm-send]")?.addEventListener("submit",(event)=>{event.preventDefault();void sendSocialMessage(event.currentTarget);});
   }
   return { load, render, bind };
 }

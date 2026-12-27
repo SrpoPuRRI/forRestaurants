@@ -27,3 +27,6 @@ verify_jwt = false
 [functions.restaurant-access]
 verify_jwt = true
 
+[functions.zernio-crm]
+verify_jwt = true
+
