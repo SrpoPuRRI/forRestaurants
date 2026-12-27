@@ -1,5 +1,6 @@
 import { ALLOWED_FONTS, DEFAULT_COLOR_THEMES } from "./appearance.js?v=20261113-appearance-builder";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import createCrmSocialSettings from "./crm-social-settings.js?v=20261228-crm-social-settings-v1";
 
 // Configuración operativa del restaurante, persistida en columnas y tablas de dominio.
 export default function createRestaurantSettings({ supabase, state, esc, toast, render }) {
@@ -12,6 +13,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   let sunatPrototypeOpen = false;
   let paymentLocations = [];
   let paymentLocationMap = {};
+  const crmSocialSettings = createCrmSocialSettings({ supabase, state, esc, toast, refresh: render, getLocations: () => paymentLocations });
   const pendingBankRemovals = new Map();
   const openBankEditors = new Set();
   // Verify credentials through an isolated client so the active app session stays unchanged.
@@ -884,6 +886,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       ? `No se pudieron cargar los ajustes de impresión (${printingLoadErrors.join("; ")}).`
       : "";
     state.settingsLoading = false;
+    await crmSocialSettings.load();
   }
 
   function roleChecks(fieldName, selected = []) {
@@ -1052,7 +1055,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const accountsSettings = `<section class="panel settings-panel accounts-settings-panel"><div class="panel-head"><div><div class="panel-title">Cuentas</div></div></div><div class="accounts-setting-group"><div class="accounts-setting-group-title">Notas de empleado</div><div class="accounts-setting-row accounts-note-row"><label class="accounts-switch-control"><span>Reinicio Automático</span><input type="checkbox" data-setting="employee_note_reset_mode" ${v.employee_note_reset_mode === "automatic" ? "checked" : ""}><i aria-hidden="true"></i></label><div class="accounts-note-interval" ${v.employee_note_reset_mode !== "automatic" ? "hidden" : ""}><select aria-label="Frecuencia del reinicio automático" data-setting="employee_note_reset_days" ${v.employee_note_reset_mode !== "automatic" ? "disabled" : ""}><option value="7" ${Number(v.employee_note_reset_days) === 7 ? "selected" : ""}>Cada fin de semana</option><option value="15" ${Number(v.employee_note_reset_days) === 15 ? "selected" : ""}>Cada fin de quincena</option><option value="30" ${Number(v.employee_note_reset_days) === 30 ? "selected" : ""}>Cada fin de mes</option></select></div></div></div><div class="accounts-setting-group"><div class="accounts-setting-group-title">Funcionalidad de cálculo de honorarios de los colaboradores</div><div class="accounts-setting-row accounts-note-row"><label class="accounts-switch-control"><span>Habilitar cálculo de honorarios</span><input type="checkbox" data-setting="employee_fee_calculation_enabled" ${v.employee_fee_calculation_enabled ? "checked" : ""}><i aria-hidden="true"></i></label></div></div><div class="accounts-setting-group"><div class="accounts-setting-group-title">Asistencia</div><div class="accounts-setting-row accounts-attendance-row"><strong>Entrada</strong>${attendanceSwitch("attendance_check_in_self", "Por cuenta propia", v.attendance_check_in_self)}${attendanceSwitch("attendance_check_in_peer_at_location", "Por compañeros", v.attendance_check_in_peer_at_location)}</div><div class="accounts-setting-row accounts-attendance-row"><strong>Salida</strong>${attendanceSwitch("attendance_check_out_self", "Por cuenta propia", v.attendance_check_out_self)}${attendanceSwitch("attendance_check_out_peer_at_location", "Por compañeros", v.attendance_check_out_peer_at_location)}</div></div></section>`;
     const needs = state.restaurantNeeds || [];
     const comingSoon = (name) => `<section class="panel settings-panel settings-coming-soon"><div class="panel-head"><div><div class="panel-title">${name}</div></div><span class="coming-soon-badge">Próximamente</span></div></section>`;
-    const crmSection = comingSoon("CRM");
+    const crmSection = crmSocialSettings.render();
     const selectedDeliveryProvider = deliveryProviderDemos.get(state.restaurantId) || "";
     const deliverySection = needs.includes("delivery")
       ? `<section class="panel settings-panel"><div class="panel-head"><div class="panel-title">Delivery</div></div><label class="settings-field">La Tarea de Envío puede marcarse lista desde<select data-setting="delivery_ready_payment_requirement" ${deliveryPaymentSettingSupported ? "" : "disabled"}><option value="open" ${v.delivery_ready_payment_requirement === "open" ? "selected" : ""}>Pedido abierto</option><option value="paid" ${v.delivery_ready_payment_requirement === "paid" ? "selected" : ""}>Pedido pagado</option></select></label><div class="delivery-provider-card"><strong>Conectar un proveedor de servicio de delivery</strong><div class="delivery-provider-actions"><button type="button" class="btn secondary" data-delivery-provider-select>${selectedDeliveryProvider ? esc(selectedDeliveryProvider) : "Selecciona"}</button><button type="button" class="btn secondary" data-delivery-provider-clear ${selectedDeliveryProvider ? "" : "hidden"}>Quitar</button></div><span class="meta">Selección demostrativa. Aún no conecta el servicio.</span></div></section>`
@@ -2442,6 +2445,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     }
   }
   function bind() {
+    crmSocialSettings.bind();
     document.querySelector("[data-delivery-provider-select]")?.addEventListener("click", () => {
       const restaurantId = state.restaurantId;
       const dialog = document.createElement("dialog");

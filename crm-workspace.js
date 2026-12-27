@@ -1,5 +1,5 @@
 export default function createCrmWorkspace({ supabase, state, refresh, esc, toast }) {
-  let customers = [], temporary = [], links = [], orders = [], campaigns = [], segments = [], memberships = [], addresses = [], locations = [], socialAccounts = [], connectionAttempts = [], conversations = [], messages = [], selectedConversationId = "", composeDraft = "", pendingSend = null, oauthUrl = "", connectionStarting = "", locationId = "", face = "management", managementTab = "customers", communicationTab = "inbox", tab = "customers", query = "", segment = "all", loading = false, socialLoading = false, sendingMessage = false, error = "", socialError = "", loadedFor = "";
+  let customers = [], temporary = [], links = [], orders = [], campaigns = [], segments = [], memberships = [], addresses = [], locations = [], socialAccounts = [], conversations = [], messages = [], selectedConversationId = "", composeDraft = "", pendingSend = null, locationId = "", face = "management", managementTab = "customers", communicationTab = "inbox", tab = "customers", query = "", segment = "all", loading = false, socialLoading = false, sendingMessage = false, error = "", socialError = "", loadedFor = "";
   const e = (v) => esc(String(v ?? ""));
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
   const currentLocationId = () => locationId || state.locationId || "";
@@ -17,7 +17,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   }
   async function load() {
     if (!supabase || !state.restaurantId || loading) return;
-    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; socialAccounts=[]; connectionAttempts=[]; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; locationId=""; face="management"; managementTab="customers"; communicationTab="inbox"; tab="customers"; loadedFor=state.restaurantId; }
+    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; socialAccounts=[]; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; locationId=""; face="management"; managementTab="customers"; communicationTab="inbox"; tab="customers"; loadedFor=state.restaurantId; }
     loading=true; error=""; refresh();
     const rid=state.restaurantId;
     const locationResult = await supabase.from("locations").select("id,name")
@@ -97,13 +97,12 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     reconnect_required: "La cuenta social necesita volver a autorizarse.",
     platform_api_error: "La plataforma social rechazó la operación. Revisa sus permisos y restricciones.",
   }[String(value)] || String(value || "No se pudo completar la operación."));
-  async function loadSocialChannels({ sync = false, quiet = false } = {}) {
+  async function loadSocialChannels({ quiet = false } = {}) {
     if (!currentLocationId() || socialLoading) return;
     socialLoading = true; socialError = ""; if (!quiet) refresh();
     try {
-      const result = await socialRequest(sync ? "sync_location" : "list_channels");
+      const result = await socialRequest("list_channels");
       socialAccounts = result.channels || [];
-      connectionAttempts = result.attempts || [];
     } catch (err) {
       socialError = socialErrorText(err.message);
     } finally {
@@ -143,74 +142,6 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     }
     refresh();
   }
-  async function startSocialConnection(platform) {
-    if (connectionStarting) return;
-    connectionStarting = platform; socialError = ""; refresh();
-    const popup = window.open("about:blank", "zernio-social-auth", "popup,width=650,height=760");
-    try {
-      const redirect_url = platform === "whatsapp" ? `${window.location.origin}${window.location.pathname}` : undefined;
-      const result = await socialRequest("start_connection", { platform, redirect_url });
-      if (!result.auth_url) {
-        popup?.close();
-        oauthUrl = "";
-        await loadSocialChannels({ quiet: true });
-        toast("Cuenta conectada; se actualizó su estado.");
-        refresh();
-        return;
-      }
-      oauthUrl = popup ? "" : result.auth_url;
-      if (popup) popup.location.href = result.auth_url;
-      else window.open(result.auth_url, "_blank", "noopener,noreferrer");
-      toast("Completa la autorización en la ventana de Zernio.");
-      void watchSocialConnection(result.connection_id, popup);
-    } catch (err) {
-      popup?.close();
-      oauthUrl = "";
-      socialError = socialErrorText(err.message);
-      refresh();
-    } finally {
-      connectionStarting = "";
-      refresh();
-    }
-  }
-  async function watchSocialConnection(connectionId, popup) {
-    for (let attempt = 0; attempt < 36; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 5000));
-      try {
-        const result = await socialRequest("refresh_connection", { connection_id: connectionId });
-        if (result.status === "connected") {
-          popup?.close();
-          oauthUrl = "";
-          await loadSocialChannels({ quiet: true });
-          toast("Conexión finalizada. Revisa la asignación de la cuenta a su sede.");
-          refresh();
-          return;
-        }
-        if (["failed", "expired"].includes(result.status)) {
-          popup?.close();
-          socialError = result.status === "expired" ? "La autorización venció. Inicia una conexión nueva." : "Zernio no pudo completar la conexión.";
-          refresh();
-          return;
-        }
-      } catch {
-        if (popup?.closed) return;
-      }
-    }
-    socialError = "La conexión sigue pendiente. Actualiza el estado cuando termines la autorización.";
-    await loadSocialChannels({ quiet: true });
-    refresh();
-  }
-  async function assignSocialAccount(accountId, targetLocationId) {
-    try {
-      await socialRequest("assign_account", { account_id: accountId, target_location_id: targetLocationId });
-      await loadSocialChannels({ quiet: true });
-      toast("Cuenta asignada a la sede.");
-      refresh();
-    } catch (err) {
-      socialError = socialErrorText(err.message);
-      refresh();
-    }
-  }
   async function sendSocialMessage(form) {
     if (sendingMessage || !selectedConversationId) return;
     const text = String(new FormData(form).get("message") || "").trim();
@@ -248,22 +179,13 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const rows = platforms.map(([key, label]) => {
       const accountsForPlatform = socialAccounts.filter((item) => item.platform === key);
       const accountMarkup = accountsForPlatform.map((item) =>
-        '<article class="crm-social-account"><div><strong>'+e(item.display_name || item.username || label)+'</strong><p class="meta">'+e(item.username ? "@"+item.username : label)+' · '+e(item.permission_status === "ready" ? "Lectura de bandeja verificada" : item.permission_status === "reconnect_required" ? "Requiere reconexión" : item.permission_status === "restricted" ? "Permisos de mensajería pendientes" : item.permission_status === "verification_failed" ? "No se pudo verificar" : key === "tiktok" ? "Prueba de recepción pendiente" : "Pendiente de verificación")+'</p></div>'+
-        (isAdmin() ? '<label class="dialog-label">Sede<select data-crm-account-location="'+e(item.zernio_account_id)+'">'+locations.map((loc)=>'<option value="'+e(loc.id)+'" '+(loc.id===currentLocationId()?"selected":"")+'>'+e(loc.name)+'</option>').join("")+'</select></label>' : '')+
-        '</article>'
+        '<article class="crm-social-account"><div><strong>'+e(item.display_name || item.username || label)+'</strong><p class="meta">'+e(item.username ? "@"+item.username : label)+' · '+e(item.permission_status === "ready" ? "Lectura de bandeja verificada" : item.permission_status === "reconnect_required" ? "Requiere reconexión" : item.permission_status === "restricted" ? "Permisos de mensajería pendientes" : item.permission_status === "verification_failed" ? "No se pudo verificar" : key === "tiktok" ? "Prueba de recepción pendiente" : "Pendiente de verificación")+'</p></div></article>'
       ).join("");
-      return '<section class="crm-social-platform"><div class="crm-social-platform-head"><div><strong>'+label+'</strong><span class="meta">'+(accountsForPlatform.length ? accountsForPlatform.length+" cuenta(s)" : "Sin cuentas conectadas")+'</span></div>'+
-        (isAdmin() ? '<button class="btn secondary" type="button" data-crm-connect="'+key+'" '+(connectionStarting===key?"disabled":"")+'>'+(connectionStarting===key?"Conectando…":"Conectar")+'</button>' : '')+'</div>'+
+      return '<section class="crm-social-platform"><div class="crm-social-platform-head"><div><strong>'+label+'</strong><span class="meta">'+(accountsForPlatform.length ? accountsForPlatform.length+" cuenta(s)" : "Sin cuentas conectadas")+'</span></div></div>'+
         (key==="tiktok" ? '<p class="meta">Para habilitar la bandeja, usa una cuenta Business, permite mensajes directos y confirma que llegó un mensaje de prueba.</p>' : '')+
-        (accountMarkup || '<p class="meta">Conecta una cuenta para habilitar esta red en la bandeja.</p>')+'</section>';
+        (accountMarkup || '<p class="meta">No hay una cuenta disponible para esta sede. El administrador configura las conexiones en Configuración → CRM.</p>')+'</section>';
     }).join("");
-    const pending = connectionAttempts.filter((item)=>["awaiting_authorization","awaiting_selection"].includes(item.status));
-    const finished = connectionAttempts.filter((item)=>["failed","expired"].includes(item.status));
-    return '<div class="crm-social-toolbar"><div><strong>Canales por sede</strong><p class="meta">La autorización se realiza en la plataforma social. No compartas contraseñas con el restaurante.</p></div>'+
-      (isAdmin() ? '<button class="btn secondary" type="button" data-crm-social-sync '+(socialLoading?"disabled":"")+'>Actualizar estado</button>' : '')+'</div>'+
-      (pending.length ? '<p class="crm-social-pending">Hay '+pending.length+' autorización(es) en curso. Esta pantalla revisa su estado durante unos minutos.</p>' : '')+
-      (finished.map((item)=>'<p class="crm-social-pending">'+e(item.platform)+' · '+(item.status==="expired"?"La autorización venció.":"No se completó la autorización.")+(item.error_code?" "+e(item.error_code):"")+'</p>').join(""))+
-      (oauthUrl ? '<p class="crm-social-pending">El navegador bloqueó la ventana emergente. <a href="'+e(oauthUrl)+'" target="_blank" rel="noopener noreferrer">Abrir autorización de Zernio</a></p>' : '')+
+    return '<div class="crm-social-toolbar"><div><strong>Canales conectados en esta sede</strong><p class="meta">El administrador configura y asigna las redes sociales desde Configuración → CRM.</p></div></div>'+
       '<div class="crm-social-platforms">'+rows+'</div>'+
       '<p class="crm-social-note">La verificación confirma acceso a la bandeja de lectura y revisa restricciones reportadas por Zernio; el primer envío también depende de los permisos y reglas vigentes de cada plataforma.</p>';
   }
@@ -438,7 +360,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   function bind() {
     document.querySelector("[data-crm-retry]")?.addEventListener("click",()=>void load());
     document.querySelector("[data-crm-location]")?.addEventListener("change",(event)=>{
-      locationId=event.target.value; segment="all"; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; socialAccounts=[]; connectionAttempts=[]; void load();
+      locationId=event.target.value; segment="all"; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; socialAccounts=[]; void load();
       if (tab==="channels") void loadSocialChannels();
       if (tab==="inbox") void loadConversations();
     });
@@ -474,9 +396,6 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     document.querySelectorAll("[data-crm-segment-edit]").forEach((b)=>b.onclick=()=>editSegment(b.dataset.crmSegmentEdit));
     document.querySelector('[data-crm-action="campaign"]')?.addEventListener("click",()=>editCampaign());
     document.querySelectorAll("[data-crm-campaign]").forEach((b)=>b.onclick=()=>editCampaign(b.dataset.crmCampaign));
-    document.querySelectorAll("[data-crm-connect]").forEach((b)=>b.onclick=()=>void startSocialConnection(b.dataset.crmConnect));
-    document.querySelector("[data-crm-social-sync]")?.addEventListener("click",()=>void loadSocialChannels({sync:true}));
-    document.querySelectorAll("[data-crm-account-location]").forEach((select)=>select.addEventListener("change",()=>void assignSocialAccount(select.dataset.crmAccountLocation,select.value)));
     document.querySelector("[data-crm-inbox-refresh]")?.addEventListener("click",()=>void loadConversations());
     document.querySelectorAll("[data-crm-conversation]").forEach((button)=>button.addEventListener("click",()=>void loadMessages(button.dataset.crmConversation)));
     document.querySelector("[data-crm-send] textarea")?.addEventListener("input",(event)=>{composeDraft=event.target.value;});
