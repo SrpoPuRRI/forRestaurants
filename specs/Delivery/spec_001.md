@@ -1,6 +1,7 @@
 # Black&White POS — Delivery 001
 
-**Estado:** Primera ruta manual implementada localmente. Migración pendiente de aplicar en el entorno destino. CRM, proveedores y reparto siguen pendientes.  
+**Estado:** Primera ruta manual implementada. Las migraciones `202612270001_crm_segments_and_customer_addresses.sql` y `202612270002_optional_order_customer_documents.sql` están aplicadas en Supabase. Proveedores y etapas de reparto siguen pendientes.
+
 **Tipo:** Espacio de trabajo opcional por restaurante.
 
 ## Propósito y límites
@@ -80,9 +81,9 @@ No se incluyen integración de proveedor, cálculo/cobertura de tarifa, distanci
 
 ## Implementación local y pendientes
 
-La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La interfaz local permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
+La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La migración `202612270002_optional_order_customer_documents.sql` agrega los snapshots DNI/RUC de Delivery y pedidos, extrae el marcador en servidor y actualiza los formatos de ticket existentes. La interfaz permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
 
-Quedan pendientes aplicar la migración al entorno destino, conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto.
+Siguen pendientes conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto.
 
 ## Vistas de Servicio de Delivery
 
