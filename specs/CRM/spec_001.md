@@ -2,22 +2,28 @@
 
 ## Primera versión local
 
-CRM administra fichas persistentes, etiquetas, notas, cumpleaños, contacto y consentimiento comercial. Los clientes temporales de Delivery aparecen por separado y pueden convertirse en persistentes. La conversión conserva el vínculo con las tareas existentes.
+Un cliente persistente se compone de nombre, teléfono y `is_able_to_campaigns`, además de sus identificadores y sede propietaria. `is_able_to_campaigns` es nullable: `true` permite incluirlo en campañas, `false` expresa que no acepta mensajes promocionales y `null` significa que todavía no se conoce su preferencia. No se debe enviar una campaña a clientes cuyo valor no sea `true`. Las direcciones son registros separados en `customer_addresses`, uno o varios por cliente.
 
-Las visitas se vinculan manualmente desde la ficha a pedidos pagados correctos. Los pedidos históricos no se modifican. La ficha muestra visitas y gasto de los pedidos vinculados. Los indicadores consideran únicamente esos vínculos.
+Los clientes efímeros de Delivery y Salón aparecen por separado y CRM puede convertirlos a persistentes. La conversión conserva sede, dirección y vínculos operativos. Los clientes persistentes, los efímeros, sus direcciones, segmentos y visitas solo son visibles dentro del restaurante y sede correspondiente; el administrador puede elegir una sede y los demás usuarios quedan limitados a la sede asignada.
+
+Las visitas se vinculan manualmente desde la ficha a pedidos pagados correctos de la misma sede. Los pedidos históricos no se modifican. La ficha muestra visitas y gasto de los pedidos vinculados. Los indicadores consideran únicamente esos vínculos.
 
 ## Segmentos
 
-Los segmentos son registros persistentes asociados a un restaurante; cada uno tiene nombre, descripción y miembros seleccionados de sus fichas CRM. Un cliente puede pertenecer a varios segmentos. La lista se administra desde CRM y no se generan segmentos de demostración automáticamente.
+Los segmentos son registros persistentes asociados a un restaurante y sede; cada uno tiene nombre, descripción y miembros seleccionados de sus fichas CRM de la misma sede. Un cliente puede pertenecer a varios segmentos. La lista se administra desde CRM y no se generan segmentos de demostración automáticamente.
 
 ## Campañas
 
-Se guardan borradores con nombre, segmento persistente y mensaje. El campo de segmento de versiones previas se conserva por compatibilidad, pero los nuevos borradores se vinculan a `crm_segments`. El envío automático, las integraciones de mensajería, puntos y encuestas quedan para otra entrega. El consentimiento comercial se registra con fecha al seleccionarlo.
+Se guardan borradores con nombre, segmento persistente y mensaje, asociados a una sede y a segmentos de esa misma sede. El campo de segmento de versiones previas se conserva por compatibilidad, pero los nuevos borradores se vinculan a `crm_segments`. El envío automático y las integraciones de mensajería, puntos y encuestas quedan para otra entrega. Antes de cualquier envío futuro, solo se podrá contactar a miembros con `is_able_to_campaigns = true`.
 
 ## Direcciones
 
 Las direcciones se guardan por restaurante en `customer_addresses`, con nombre legible independiente del ID, dirección, referencias, coordenadas y el identificador de Geoapify. Pueden pertenecer a un cliente efímero o a una ficha persistente; al convertir el cliente efímero, sus direcciones se transfieren a la ficha CRM. Delivery crea cada dirección junto con su tarea y la tarea conserva un vínculo a ella, además de su instantánea histórica.
 
+## Migración de datos previos
+
+Los clientes existentes se asignan a una sede solo cuando sus pedidos vinculados, tareas o registros efímeros identifican una única sede; si el restaurante tiene una sola sede, se usa esa. Los segmentos usan la sede única de sus miembros y los borradores su segmento; para registros sin evidencia y restaurantes con varias sedes, la migración se detiene en vez de asignar datos arbitrariamente. Antes de reintentarla, se debe asignar manualmente la sede correcta a cada registro ambiguo.
+
 ## Ejecución local
 
-La interfaz utiliza las migraciones `202612240028_crm_core.sql`, `202612260001_crm_access_controls.sql` y `202612270001_crm_segments_and_customer_addresses.sql`. Las tablas y los pedidos solo son accesibles desde el restaurante activo y con el permiso CRM; las operaciones que actualizan miembros o convierten clientes validan el mismo permiso. Los snapshots de DNI/RUC para comprobantes pertenecen al pedido POS y no se copian ni se relacionan con un perfil o vínculo CRM.
+La interfaz utiliza las migraciones `202612240028_crm_core.sql`, `202612260001_crm_access_controls.sql`, `202612270001_crm_segments_and_customer_addresses.sql` y `202612270003_location_scoped_persistent_customers.sql`. Las tablas y los pedidos solo son accesibles desde el restaurante y sede autorizados; las operaciones que actualizan miembros o convierten clientes validan el mismo alcance. Delivery puede elegir clientes persistentes y sus direcciones solo cuando el restaurante tiene CRM activo; sin CRM continúa creando clientes efímeros. Los snapshots de DNI/RUC para comprobantes pertenecen al pedido POS y no se copian ni se relacionan con un perfil o vínculo CRM.

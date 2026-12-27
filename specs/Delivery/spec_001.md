@@ -20,7 +20,7 @@ Registrar manualmente una Task desde redes sociales no depende de que CRM esté 
 ## Registros y relación con Flujo de pedidos
 
 1. Crear una Task inicia un caso de entrega y guarda una **orden esperada**, dirección y cliente. El formulario permite buscar productos del catálogo y ajustar sus cantidades. No crea automáticamente un pedido de Flujo de pedidos.
-2. El formulario local crea un **cliente efímero**. La selección de un cliente persistente mediante CRM queda pendiente.
+2. El formulario crea un **cliente efímero** cuando CRM no está activo o se ingresa una persona nueva. Si CRM está activo, permite elegir un cliente persistente de la misma sede y reutilizar una de sus direcciones guardadas o agregar otra dirección a su ficha.
 3. La orden esperada y el pedido real son registros separados. Un empleado crea el pedido real en Flujo de pedidos y después lo enlaza explícitamente a la Task.
 4. El enlace valida restaurante, sede, productos y cantidades esperadas. Un pedido solo puede enlazarse a una Task de Delivery.
 5. El enlace no copia ni reemplaza el pedido real. La orden esperada sirve para preparar y comparar el pedido que se registrará; el pedido de Flujo de pedidos es el que se cobra y se inmortaliza.
@@ -32,7 +32,8 @@ Registrar manualmente una Task desde redes sociales no depende de que CRM esté 
 - Una persona efímera se puede usar mientras conserve al menos una Task de Delivery viva o una reserva pendiente de reclamo.
 - Al completarse la Task o reclamarse la reserva, se elimina de la lista efímera cuando ya no tenga otro vínculo activo que la necesite.
 - CRM puede consultar esta lista y convertir manualmente a una persona en cliente persistente. La conversión conserva los vínculos de sus Tasks y reservas con el nuevo cliente.
-- Los datos de contacto se limitan a lo requerido para operar la Task o reserva. Consentimiento, retención detallada y canales de marketing se definen en la especificación de CRM.
+- El cliente persistente se compone de nombre, teléfono e `is_able_to_campaigns` nullable. Las direcciones se indexan por separado y pueden ser varias por cliente.
+- Los datos de contacto se limitan a lo requerido para operar la Task o reserva. Consentimiento y campañas se definen en la especificación de CRM.
 
 ## Identificación desde notas de pedidos
 
@@ -81,7 +82,7 @@ No se incluyen integración de proveedor, cálculo/cobertura de tarifa, distanci
 
 ## Implementación local y pendientes
 
-La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La migración `202612270002_optional_order_customer_documents.sql` agrega los snapshots DNI/RUC de Delivery y pedidos, extrae el marcador en servidor y actualiza los formatos de ticket existentes. La interfaz permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
+La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La migración `202612270002_optional_order_customer_documents.sql` agrega los snapshots DNI/RUC de Delivery y pedidos, extrae el marcador en servidor y actualiza los formatos de ticket existentes. La migración `202612270003_location_scoped_persistent_customers.sql` limita clientes y segmentos a sus sedes, reduce el perfil persistente a nombre, teléfono y permiso nullable de campañas, y habilita seleccionar clientes guardados y sus direcciones en Delivery cuando CRM está activo. La interfaz permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
 
 Siguen pendientes conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto.
 
