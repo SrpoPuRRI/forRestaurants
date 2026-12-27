@@ -3447,3 +3447,35 @@ body.connection-blocked{overflow:hidden}
 @media(max-width:620px){.crm-page-head{align-items:flex-start;min-height:0;padding:20px 15px 18px 76px;border-radius:15px}.crm-page-head:before{left:15px;width:46px;height:46px;border-radius:14px;font-size:21px}.crm-page-head h1{font-size:23px}.crm-page-head h1:after{max-width:260px;font-size:11px}.crm-page-head>.btn{align-self:center;padding:10px 11px;font-size:11px}.crm-kpis{gap:7px;margin-bottom:12px}.crm-kpis>article{grid-template-columns:1fr;grid-template-rows:auto auto auto;min-height:100px;padding:12px 10px}.crm-kpis>article:where(:nth-child(1),:nth-child(2),:nth-child(3))>.meta:before{position:static;grid-column:1;grid-row:1;width:28px;height:28px;margin-bottom:7px;transform:none;border-radius:9px;font-size:10px}.crm-kpis>article>.meta{grid-column:1;grid-row:2;font-size:9px}.crm-kpis>article>strong{grid-column:1;grid-row:3;font-size:21px}.crm-kpis>article>.crm-kpi-note{display:none}.crm-tabs{gap:0;padding:7px 7px 0;overflow-x:auto;scrollbar-width:none}.crm-tabs button{flex:none;gap:5px;padding:11px 9px 10px;font-size:10px}.crm-tab-count{min-width:18px;height:18px;padding:0 5px;font-size:9px}.crm-toolbar{gap:9px;padding:12px}.crm-toolbar>.search,.crm-toolbar>select{width:100%;min-width:0;height:40px}.crm-campaign-card{gap:9px;margin:0 10px;padding:13px 3px}.crm-campaign-card>strong{font-size:12px}.crm-campaign-card .rowaction{padding:6px 8px;font-size:10px}.crm-panel:has(.crm-tabs button[data-crm-tab="customers"].active)>.crm-campaign-card{grid-template-columns:minmax(0,1fr) auto}.crm-panel:has(.crm-tabs button[data-crm-tab="segments"].active)>.crm-campaign-card{flex-wrap:wrap}.crm-panel:has(.crm-tabs button[data-crm-tab="segments"].active)>.crm-campaign-card>span{margin-left:0}.crm-panel:has(.crm-tabs button[data-crm-tab="segments"].active)>.crm-campaign-card>.rowaction{grid-column:2}.crm-panel:has(.crm-tabs button[data-crm-tab="campaigns"].active)>.crm-campaign-card{flex-wrap:wrap}.crm-panel:has(.crm-tabs button[data-crm-tab="campaigns"].active)>.crm-campaign-card>span{margin-left:0}.crm-panel:has(.crm-tabs button[data-crm-tab="campaigns"].active)>.crm-campaign-card>.rowaction{grid-column:2}.crm-panel:has(.crm-tabs button[data-crm-tab="campaigns"].active)>[data-crm-action="campaign"]{margin:12px 12px 3px}}
 @media(max-width:380px){.crm-page-head{padding-right:10px;padding-left:65px}.crm-page-head:before{left:10px;width:42px;height:42px}.crm-page-head>.btn{padding:9px;font-size:10px}.crm-page-head h1{font-size:20px}.crm-tabs button{padding-right:7px;padding-left:7px}.crm-tab-count{display:none}}
 
+.crm-social-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:17px 18px;border-bottom:1px solid var(--line)}
+.crm-social-toolbar p{margin:5px 0 0}
+.crm-social-platforms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px}
+.crm-social-platform{min-width:0;padding:15px;border:1px solid var(--line);border-radius:13px;background:var(--white)}
+.crm-social-platform-head,.crm-social-account{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.crm-social-platform-head>.meta,.crm-social-platform-head>div{display:grid;gap:4px}
+.crm-social-account{padding-top:13px;margin-top:12px;border-top:1px solid var(--line)}
+.crm-social-account .meta{margin:4px 0 0}
+.crm-social-account .dialog-label{max-width:180px;margin:0;font-size:11px}
+.crm-social-platform>.meta{margin:13px 0 0}
+.crm-social-pending,.crm-social-note{margin:12px 18px;padding:11px 13px;border:1px solid color-mix(in srgb,var(--coffee) 17%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--cream) 36%,var(--white));color:var(--muted);font-size:12px;line-height:1.55}
+.crm-social-note{border-color:var(--line);background:transparent}
+.crm-social-loading{padding:16px 18px;color:var(--muted);font-size:13px}
+.crm-inbox{display:grid;grid-template-columns:minmax(230px,0.8fr) minmax(0,1.6fr);min-height:440px}
+.crm-inbox-list{max-height:620px;overflow:auto;border-right:1px solid var(--line)}
+.crm-inbox-item{display:grid;width:100%;gap:5px;padding:13px 15px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);text-align:left;cursor:pointer}
+.crm-inbox-item.active,.crm-inbox-item:hover{background:color-mix(in srgb,var(--cream) 36%,var(--white))}
+.crm-inbox-item>span:last-child{overflow:hidden;color:var(--muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.crm-inbox-thread{display:flex;min-width:0;min-height:440px;flex-direction:column}
+.crm-inbox-thread>header{display:grid;gap:4px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.crm-inbox-messages{display:flex;flex:1;flex-direction:column;gap:10px;overflow:auto;padding:16px}
+.crm-inbox-message{max-width:min(82%,520px);padding:10px 12px;border:1px solid var(--line);border-radius:13px;background:var(--surface-alt)}
+.crm-inbox-message.outgoing{align-self:flex-end;background:color-mix(in srgb,var(--cream) 54%,var(--white))}
+.crm-inbox-message p{margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.crm-inbox-message .meta{font-size:10px}
+.crm-inbox-compose{display:flex;align-items:flex-end;gap:10px;padding:12px;border-top:1px solid var(--line)}
+.crm-inbox-compose textarea{flex:1;min-width:0;resize:vertical}
+.crm-inbox-empty{display:grid;flex:1;align-content:center;justify-items:center;gap:8px;padding:30px;text-align:center}
+:root[data-theme="dark"] .crm-social-platform{background:var(--surface-alt)}
+:root[data-theme="dark"] .crm-inbox-item.active,:root[data-theme="dark"] .crm-inbox-item:hover,:root[data-theme="dark"] .crm-inbox-message.outgoing{background:#30312d}
+@media(max-width:700px){.crm-social-platforms{grid-template-columns:1fr;padding:12px}.crm-inbox{grid-template-columns:minmax(0,1fr);min-height:0}.crm-inbox-list{display:flex;max-height:200px;overflow:auto;border-right:0;border-bottom:1px solid var(--line)}.crm-inbox-item{min-width:210px;border-right:1px solid var(--line);border-bottom:0}.crm-inbox-thread{min-height:380px}.crm-social-toolbar{align-items:flex-start;padding:14px}.crm-social-account{align-items:flex-start;flex-direction:column}.crm-social-account .dialog-label{max-width:none;width:100%}}
+

@@ -27,3 +27,11 @@ Los clientes existentes se asignan a una sede solo cuando sus pedidos vinculados
 ## Ejecución local
 
 La interfaz utiliza las migraciones `202612240028_crm_core.sql`, `202612260001_crm_access_controls.sql`, `202612270001_crm_segments_and_customer_addresses.sql` y `202612270003_location_scoped_persistent_customers.sql`. Las tablas y los pedidos solo son accesibles desde el restaurante y sede autorizados; las operaciones que actualizan miembros o convierten clientes validan el mismo alcance. Delivery puede elegir clientes persistentes y sus direcciones solo cuando el restaurante tiene CRM activo; sin CRM continúa creando clientes efímeros. Los snapshots de DNI/RUC para comprobantes pertenecen al pedido POS y no se copian ni se relacionan con un perfil o vínculo CRM.
+
+## Canales sociales y bandeja
+
+Cada restaurante con CRM activo tiene un perfil Zernio independiente; las cuentas sociales conectadas se asignan a una sede. Solo un administrador puede conectar cuentas y distribuirlas entre sedes. La autorización se realiza en Zernio y en la plataforma social; las claves de Zernio se usan únicamente en la Edge Function y nunca se exponen al navegador. No se almacenan tokens sociales.
+
+La bandeja está disponible para administradores y usuarios con rol `social_manager`, y solo muestra conversaciones de cuentas asignadas a su sede. La verificación consulta el estado de la cuenta y comprueba acceso de lectura a la API de conversaciones; en TikTok también se requiere actividad entrante comprobada. Las cuentas de TikTok deben usar Business y permitir mensajes directos. Esa comprobación no garantiza la entrega o aceptación de cada mensaje saliente, que depende de los permisos y reglas actuales de la plataforma. Una cuenta que no supera la verificación no se muestra como lista para operar.
+
+La primera versión permite consultar conversaciones, cargar mensajes y responder manualmente. La bandeja se actualiza al abrirla o cuando el usuario solicita actualizar; webhooks y actualización en tiempo real, atribución de consumo o saldo prepago por restaurante, campañas y respuestas autónomas de IA requieren entregas posteriores.
