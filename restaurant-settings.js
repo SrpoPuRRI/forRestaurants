@@ -1,6 +1,6 @@
 import { ALLOWED_FONTS, DEFAULT_COLOR_THEMES } from "./appearance.js?v=20261113-appearance-builder";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import createCrmSocialSettings from "./crm-social-settings.js?v=20261228-crm-social-settings-v1";
+import createCrmSocialSettings from "./crm-social-settings.js?v=20261228-crm-settings-hub-v1";
 
 // Configuración operativa del restaurante, persistida en columnas y tablas de dominio.
 export default function createRestaurantSettings({ supabase, state, esc, toast, render }) {
