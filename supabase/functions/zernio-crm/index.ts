@@ -329,7 +329,7 @@ Deno.serve(async (req) => {
 
     if (action === "list_channels" || action === "sync_location") {
       const [{ data: channels, error: channelError }, { data: attempts, error: attemptError }] = await Promise.all([
-        db.from("crm_social_accounts").select("id,platform,username,display_name,account_status,needs_reconnect,messaging_readable,messaging_ready,permission_status,permission_details,last_verified_at")
+        db.from("crm_social_accounts").select("id,zernio_account_id,platform,username,display_name,account_status,needs_reconnect,messaging_readable,messaging_ready,permission_status,permission_details,last_verified_at")
           .eq("restaurant_id", restaurantId).eq("location_id", locationId).order("platform").order("username"),
         db.from("crm_zernio_connection_attempts").select("zernio_connection_id,platform,status,error_code,created_at")
           .eq("restaurant_id", restaurantId).eq("location_id", locationId).order("created_at", { ascending: false }).limit(10),

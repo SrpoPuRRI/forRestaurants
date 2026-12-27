@@ -3353,6 +3353,19 @@ body.connection-blocked{overflow:hidden}
 .delivery-provider-dialog{width:min(420px,calc(100vw - 28px))}.delivery-provider-dialog form{display:grid;gap:16px}
 .delivery-provider-options{display:grid;gap:8px}.delivery-provider-option{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);cursor:pointer}
 .delivery-provider-option:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--white))}.delivery-provider-option input{accent-color:var(--accent)}
+.crm-zernio-settings>.panel-head{margin-bottom:16px}
+.crm-zernio-location{display:grid;gap:14px;margin-top:14px;padding:16px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 2%,var(--white))}
+.crm-zernio-location-head,.crm-zernio-platform-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.crm-zernio-location-head h3{margin:0 0 4px;font-size:16px}
+.crm-zernio-platforms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.crm-zernio-platform{display:grid;align-content:start;gap:10px;min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--white)}
+.crm-zernio-platform-head>div,.crm-zernio-account>div{display:grid;gap:4px;min-width:0}
+.crm-zernio-status{color:var(--muted);font-size:12px}
+.crm-zernio-account{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--line)}
+.crm-zernio-account .dialog-label{max-width:180px;font-size:11px}
+.crm-zernio-error{margin:0;color:var(--danger,#a52b23);font-size:13px}
+.crm-zernio-location .crm-social-pending,.crm-zernio-settings .crm-social-note{margin:0}
+@media(max-width:700px){.crm-zernio-platforms{grid-template-columns:1fr}.crm-zernio-account,.crm-zernio-location-head{align-items:flex-start;flex-direction:column}.crm-zernio-account .dialog-label{max-width:none;width:100%}}
 .delivery-step-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 10px}
 .delivery-step-card{display:flex;align-items:center;gap:8px;min-height:58px;padding:10px;border:1px solid var(--line);border-radius:11px;background:var(--white);color:var(--muted);text-align:left;font:inherit;font-size:12px}
 .delivery-step-card>span{display:grid;place-items:center;width:24px;height:24px;flex:none;border:1px solid var(--line);border-radius:50%;font-weight:700}
