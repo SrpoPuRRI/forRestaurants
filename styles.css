@@ -3378,6 +3378,7 @@ body.connection-blocked{overflow:hidden}
 .crm-zernio-account .dialog-label{max-width:180px;font-size:11px}
 .crm-zernio-error{margin:0;color:var(--danger,#a52b23);font-size:13px}
 .crm-zernio-settings .crm-social-note{margin:14px 0 0}
+.crm-customer-consent{margin:13px 0}.crm-customer-consent>span{display:flex;align-items:center;gap:8px;cursor:pointer}.crm-customer-consent input[type=checkbox]{width:16px;height:16px;flex:none;margin:0;padding:0;accent-color:var(--coffee)}
 @media(max-width:700px){.crm-zernio-platforms{grid-template-columns:1fr}.crm-zernio-account,.crm-zernio-hub-card,.crm-zernio-location-card{align-items:flex-start;flex-direction:column}.crm-zernio-account .dialog-label{max-width:none;width:100%}.crm-zernio-dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:calc(100vh - 20px);border-radius:14px}.crm-zernio-dialog-head,.crm-zernio-dialog-body{padding-right:14px;padding-left:14px}.crm-zernio-dialog-head{align-items:flex-start;flex-direction:column;gap:9px}.crm-zernio-dialog-actions{padding-right:14px;padding-left:14px}}
 .delivery-step-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 10px}
 .delivery-step-card{display:flex;align-items:center;gap:8px;min-height:58px;padding:10px;border:1px solid var(--line);border-radius:11px;background:var(--white);color:var(--muted);text-align:left;font:inherit;font-size:12px}

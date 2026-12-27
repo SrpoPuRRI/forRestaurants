@@ -2,11 +2,11 @@
 
 ## Primera versión local
 
-Un cliente persistente se compone de nombre, teléfono y `is_able_to_campaigns`, además de sus identificadores y sede propietaria. `is_able_to_campaigns` es nullable: `true` permite incluirlo en campañas, `false` expresa que no acepta mensajes promocionales y `null` significa que todavía no se conoce su preferencia. No se debe enviar una campaña a clientes cuyo valor no sea `true`. Las direcciones son registros separados en `customer_addresses`, uno o varios por cliente.
+Un cliente persistente se compone de nombre, teléfono y `is_able_to_campaigns`, además de sus identificadores y sede propietaria. La ficha representa el consentimiento con la casilla **Aceptó participar de campañas publicitarias**: marcada guarda `true`; sin marcar guarda `false`. `null` en registros previos significa que todavía no se conoce la preferencia y la casilla se muestra sin marcar; no se debe enviar una campaña si el valor no es `true`. El formulario Nuevo cliente usa la sede seleccionada en el selector global y no solicita otra sede. Las direcciones son registros separados en `customer_addresses`, uno o varios por cliente.
 
-Los clientes efímeros de Delivery y Salón aparecen por separado y CRM puede convertirlos a persistentes. La conversión conserva sede, dirección y vínculos operativos. Los clientes persistentes, los efímeros, sus direcciones, segmentos y visitas solo son visibles dentro del restaurante y sede correspondiente; el administrador puede elegir una sede y los demás usuarios quedan limitados a la sede asignada.
+Los clientes efímeros creados por Delivery y Salón aparecen por separado y CRM puede convertirlos a persistentes, pero no crear temporales. La conversión conserva sede, dirección y vínculos operativos. Los clientes persistentes, los efímeros, sus direcciones, segmentos y visitas solo son visibles dentro del restaurante y sede correspondiente; el administrador puede elegir una sede y los demás usuarios quedan limitados a la sede asignada.
 
-Las visitas se vinculan manualmente desde la ficha a pedidos pagados correctos de la misma sede. Los pedidos históricos no se modifican. La ficha muestra visitas y gasto de los pedidos vinculados. Los indicadores consideran únicamente esos vínculos.
+La ficha muestra en modo de solo lectura las visitas y el gasto de los pedidos ya asociados. CRM no crea ni desvincula esas relaciones; los flujos de pedidos y tareas de entrega se gestionan desde Delivery. Los pedidos históricos no se modifican y los indicadores consideran únicamente los vínculos existentes.
 
 ## Segmentos
 

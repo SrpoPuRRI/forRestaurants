@@ -259,54 +259,33 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const field = (key, label, type = "text") => '<label class="dialog-label">'+label+
       '<input name="'+key+'" type="'+type+'" value="'+e(c[key])+'" '+(key==="full_name"?"required":"")+'></label>';
     const history = visits(id);
-    const orderLabel = (o) => date(o.paid_at)+' · S/ '+Number(o.total).toFixed(2);
-    const available = orders.filter((o) => !links.some((l) => l.order_id === o.id));
+    const orderLabel = (o) => date(o.paid_at)+' Â· S/ '+Number(o.total).toFixed(2);
+    const selectedLocation = locations.find((item) => item.id === currentLocationId());
     const content = field("full_name","Nombre")+field("phone","TelÃ©fono")+
       (id
         ? '<p class="meta">Sede: '+e(locations.find((item)=>item.id===c.location_id)?.name || "Sede asignada")+'</p>'
-        : '<label class="dialog-label">Sede<select name="location_id" required>'+locations.map((item)=>'<option value="'+e(item.id)+'" '+((c.location_id||currentLocationId())===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>')+
-      '<label class="dialog-label">Â¿Puede recibir campaÃ±as?<select name="is_able_to_campaigns"><option value="" '+(c.is_able_to_campaigns==null?"selected":"")+'>Sin definir</option><option value="true" '+(c.is_able_to_campaigns===true?"selected":"")+'>SÃ­</option><option value="false" '+(c.is_able_to_campaigns===false?"selected":"")+'>No</option></select></label>'+
+        : '<p class="meta">Sede: '+e(selectedLocation?.name || "Sede seleccionada")+'</p>')+
+      '<label class="dialog-label crm-customer-consent"><span><input type="checkbox" name="is_able_to_campaigns" '+(c.is_able_to_campaigns===true?"checked":"")+'>AceptÃ³ participar de campaÃ±as publicitarias</span></label>'+
       (id && addresses.filter((address)=>address.crm_customer_id===id).length
         ? '<div class="dialog-label"><strong>Direcciones guardadas</strong>'+addresses.filter((address)=>address.crm_customer_id===id).map((address)=>
           '<p class="meta"><strong>'+e(address.address_name)+'</strong><br>'+e(address.formatted_address)+
           (address.reference?'<br>Referencia: '+e(address.reference):'')+
           (address.latitude!==null&&address.longitude!==null?'<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query='+encodeURIComponent(address.latitude+','+address.longitude)+'">Ver ubicaciÃ³n</a>':'')+'</p>'
         ).join("")+'</div>' : '')+
-      '<p class="meta">'+history.length+' visitas · S/ '+history.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p>'+
-      (history.length ? '<p class="meta">Última visita: '+date(history[0].paid_at)+'</p>'+
-        history.map((o)=>'<label class="dialog-label"><span><input type="checkbox" name="unlink" value="'+e(o.id)+'"> Desvincular · '+orderLabel(o)+'</span></label>').join("") : "")+
-      '<label class="dialog-label">Vincular pedido pagado<select name="order"><option value="">Sin vincular</option>'+
-      available.map((o)=>'<option value="'+e(o.id)+'">'+orderLabel(o)+'</option>').join("")+'</select></label>';
+      '<p class="meta">'+history.length+' visitas Â· S/ '+history.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p>'+
+      (history.length ? '<p class="meta">Ãšltima visita: '+date(history[0].paid_at)+'</p>'+
+        history.map((o)=>'<p class="meta">Pedido asociado Â· '+orderLabel(o)+'</p>').join("") : "");
     dialog(id?"Ficha de cliente":"Nuevo cliente", content, async (f) => {
-      const rawCampaignStatus = f.get("is_able_to_campaigns");
       const obj = {
         full_name: String(f.get("full_name") || "").trim(),
         phone: String(f.get("phone") || "").trim(),
-        location_id: id ? c.location_id : String(f.get("location_id") || ""),
-        is_able_to_campaigns: rawCampaignStatus === "" ? null : rawCampaignStatus === "true",
+        location_id: id ? c.location_id : currentLocationId(),
+        is_able_to_campaigns: f.get("is_able_to_campaigns") === "on",
       };
-      let customerId = id;
-      if (id) {
-        const result = await supabase.from("crm_customers").update(obj).eq("id",id).eq("restaurant_id",state.restaurantId);
-        if (result.error) throw result.error;
-      } else {
-        const result = await supabase.from("crm_customers").insert({...obj,restaurant_id:state.restaurantId}).select("id").single();
-        if (result.error) throw result.error;
-        customerId = result.data.id;
-      }
-      try {
-        if (f.get("order")) {
-          const result = await supabase.from("crm_order_links").insert({restaurant_id:state.restaurantId,customer_id:customerId,order_id:f.get("order")});
-          if (result.error) throw result.error;
-        }
-        for (const orderId of f.getAll("unlink")) {
-          const result = await supabase.from("crm_order_links").delete().eq("restaurant_id",state.restaurantId).eq("customer_id",customerId).eq("order_id",orderId);
-          if (result.error) throw result.error;
-        }
-      } catch (err) {
-        await load();
-        throw new Error("La ficha se guardó, pero no se completó la actualización de visitas. Cierra y revisa la ficha. "+(err.message||""));
-      }
+      const result = id
+        ? await supabase.from("crm_customers").update(obj).eq("id",id).eq("restaurant_id",state.restaurantId)
+        : await supabase.from("crm_customers").insert({...obj,restaurant_id:state.restaurantId});
+      if (result.error) throw result.error;
       toast("Ficha guardada.");
     });
   }
