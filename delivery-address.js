@@ -134,6 +134,14 @@ export function mountDeliveryAddressEditor(root, initial = {}) {
   return {
     isValid: () => Boolean(address.value.trim() && reference.value.trim() && (manual || location)),
     value: () => ({ address: address.value.trim(), reference: reference.value.trim(), location }),
+    setValue: (value = {}) => {
+      address.value = value.address || "";
+      reference.value = value.reference || "";
+      location = value.location || null;
+      search.value = value.address || "";
+      if (map && location) map.setView([location.lat, location.lng], 17);
+      changed();
+    },
     destroy: () => { disposed = true; ++request; clearTimeout(timer); map?.remove(); }
   };
 }

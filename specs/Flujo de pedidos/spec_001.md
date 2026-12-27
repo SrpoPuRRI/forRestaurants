@@ -34,6 +34,16 @@ Flujo de pedidos siempre está disponible. Las necesidades opcionales pueden cam
 - La base vuelve a evaluar la promoción al guardar y cobrar. El descuento baja el monto que se cobra; no se registra como un egreso de Caja. Si el pedido recibe productos por BCGC, esos productos quedan ligados al reclamo y se suman al total promocional.
 - **Notas** permanece disponible para pedidos nuevos y publicados.
 
+### DNI/RUC opcional desde la nota
+
+La detección se limita a las notas de **Flujo de pedidos** y **Delivery**; no se ejecuta sobre notas de empleados, clientes, promociones, direcciones, Cocina, Salón ni otros módulos. No requiere CRM, no crea una ficha de cliente y no enlaza el pedido con `crm_order_links`.
+
+El cajero agrega `...` seguido inmediatamente por exactamente ocho dígitos ASCII (`0`–`9`). El servidor extrae el DNI y calcula un RUC de persona natural con `10 + DNI + dígito verificador`, aplicando módulo 11 a los diez primeros dígitos con pesos `5,4,3,2,7,6,5,4,3,2`; si el resultado de `11 - residuo` es 10, se usa 0, y si es 11, se usa 1. Por ejemplo, `...12345678` produce `10123456781`; el DNI no se usa como dígito verificador ni se confirma el estado del RUC ante SUNAT.
+
+Si no hay marcador, DNI y RUC quedan nulos. Más de una coincidencia válida se rechaza como ambigua. El DNI/RUC pagado se conserva como snapshot separado de `orders` para que las consultas resumidas de CRM no lo expongan; antes del pago se conserva en `open_orders`, y no se agrega a una persona efímera o persistente.
+
+El marcador se elimina de la nota guardada del pedido pagado y de la nota operativa de Delivery; el DNI no se imprime. Los tickets tienen una sección opcional **RUC del cliente**, activada por defecto, que solo muestra el valor calculado cuando existe. Las notas enviadas a Cocina, Salón e impresión no incluyen el marcador.
+
 ### Métodos y canales de pago por sede
 
 La caja y el pago de pedidos ofrecen solo métodos habilitados globalmente y asignados a la sede del pedido o del turno. Efectivo es obligatorio y está disponible en todas las sedes activas. Si se deshabilita un método o se quita una sede de su lista, deja de ofrecerse para nuevos ingresos y pagos manuales allí; la base vuelve a validar la disponibilidad al crear una transacción. Los ingresos que ya existen en una caja pueden seguir anexándose a un pedido de su propia sede aunque el método haya sido deshabilitado después. Los registros históricos y sus snapshots nunca cambian por editar la configuración.

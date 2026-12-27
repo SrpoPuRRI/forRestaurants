@@ -1,17 +1,11 @@
 export default function createCrmWorkspace({ supabase, state, refresh, esc, toast }) {
-  let customers = [], temporary = [], links = [], orders = [], campaigns = [], tab = "customers", query = "", segment = "all", loading = false, error = "", loadedFor = "";
-  const labels = { all: "Todos", new: "Nuevos", frequent: "Frecuentes", at_risk: "En riesgo", birthday: "Cumpleaños este mes" };
+  let customers = [], temporary = [], links = [], orders = [], campaigns = [], segments = [], memberships = [], addresses = [], locations = [], locationId = "", tab = "customers", query = "", segment = "all", loading = false, error = "", loadedFor = "";
   const e = (v) => esc(String(v ?? ""));
+  const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
+  const currentLocationId = () => locationId || state.locationId || "";
   const date = (v) => v ? new Intl.DateTimeFormat("es-PE",{dateStyle:"short",timeZone:"America/Lima"}).format(new Date(v)) : "Sin visitas";
   const visits = (id) => links.filter((l) => l.customer_id === id).map((l) => orders.find((o) => o.id === l.order_id)).filter(Boolean).sort((a,b) => new Date(b.paid_at) - new Date(a.paid_at));
-  const matches = (c, type) => {
-    const v = visits(c.id), last = Math.max(0,...v.map((o) => new Date(o.paid_at).getTime()));
-    if (type === "new") return v.length <= 1;
-    if (type === "frequent") return v.length >= 3;
-    if (type === "at_risk") return last > 0 && Date.now()-last >= 30*86400000;
-    if (type === "birthday") return c.birthday && Number(c.birthday.slice(5,7)) === Number(new Intl.DateTimeFormat("en",{month:"numeric",timeZone:"America/Lima"}).format(new Date()));
-    return true;
-  };
+  const segmentName = (id) => segments.find((item) => item.id === id)?.name || "Sin segmento";
   async function readAll(query) {
     const rows = [];
     for (let offset = 0; ; offset += 1000) {
@@ -23,15 +17,30 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   }
   async function load() {
     if (!supabase || !state.restaurantId || loading) return;
-    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; loadedFor=state.restaurantId; }
+    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; locationId=""; loadedFor=state.restaurantId; }
     loading=true; error=""; refresh();
     const rid=state.restaurantId;
+    const locationResult = await supabase.from("locations").select("id,name")
+      .eq("restaurant_id",rid).eq("is_active",true).order("name");
+    if (locationResult.error) {
+      error = "Sedes: " + locationResult.error.message;
+      loading=false; refresh(); return;
+    }
+    locations = isAdmin()
+      ? locationResult.data || []
+      : (locationResult.data || []).filter((item) => item.id === state.locationId);
+    if (!locations.some((item) => item.id === locationId))
+      locationId = locations.find((item) => item.id === state.locationId)?.id || locations[0]?.id || "";
+    const selectedLocationId = currentLocationId();
     const sources = [
-      ["Clientes", () => supabase.from("crm_customers").select("*").eq("restaurant_id",rid).order("full_name")],
-      ["Clientes temporales", () => supabase.from("ephemeral_customers").select("id,full_name,phone,crm_customer_id").eq("restaurant_id",rid).order("id")],
+      ["Clientes", () => supabase.from("crm_customers").select("*").eq("restaurant_id",rid).eq("location_id",selectedLocationId).order("full_name")],
+      ["Clientes temporales", () => supabase.from("ephemeral_customers").select("id,location_id,full_name,phone,crm_customer_id").eq("restaurant_id",rid).eq("location_id",selectedLocationId).order("id")],
       ["Vínculos de pedidos", () => supabase.from("crm_order_links").select("customer_id,order_id").eq("restaurant_id",rid).order("order_id")],
       ["Pedidos pagados", () => supabase.from("orders").select("id,total,paid_at,status").eq("restaurant_id",rid).eq("status","correct").order("paid_at",{ascending:false}).order("id")],
-      ["Campañas", () => supabase.from("crm_campaign_drafts").select("*").eq("restaurant_id",rid).order("created_at",{ascending:false})]
+      ["Campañas", () => supabase.from("crm_campaign_drafts").select("*").eq("restaurant_id",rid).order("created_at",{ascending:false})],
+      ["Segmentos", () => supabase.from("crm_segments").select("*").eq("restaurant_id",rid).eq("location_id",selectedLocationId).order("name")],
+      ["Miembros de segmentos", () => supabase.from("crm_customer_segments").select("segment_id,customer_id").eq("restaurant_id",rid)],
+      ["Direcciones", () => supabase.from("customer_addresses").select("id,crm_customer_id,ephemeral_customer_id,address_name,formatted_address,reference,latitude,longitude,geoapify_place_id").eq("restaurant_id",rid).order("created_at")]
     ];
     try {
       const results = await Promise.all(sources.map(async ([name, query]) => {
@@ -41,8 +50,15 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
         } catch (err) { return {name, data: [], error: err}; }
       }));
       if (state.restaurantId !== rid) return;
-      const previous = [customers,temporary,links,orders,campaigns];
-      [customers,temporary,links,orders,campaigns] = results.map((r,i) => r.error ? previous[i] : r.data);
+      const previous = [customers,temporary,links,orders,campaigns,segments,memberships,addresses];
+      [customers,temporary,links,orders,campaigns,segments,memberships,addresses] = results.map((r,i) => r.error ? previous[i] : r.data);
+      const visibleCustomerIds = new Set(customers.map((customer) => customer.id));
+      links = links.filter((item) => visibleCustomerIds.has(item.customer_id));
+      memberships = memberships.filter((item) => visibleCustomerIds.has(item.customer_id));
+      addresses = addresses.filter((item) => item.crm_customer_id
+        ? visibleCustomerIds.has(item.crm_customer_id)
+        : temporary.some((customer) => customer.id === item.ephemeral_customer_id));
+      campaigns = campaigns.filter((item) => segments.some((visibleSegment) => visibleSegment.id === item.segment_id));
       error = results.filter(r => r.error).map(r =>
         r.name + ": " + (r.error.message || "No se pudo cargar") + (r.error.code ? " (" + r.error.code + ")" : "")
       ).join(" · ");
@@ -53,18 +69,19 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     }
   }
   function render() {
-    const rows=customers.filter((c) => matches(c,segment) && (c.full_name+" "+c.phone+" "+c.email).toLowerCase().includes(query.toLowerCase()));
+    const rows=customers.filter((c) => (segment === "all" || memberships.some((m) => m.customer_id === c.id && m.segment_id === segment)) &&
+      (c.full_name+" "+c.phone).toLowerCase().includes(query.toLowerCase()));
     const tabs=[["customers","Clientes"],["temporary","Temporales"],["segments","Segmentos"],["campaigns","Campañas"]];
-    const tabCounts={customers:customers.length,temporary:temporary.filter((c)=>!c.crm_customer_id).length,segments:Object.keys(labels).length,campaigns:campaigns.length};
+    const tabCounts={customers:customers.length,temporary:temporary.filter((c)=>!c.crm_customer_id).length,segments:segments.length,campaigns:campaigns.length};
     const activeCustomers=customers.filter((c)=>visits(c.id).length>0);
     const repeat=activeCustomers.filter((c)=>visits(c.id).length>1).length;
-    const head='<section class="page-head crm-page-head"><div><div class="eyebrow">Relaciones con clientes</div><h1>CRM</h1></div><button class="btn primary" data-crm-action="new">＋ Cliente</button></section><div class="crm-kpis"><article class="panel"><span class="meta">Clientes</span><strong>'+customers.length+'</strong></article><article class="panel"><span class="meta">Visitas vinculadas</span><strong>'+links.length+'</strong></article><article class="panel"><span class="meta">Recurrentes entre clientes con visitas</span><strong>'+(activeCustomers.length?Math.round(100*repeat/activeCustomers.length):0)+'%</strong></article></div>';
+    const head='<section class="page-head crm-page-head"><div><div class="eyebrow">Relaciones con clientes</div><h1>CRM</h1>'+ (isAdmin() && locations.length ? '<label class="dialog-label">Sede<select data-crm-location>'+locations.map((item)=>'<option value="'+e(item.id)+'" '+(item.id===currentLocationId()?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>' : '')+'</div><button class="btn primary" data-crm-action="new" '+(!currentLocationId()?"disabled":"") +'>＋ Cliente</button></section><div class="crm-kpis"><article class="panel"><span class="meta">Clientes en la sede</span><strong>'+customers.length+'</strong></article><article class="panel"><span class="meta">Visitas vinculadas</span><strong>'+links.length+'</strong></article><article class="panel"><span class="meta">Recurrentes entre clientes con visitas</span><strong>'+(activeCustomers.length?Math.round(100*repeat/activeCustomers.length):0)+'%</strong></article></div>';
     let body="";
-    if (tab==="customers") body='<div class="crm-toolbar"><input class="search" data-crm-query placeholder="Buscar cliente" value="'+e(query)+'"><select data-crm-segment>'+Object.entries(labels).map(([k,v]) => '<option value="'+k+'" '+(segment===k?"selected":"")+'>'+v+'</option>').join("")+'</select></div>'+
-      (rows.map((c) => { const v=visits(c.id); return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong><p class="meta">'+e(c.phone || "Sin teléfono")+' · '+v.length+' visitas · S/ '+v.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p></div><button class="rowaction" data-crm-edit="'+e(c.id)+'">Ver ficha</button></article>'; }).join("") || '<p class="meta">No hay clientes que coincidan.</p>');
-    if (tab==="temporary") body=temporary.filter((c)=>!c.crm_customer_id).map((c)=>'<article class="crm-campaign-card"><strong>'+e(c.full_name)+'</strong><button class="rowaction" data-crm-convert="'+e(c.id)+'">Convertir en cliente</button></article>').join("") || '<p class="meta">No hay clientes temporales disponibles.</p>';
-    if (tab==="segments") body=Object.entries(labels).map(([k,v])=>'<article class="crm-campaign-card"><strong>'+v+'</strong><span>'+customers.filter((c)=>matches(c,k)).length+' clientes</span><button class="rowaction" data-crm-filter="'+k+'">Ver</button></article>').join("");
-    if (tab==="campaigns") body='<button class="btn secondary" data-crm-action="campaign">＋ Borrador de campaña</button>'+ (campaigns.map((c)=>'<article class="crm-campaign-card"><strong>'+e(c.name)+'</strong><span class="meta">'+e(labels[c.segment])+' · Borrador</span><button class="rowaction" data-crm-campaign="'+e(c.id)+'">Editar</button></article>').join("") || '<p class="meta">No hay borradores.</p>');
+    if (tab==="customers") body='<div class="crm-toolbar"><input class="search" data-crm-query placeholder="Buscar cliente" value="'+e(query)+'"><select data-crm-segment><option value="all" '+(segment==="all"?"selected":"")+'>Todos los clientes</option>'+segments.map((item) => '<option value="'+e(item.id)+'" '+(segment===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></div>'+
+      (rows.map((c) => { const v=visits(c.id); const campaignStatus=c.is_able_to_campaigns===true?"Puede recibir campañas":c.is_able_to_campaigns===false?"No acepta campañas":"Consentimiento pendiente"; return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong><p class="meta">'+e(c.phone || "Sin teléfono")+' · '+e(campaignStatus)+' · '+v.length+' visitas · S/ '+v.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p></div><button class="rowaction" data-crm-edit="'+e(c.id)+'">Ver ficha</button></article>'; }).join("") || '<p class="meta">No hay clientes que coincidan.</p>');
+    if (tab==="temporary") body=temporary.filter((c)=>!c.crm_customer_id).map((c)=>{const address=addresses.find((item)=>item.ephemeral_customer_id===c.id);return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong>'+(address?'<p class="meta">'+e(address.address_name)+' · '+e(address.formatted_address)+'</p>':'')+'</div><button class="rowaction" data-crm-convert="'+e(c.id)+'">Convertir en cliente</button></article>';}).join("") || '<p class="meta">No hay clientes temporales disponibles.</p>';
+    if (tab==="segments") body='<button class="btn secondary" data-crm-action="segment">＋ Crear segmento</button>'+ (segments.map((item)=>'<article class="crm-campaign-card"><div><strong>'+e(item.name)+'</strong><p class="meta">'+e(item.description || "Sin descripción")+' · '+memberships.filter((m)=>m.segment_id===item.id).length+' clientes</p></div><button class="rowaction" data-crm-filter="'+e(item.id)+'">Ver clientes</button><button class="rowaction" data-crm-segment-edit="'+e(item.id)+'">Editar</button></article>').join("") || '<p class="meta">Todavía no hay segmentos para este restaurante.</p>');
+    if (tab==="campaigns") body='<button class="btn secondary" data-crm-action="campaign" '+(!segments.length?"disabled":"") +'>＋ Borrador de campaña</button>'+ (campaigns.map((c)=>'<article class="crm-campaign-card"><strong>'+e(c.name)+'</strong><span class="meta">'+e(segmentName(c.segment_id))+' · Borrador</span><button class="rowaction" data-crm-campaign="'+e(c.id)+'">Editar</button></article>').join("") || '<p class="meta">No hay borradores.</p>');
     return head+'<section class="panel crm-panel"><div class="crm-tabs" role="tablist" aria-label="Secciones de CRM">'+tabs.map(([k,v])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" data-crm-tab="'+k+'" class="'+(tab===k?"active":"")+'"><span>'+v+'</span><span class="crm-tab-count">'+tabCounts[k]+'</span></button>').join("")+'</div>'+(loading?'<p>Cargando…</p>':(error?'<p class="inline-error" role="alert">'+e(error)+'</p><button class="btn secondary" data-crm-retry>Reintentar</button>':'')+body)+'</section>';
   }
   function dialog(title, content, onSubmit) {
@@ -83,19 +100,30 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const history = visits(id);
     const orderLabel = (o) => date(o.paid_at)+' � S/ '+Number(o.total).toFixed(2);
     const available = orders.filter((o) => !links.some((l) => l.order_id === o.id));
-    const content = field("full_name","Nombre")+field("phone","Tel�fono")+field("email","Correo","email")+
-      field("birthday","Cumplea�os","date")+field("address","Direcci�n")+field("tags","Etiquetas separadas por comas")+
-      '<label class="dialog-label">Notas<textarea name="notes">'+e(c.notes)+'</textarea></label>'+
-      '<label><input type="checkbox" name="consent" '+(c.marketing_consent?"checked":"")+'> Acept� recibir comunicaciones comerciales</label>'+
+    const content = field("full_name","Nombre")+field("phone","Teléfono")+
+      (id
+        ? '<p class="meta">Sede: '+e(locations.find((item)=>item.id===c.location_id)?.name || "Sede asignada")+'</p>'
+        : '<label class="dialog-label">Sede<select name="location_id" required>'+locations.map((item)=>'<option value="'+e(item.id)+'" '+((c.location_id||currentLocationId())===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>')+
+      '<label class="dialog-label">¿Puede recibir campañas?<select name="is_able_to_campaigns"><option value="" '+(c.is_able_to_campaigns==null?"selected":"")+'>Sin definir</option><option value="true" '+(c.is_able_to_campaigns===true?"selected":"")+'>Sí</option><option value="false" '+(c.is_able_to_campaigns===false?"selected":"")+'>No</option></select></label>'+
+      (id && addresses.filter((address)=>address.crm_customer_id===id).length
+        ? '<div class="dialog-label"><strong>Direcciones guardadas</strong>'+addresses.filter((address)=>address.crm_customer_id===id).map((address)=>
+          '<p class="meta"><strong>'+e(address.address_name)+'</strong><br>'+e(address.formatted_address)+
+          (address.reference?'<br>Referencia: '+e(address.reference):'')+
+          (address.latitude!==null&&address.longitude!==null?'<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query='+encodeURIComponent(address.latitude+','+address.longitude)+'">Ver ubicación</a>':'')+'</p>'
+        ).join("")+'</div>' : '')+
       '<p class="meta">'+history.length+' visitas � S/ '+history.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p>'+
       (history.length ? '<p class="meta">�ltima visita: '+date(history[0].paid_at)+'</p>'+
         history.map((o)=>'<label class="dialog-label"><span><input type="checkbox" name="unlink" value="'+e(o.id)+'"> Desvincular � '+orderLabel(o)+'</span></label>').join("") : "")+
       '<label class="dialog-label">Vincular pedido pagado<select name="order"><option value="">Sin vincular</option>'+
       available.map((o)=>'<option value="'+e(o.id)+'">'+orderLabel(o)+'</option>').join("")+'</select></label>';
     dialog(id?"Ficha de cliente":"Nuevo cliente", content, async (f) => {
-      const obj = Object.fromEntries(["full_name","phone","email","address","notes"].map((key)=>[key,String(f.get(key)||"").trim()]));
-      Object.assign(obj,{birthday:f.get("birthday")||null,tags:String(f.get("tags")||"").split(",").map((x)=>x.trim()).filter(Boolean),
-        marketing_consent:f.has("consent"),consent_at:f.has("consent")?(c.consent_at||new Date().toISOString()):null});
+      const rawCampaignStatus = f.get("is_able_to_campaigns");
+      const obj = {
+        full_name: String(f.get("full_name") || "").trim(),
+        phone: String(f.get("phone") || "").trim(),
+        location_id: id ? c.location_id : String(f.get("location_id") || ""),
+        is_able_to_campaigns: rawCampaignStatus === "" ? null : rawCampaignStatus === "true",
+      };
       let customerId = id;
       if (id) {
         const result = await supabase.from("crm_customers").update(obj).eq("id",id).eq("restaurant_id",state.restaurantId);
@@ -121,14 +149,46 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
       toast("Ficha guardada.");
     });
   }
+  function editSegment(id) {
+    const item = segments.find((segmentItem) => segmentItem.id === id) || {};
+    const selected = new Set(memberships.filter((membership) => membership.segment_id === id).map((membership) => membership.customer_id));
+    const customerOptions = customers.map((customer) =>
+      '<label class="dialog-label"><span><input type="checkbox" name="customer" value="'+e(customer.id)+'" '+(selected.has(customer.id)?"checked":"")+'> '+e(customer.full_name)+' · '+e(customer.phone || "Sin teléfono")+'</span></label>'
+    ).join("") || '<p class="meta">Crea primero una ficha de cliente para asignarla al segmento.</p>';
+    dialog(id ? "Editar segmento" : "Crear segmento",
+      '<label class="dialog-label">Nombre<input name="name" maxlength="80" required value="'+e(item.name)+'"></label>'+
+      '<label class="dialog-label">Descripción<textarea name="description" maxlength="500">'+e(item.description)+'</textarea></label>'+
+      '<fieldset><legend>Clientes del segmento</legend>'+customerOptions+'</fieldset>',
+      async (f) => {
+        const values = {name:String(f.get("name")||"").trim(),description:String(f.get("description")||"").trim(),location_id:currentLocationId(),updated_at:new Date().toISOString()};
+        let segmentId = id;
+        if (id) {
+          const result = await supabase.from("crm_segments").update(values).eq("id",id).eq("restaurant_id",state.restaurantId);
+          if (result.error) throw result.error;
+        } else {
+          const result = await supabase.from("crm_segments").insert({...values,restaurant_id:state.restaurantId}).select("id").single();
+          if (result.error) throw result.error;
+          segmentId = result.data.id;
+        }
+        const membershipResult = await supabase.rpc("crm_set_segment_members",{
+          p_segment_id:segmentId,p_customer_ids:f.getAll("customer")
+        });
+        if (membershipResult.error) {
+          await load();
+          throw new Error("El segmento se guardó, pero no se pudo actualizar su lista de clientes. "+(membershipResult.error.message||""));
+        }
+        toast("Segmento guardado.");
+      });
+  }
   function editCampaign(id) {
     const c = campaigns.find((item) => item.id === id) || {};
+    const selectedSegment = c.segment_id || segments[0]?.id || "";
     dialog(id ? "Editar borrador" : "Borrador de campa�a",
       '<label class="dialog-label">Nombre<input name="name" required value="'+e(c.name)+'"></label>'+
-      '<label class="dialog-label">Segmento<select name="segment">'+Object.entries(labels).map(([k,v])=>'<option value="'+k+'" '+(c.segment===k?"selected":"")+'>'+v+'</option>').join("")+'</select></label>'+
+      '<label class="dialog-label">Segmento<select name="segment_id" required>'+segments.map((item)=>'<option value="'+e(item.id)+'" '+(selectedSegment===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>'+
       '<label class="dialog-label">Mensaje<textarea name="message" required>'+e(c.message)+'</textarea></label>',
       async (f) => {
-        const values = {name: String(f.get("name")).trim(), segment: f.get("segment"), message: String(f.get("message")).trim()};
+        const values = {name: String(f.get("name")).trim(), segment_id: f.get("segment_id"), location_id: currentLocationId(), segment:"all", message: String(f.get("message")).trim()};
         const result = id
           ? await supabase.from("crm_campaign_drafts").update(values).eq("id",id).eq("restaurant_id",state.restaurantId)
           : await supabase.from("crm_campaign_drafts").insert({...values,restaurant_id:state.restaurantId});
@@ -138,6 +198,9 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   }
   function bind() {
     document.querySelector("[data-crm-retry]")?.addEventListener("click",()=>void load());
+    document.querySelector("[data-crm-location]")?.addEventListener("change",(event)=>{
+      locationId=event.target.value; segment="all"; void load();
+    });
     document.querySelectorAll("[data-crm-tab]").forEach((b)=>b.onclick=()=>{tab=b.dataset.crmTab;refresh();});
     document.querySelector("[data-crm-query]")?.addEventListener("input",(ev)=>{query=ev.target.value; const pos=ev.target.selectionStart;refresh();const el=document.querySelector("[data-crm-query]");el?.focus();el?.setSelectionRange(pos,pos);});
     document.querySelector("[data-crm-segment]")?.addEventListener("change",(ev)=>{segment=ev.target.value;refresh();});
@@ -145,6 +208,8 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     document.querySelectorAll("[data-crm-filter]").forEach((b)=>b.onclick=()=>{segment=b.dataset.crmFilter;tab="customers";refresh();});
     document.querySelectorAll("[data-crm-convert]").forEach((b)=>b.onclick=async()=>{const r=await supabase.rpc("crm_convert_customer",{p_ephemeral_id:b.dataset.crmConvert});if(r.error) toast(r.error.message);else {tab="customers";await load();}});
     document.querySelector('[data-crm-action="new"]')?.addEventListener("click",()=>edit());
+    document.querySelector('[data-crm-action="segment"]')?.addEventListener("click",()=>editSegment());
+    document.querySelectorAll("[data-crm-segment-edit]").forEach((b)=>b.onclick=()=>editSegment(b.dataset.crmSegmentEdit));
     document.querySelector('[data-crm-action="campaign"]')?.addEventListener("click",()=>editCampaign());
     document.querySelectorAll("[data-crm-campaign]").forEach((b)=>b.onclick=()=>editCampaign(b.dataset.crmCampaign));
   }

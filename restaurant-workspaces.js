@@ -1,5 +1,5 @@
-import { mountDeliveryAddressEditor, readDeliveryAddressReference, writeDeliveryAddressReference } from "./delivery-address.js?v=20261224-map-cursor-v10";
-import createCrmWorkspace from "./crm-workspace.js?v=20261226-crm-design-v1";
+import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=20261227-saved-address-v1";
+import createCrmWorkspace from "./crm-workspace.js?v=20261227-location-scoped-customers-v1";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "" };
@@ -307,10 +307,77 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       </div></section>${data.deliveryError ? `<div class="inline-error" role="alert">${escText(data.deliveryError)}</div>` : ""}
       <section class="delivery-task-list">${tasks || `<article class="panel delivery-empty"><h2>${courier ? "No hay pedidos listos para entregar" : "No hay tareas de envío"}</h2>${canOperate && data.deliveryLocationId ? '<button class="btn secondary" type="button" data-delivery-create>Crear primera Tarea de Envío</button>' : ""}</article>`}</section>`;
   }
+  async function pickSavedDeliveryCustomer(locationId) {
+    const { data: customers, error } = await supabase.rpc("delivery_list_saved_customers", {
+      p_location_id: locationId,
+    });
+    if (error) throw error;
+
+    return new Promise((resolve) => {
+      const picker = document.createElement("dialog");
+      picker.className = "password-dialog delivery-dialog";
+      picker.innerHTML = `<div class="panel-title">Clientes guardados</div><label class="dialog-label">Buscar cliente<input type="search" data-customer-search placeholder="Nombre o teléfono"></label><div class="picker-list" data-customer-results></div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cancelar</button></div>`;
+      document.body.append(picker);
+      const results = picker.querySelector("[data-customer-results]");
+      const search = picker.querySelector("[data-customer-search]");
+      const draw = () => {
+        const query = normalizeDeliveryName(search.value);
+        const matches = (customers || []).filter((customer) =>
+          normalizeDeliveryName(`${customer.full_name} ${customer.phone}`).includes(query),
+        );
+        results.innerHTML = matches.map((customer) =>
+          `<button type="button" class="delivery-order-candidate" data-saved-customer="${escText(customer.id)}"><strong>${escText(customer.full_name)}</strong><span>${escText(customer.phone || "Sin teléfono")}</span></button>`,
+        ).join("") || '<p class="meta">No hay clientes guardados en esta sede.</p>';
+        results.querySelectorAll("[data-saved-customer]").forEach((button) => {
+          button.onclick = () => {
+            const selected = customers.find((customer) => customer.id === button.dataset.savedCustomer);
+            picker.close();
+            resolve(selected || null);
+          };
+        });
+      };
+      search.addEventListener("input", draw);
+      picker.querySelector("[data-close]").onclick = () => picker.close();
+      picker.addEventListener("close", () => { picker.remove(); resolve(null); }, { once: true });
+      picker.showModal();
+      draw();
+      search.focus();
+    });
+  }
+
+  async function pickSavedDeliveryAddress(locationId, customerId) {
+    const { data: addresses, error } = await supabase.rpc("delivery_list_saved_customer_addresses", {
+      p_location_id: locationId,
+      p_customer_id: customerId,
+    });
+    if (error) throw error;
+
+    return new Promise((resolve) => {
+      const picker = document.createElement("dialog");
+      picker.className = "password-dialog delivery-dialog";
+      picker.innerHTML = `<div class="panel-title">Direcciones guardadas</div><div class="picker-list" data-address-results></div><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cancelar</button></div>`;
+      document.body.append(picker);
+      const results = picker.querySelector("[data-address-results]");
+      results.innerHTML = (addresses || []).map((address) =>
+        `<button type="button" class="delivery-order-candidate" data-saved-address="${escText(address.id)}"><strong>${escText(address.address_name)}</strong><span>${escText(address.formatted_address)}</span></button>`,
+      ).join("") || '<p class="meta">Este cliente todavía no tiene direcciones guardadas.</p>';
+      results.querySelectorAll("[data-saved-address]").forEach((button) => {
+        button.onclick = () => {
+          const selected = addresses.find((address) => address.id === button.dataset.savedAddress);
+          picker.close();
+          resolve(selected || null);
+        };
+      });
+      picker.querySelector("[data-close]").onclick = () => picker.close();
+      picker.addEventListener("close", () => { picker.remove(); resolve(null); }, { once: true });
+      picker.showModal();
+    });
+  }
+
   function openDeliveryTaskDialog() {
     if (!canOperateDelivery() || !data.deliveryLocationId) return toast("Selecciona una sede activa para crear la tarea de envío.");
     const locationId = data.deliveryLocationId;
-    const draft = { customer_name: "", customer_phone: "", delivery_address: "", address_reference: "", delivery_map: null, order_note: "", items: [] };
+    const draft = { customer_name: "", customer_phone: "", crm_customer_id: null, customer_address_id: null, address_name: "", delivery_address: "", address_reference: "", delivery_map: null, order_note: "", items: [] };
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog delivery-dialog delivery-cards-dialog";
     dialog.innerHTML = `<div class="delivery-cards-form"><div class="panel-title">Nueva tarea de envío</div>
@@ -325,7 +392,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const labels = ["Agregar cliente", "Agregar dirección", "Definir pedido"];
     const complete = () => [
       Boolean(draft.customer_name.trim()),
-      Boolean(draft.delivery_address.trim()),
+      Boolean(draft.address_name.trim() && draft.delivery_address.trim()),
       draft.items.length > 0 && draft.items.every((item) => Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 15)
         && draft.items.reduce((sum, item) => sum + item.quantity, 0) <= 35
     ];
@@ -333,7 +400,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const done = complete();
       const summaries = [
         draft.customer_name,
-        draft.delivery_address,
+        draft.address_name ? draft.address_name + ": " + draft.delivery_address : draft.delivery_address,
         draft.items.length ? draft.items.reduce((sum,item) => sum + item.quantity,0) + " unidades" : ""
       ];
       cards.innerHTML = labels.map((label,index) => `<button type="button" class="delivery-config-card ${done[index] ? "is-complete" : ""}" data-config-card="${index}">
@@ -349,12 +416,14 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           : `<input name="${key}" maxlength="${limit}" placeholder="${placeholder}" value="${escText(draft[key])}">`
       }</label>`;
       editor.innerHTML = `<form class="delivery-task-form"><div class="panel-title">${escText(labels[index])}</div>
-        ${index === 0 ? field("customer_name","Nombre del cliente",120,"Nombre y apellido") + field("customer_phone","Teléfono",40,"Número de contacto") : ""}
+        ${index === 0 ? field("customer_name","Nombre del cliente",120,"Nombre y apellido") + field("customer_phone","Teléfono",40,"Número de contacto") + (has("crm") ? '<div class="dialog-actions"><button type="button" class="btn secondary" data-pick-saved-customer>Ver clientes guardados</button><button type="button" class="btn secondary" data-clear-saved-customer hidden>Usar cliente nuevo</button></div>' : "") : ""}
         ${index === 1 ? `<section class="delivery-address-editor" data-address-editor>
+          ${has("crm") && draft.crm_customer_id ? '<div class="dialog-actions"><button type="button" class="btn secondary" data-pick-saved-address>Usar dirección guardada</button><button type="button" class="btn secondary" data-clear-saved-address hidden>Ingresar otra dirección</button></div>' : ""}
           <label class="dialog-label">Buscar dirección<input type="search" data-address-search placeholder="Calle, número o lugar" autocomplete="off"></label>
           <div class="delivery-address-results" data-address-results hidden></div>
           <div class="delivery-map-frame"><div class="delivery-map" data-address-map></div><svg class="delivery-map-pin" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 1a11 11 0 0 0-11 11c0 8 11 19 11 19s11-11 11-19A11 11 0 0 0 12 1Z" fill="#c63d42" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="4" fill="#fff"/></svg></div>
           <span class="meta" data-address-notice role="status"></span>
+          <label class="dialog-label">Nombre de la dirección<input name="address_name" maxlength="80" placeholder="Casa, trabajo, etc." value="${escText(draft.address_name)}"></label>
           <label class="dialog-label">Dirección de entrega<input data-address-text maxlength="300" placeholder="Calle y número"></label>
           <label class="dialog-label">Referencias<textarea data-address-reference maxlength="500" rows="3" placeholder="Piso, departamento, color de fachada o indicaciones para llegar"></textarea></label>
         </section>` : ""}
@@ -372,8 +441,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const total = () => [...items.values()].reduce((sum,item) => sum + item.quantity,0);
       const sync = () => {
         const values = new FormData(form);
-        submit.disabled = index === 0 ? !String(values.get("customer_name") || "").trim()
-          : index === 1 ? !addressEditor.isValid() : !items.size;
+        submit.disabled = index === 0 ? !(draft.crm_customer_id || String(values.get("customer_name") || "").trim())
+          : index === 1 ? !addressEditor.isValid() || !String(new FormData(form).get("address_name") || "").trim() : !items.size;
       };
       if (index === 2) {
         const note = form.querySelector("[data-order-note]");
@@ -382,6 +451,10 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           const popup = document.createElement("dialog");
           popup.className = "password-dialog delivery-dialog";
           popup.innerHTML = '<form class="delivery-task-form"><div class="panel-title">Nota de pedido</div><label class="dialog-label">Indicaciones<textarea maxlength="1000" rows="5"></textarea></label><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button class="btn primary">Guardar</button></div></form>';
+          const noteHint = document.createElement("p");
+          noteHint.className = "meta";
+          noteHint.textContent = "Si el cliente solicita RUC en su comprobante, agrega ... seguido inmediatamente por los 8 dígitos de su DNI. El DNI no se imprimirá; se calculará el RUC.";
+          popup.querySelector(".dialog-label").after(noteHint);
           document.body.append(popup); popup.showModal();
           popup.querySelector("textarea").value = note.value;
           popup.querySelector("[data-close]").onclick = () => popup.close();
@@ -424,13 +497,96 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           products = result.data || []; loaded = true; draw();
         }).catch(() => { if (editor.open) results.textContent = "No se pudo cargar el catálogo."; });
       }
+      if (index === 0 && has("crm")) {
+        const name = form.querySelector('[name="customer_name"]');
+        const phone = form.querySelector('[name="customer_phone"]');
+        const pick = form.querySelector("[data-pick-saved-customer]");
+        const clear = form.querySelector("[data-clear-saved-customer]");
+        const setSelected = (selected) => {
+          if (draft.crm_customer_id !== (selected?.id || null)) {
+            draft.customer_address_id = null;
+            draft.address_name = "";
+            draft.delivery_address = "";
+            draft.address_reference = "";
+            draft.delivery_map = null;
+          }
+          draft.crm_customer_id = selected?.id || null;
+          draft.customer_name = selected?.full_name || "";
+          draft.customer_phone = selected?.phone || "";
+          name.value = draft.customer_name;
+          phone.value = draft.customer_phone;
+          name.disabled = Boolean(selected);
+          phone.disabled = Boolean(selected);
+          pick.hidden = Boolean(selected);
+          clear.hidden = !selected;
+          sync();
+        };
+        pick.onclick = async () => {
+          try {
+            const selected = await pickSavedDeliveryCustomer(locationId);
+            if (selected) setSelected(selected);
+          } catch (error) {
+            message.textContent = error.message || "No se pudieron cargar los clientes guardados.";
+          }
+        };
+        clear.onclick = () => setSelected(null);
+      }
+      if (index === 1 && has("crm") && draft.crm_customer_id) {
+        const section = form.querySelector("[data-address-editor]");
+        const pick = section.querySelector("[data-pick-saved-address]");
+        const clear = section.querySelector("[data-clear-saved-address]");
+        const name = section.querySelector('[name="address_name"]');
+        const addressSearch = section.querySelector("[data-address-search]");
+        const addressText = section.querySelector("[data-address-text]");
+        const addressReference = section.querySelector("[data-address-reference]");
+        const setAddressLocked = (locked) => {
+          [name, addressSearch, addressText, addressReference].forEach((input) => { input.disabled = locked; });
+          section.querySelector("[data-address-map]").style.pointerEvents = locked ? "none" : "";
+          pick.hidden = locked;
+          clear.hidden = !locked;
+        };
+        pick.onclick = async () => {
+          try {
+            const selected = await pickSavedDeliveryAddress(locationId, draft.crm_customer_id);
+            if (!selected) return;
+            draft.customer_address_id = selected.id;
+            draft.address_name = selected.address_name;
+            draft.delivery_address = selected.formatted_address;
+            draft.address_reference = selected.reference || "";
+            draft.delivery_map = selected.latitude == null || selected.longitude == null
+              ? null
+              : { lat: selected.latitude, lng: selected.longitude, placeId: selected.geoapify_place_id || "" };
+            name.value = draft.address_name;
+            addressEditor.setValue({
+              address: draft.delivery_address,
+              reference: draft.address_reference,
+              location: draft.delivery_map,
+            });
+            setAddressLocked(true);
+            sync();
+          } catch (error) {
+            message.textContent = error.message || "No se pudieron cargar las direcciones guardadas.";
+          }
+        };
+        clear.onclick = () => {
+          draft.customer_address_id = null;
+          draft.address_name = "";
+          draft.delivery_address = "";
+          draft.address_reference = "";
+          draft.delivery_map = null;
+          name.value = "";
+          addressEditor.setValue({});
+          setAddressLocked(false);
+          sync();
+        };
+      }
       form.addEventListener("input", sync);
       form.querySelector("[data-close]").onclick = () => editor.close();
       form.onsubmit = (event) => {
         event.preventDefault(); sync();
         if (submit.disabled) return;
         const values = new FormData(form);
-        for (const key of ["customer_name","customer_phone","delivery_address","address_reference","order_note"])
+        for (const key of ["customer_name","customer_phone","address_name","delivery_address","address_reference","order_note"])
           if (values.has(key)) draft[key] = String(values.get(key) || "").trim();
         if (addressEditor) {
           const value = addressEditor.value();
@@ -448,16 +604,22 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       if (!complete().every(Boolean) || save.disabled) return;
       saving = true; save.disabled = true; errorBox.textContent = "";
       try {
-        const { error } = await supabase.rpc("delivery_create_manual_task", {
+        const { error } = await supabase.rpc("delivery_create_manual_task_with_customer", {
           p_location_id: locationId, p_customer_name: draft.customer_name, p_customer_phone: draft.customer_phone,
-          p_delivery_address: draft.delivery_address, p_address_reference: writeDeliveryAddressReference(draft.address_reference, draft.delivery_map),
-          p_expected_order: draft.items, p_order_note: draft.order_note
+          p_delivery_address: draft.delivery_address, p_address_reference: draft.address_reference,
+          p_expected_order: draft.items, p_order_note: draft.order_note, p_address_name: draft.address_name,
+          p_latitude: draft.delivery_map?.lat ?? null, p_longitude: draft.delivery_map?.lng ?? null,
+          p_geoapify_place_id: draft.delivery_map?.placeId || "",
+          p_crm_customer_id: draft.crm_customer_id,
+          p_customer_address_id: draft.customer_address_id,
         });
         if (error) throw error;
         dialog.close(); toast("Tarea de envío creada."); await loadDelivery();
       } catch (error) {
         saving = false;
-        errorBox.textContent = "No se pudo crear la tarea de envío. Revisa los datos e inténtalo de nuevo.";
+        errorBox.textContent = String(error?.message || "").includes("customer_document_note_ambiguous")
+          ? "La nota contiene más de un DNI. Deja un solo marcador ... seguido por ocho dígitos."
+          : "No se pudo crear la tarea de envío. Revisa los datos e inténtalo de nuevo.";
         save.disabled = !complete().every(Boolean);
       }
     };
@@ -960,7 +1122,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const { error } = await supabase.rpc("workspace_enqueue_order", {
       p_destination: destination, p_source_order_id: order.id, p_source_order_kind: order.kind,
       p_location_id: order.location_id || null, p_table_id: state.orderTableId || null, p_table_label: order.table_label || null,
-      p_order_note: order.note || "", p_items: order.items || [], p_open_order_id: order.source_open_order_id || null,
+      p_order_note: String(order.note || "").replace(/[.]{3}[0-9]{8}([^0-9]|$)/g, "$1").replace(/[ \t]{2,}/g, " ").trim(),
+      p_items: order.items || [], p_open_order_id: order.source_open_order_id || null,
     });
     if (error) toast("El pedido se guardó, pero no pudo entrar a la cola: " + (error.message || "error"));
     return !error;
