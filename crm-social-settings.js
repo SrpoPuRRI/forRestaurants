@@ -7,6 +7,8 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
   ];
   const locationsById = new Map();
   let loadedRestaurantId = "";
+  let view = "overview";
+  let selectedLocationId = "";
   let connectionStarting = null;
   const e = (value) => esc(String(value ?? ""));
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
@@ -45,13 +47,29 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
     if (url.protocol !== "https:" || !url.hostname) throw new Error("Zernio devolvió un enlace de autorización inválido.");
     return url.toString();
   }
-  async function loadLocation(location, { sync = false, quiet = false } = {}) {
+  async function loadLocation(location, { quiet = false, refreshPending = false } = {}) {
     const current = locationState(location.id);
     current.loading = true;
     current.error = "";
     if (!quiet) refresh();
     try {
-      const result = await request(location.id, sync ? "sync_location" : "list_channels");
+      let result = await request(location.id, "list_channels");
+      current.channels = result.channels || [];
+      current.attempts = result.attempts || [];
+      if (refreshPending) {
+        const refreshedPlatforms = new Set();
+        const pending = (result.attempts || []).filter((attempt) => {
+          if (!["awaiting_authorization", "awaiting_selection"].includes(attempt.status) || refreshedPlatforms.has(attempt.platform)) return false;
+          refreshedPlatforms.add(attempt.platform);
+          return true;
+        });
+        for (const attempt of pending) {
+          if (attempt.zernio_connection_id) {
+            await request(location.id, "refresh_connection", { connection_id: attempt.zernio_connection_id });
+          }
+        }
+        if (pending.length) result = await request(location.id, "list_channels");
+      }
       current.channels = result.channels || [];
       current.attempts = result.attempts || [];
     } catch (error) {
@@ -67,11 +85,18 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
     if (loadedRestaurantId !== state.restaurantId) {
       locationsById.clear();
       loadedRestaurantId = state.restaurantId;
+      view = "overview";
+      selectedLocationId = "";
     } else {
       for (const id of locationsById.keys()) if (!activeIds.has(id)) locationsById.delete(id);
     }
-    if (!state.restaurantId || !(state.restaurantNeeds || []).includes("crm") || !isAdmin()) return;
-    await Promise.all(activeLocations.map((location) => loadLocation(location, { quiet: true })));
+    if (view === "location" && !activeIds.has(selectedLocationId)) {
+      view = "locations";
+      selectedLocationId = "";
+    }
+    if (!state.restaurantId || !(state.restaurantNeeds || []).includes("crm") || !isAdmin() || view !== "location") return;
+    const selectedLocation = activeLocations.find((location) => location.id === selectedLocationId);
+    if (selectedLocation) await loadLocation(selectedLocation, { quiet: true, refreshPending: true });
   }
   function attemptFor(current, platform) {
     return current.attempts.find((attempt) => attempt.platform === platform);
@@ -108,19 +133,25 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
     const attempt = attemptFor(current, platform);
     return `<article class="crm-zernio-platform"><div class="crm-zernio-platform-head"><div><strong>${label}</strong><span class="crm-zernio-status">${e(connectionStatus(accounts, attempt))}</span></div><button class="btn secondary" type="button" data-crm-settings-connect="${platform}" data-crm-settings-location="${e(location.id)}" ${connectionStarting || current.loading ? "disabled" : ""}>${accounts.length ? "Conectar otra" : "Conectar"}</button></div>${accounts.map((account) => renderAccount(account, location)).join("") || `<p class="meta">${attempt?.error_code ? `Detalle: ${e(attempt.error_code)}` : "Todavía no hay una cuenta conectada en esta sede."}</p>`}${platform === "tiktok" ? '<p class="meta">Para habilitar la bandeja, usa una cuenta Business, permite mensajes directos y confirma que llegó un mensaje de prueba.</p>' : ""}</article>`;
   }
-  function renderLocation(location) {
+  function renderLocationConfig(location) {
     const current = locationState(location.id);
-    return `<section class="crm-zernio-location"><div class="crm-zernio-location-head"><div><h3>${e(location.name)}</h3><span class="meta">${current.channels.length} cuenta(s) conectada(s)</span></div><button class="btn secondary" type="button" data-crm-settings-refresh="${e(location.id)}" ${current.loading ? "disabled" : ""}>${current.loading ? "Actualizando…" : "Actualizar estado"}</button></div>${current.error ? `<p class="crm-zernio-error" role="alert">${e(current.error)}</p>` : ""}${current.oauthUrl ? `<p class="crm-social-pending">El navegador bloqueó la ventana emergente. <a href="${e(current.oauthUrl)}" target="_blank" rel="noopener noreferrer">Abrir autorización de Zernio</a></p>` : ""}<div class="crm-zernio-platforms">${platforms.map((platform) => renderPlatform(location, current, platform)).join("")}</div></section>`;
+    return `<div class="crm-zernio-detail-head"><button class="btn secondary" type="button" data-crm-settings-back-locations>Volver a sedes</button><div><h3>${e(location.name)}</h3><span class="meta">Redes sociales y canales de venta de esta sede.</span></div></div>${current.error ? `<p class="crm-zernio-error" role="alert">${e(current.error)}</p>` : ""}${current.oauthUrl ? `<p class="crm-social-pending">La ventana de autorización no se abrió. <a href="${e(current.oauthUrl)}" target="_blank" rel="noopener noreferrer">Continuar con Zernio</a></p>` : ""}${current.loading ? '<p class="meta">Cargando las conexiones de esta sede…</p>' : ""}<div class="crm-zernio-platforms">${platforms.map((platform) => renderPlatform(location, current, platform)).join("")}</div><p class="crm-social-note">Las cuentas estarán disponibles en Chats cuando Zernio confirme el acceso a la bandeja y los permisos de mensajería. Las credenciales de Zernio permanecen en el servidor.</p>`;
   }
   function render() {
-    if (!(state.restaurantNeeds || []).includes("crm")) {
-      return `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">CRM</div><div class="meta">Conexión de redes sociales mediante Zernio.</div></div></div><p class="meta">Activa CRM en la sección General para configurar las redes sociales de tus sedes.</p></section>`;
-    }
-    if (!isAdmin()) {
-      return `<section class="panel settings-panel"><div class="panel-head"><div><div class="panel-title">CRM</div><div class="meta">Conexión de redes sociales mediante Zernio.</div></div></div><p class="meta">Solo un administrador puede conectar redes y asignarlas a las sedes.</p></section>`;
-    }
+    const crmEnabled = (state.restaurantNeeds || []).includes("crm");
+    const canManage = crmEnabled && isAdmin();
     const locations = getLocations() || [];
-    return `<section class="panel settings-panel crm-zernio-settings"><div class="panel-head"><div><div class="panel-title">CRM · Redes sociales</div><div class="meta">Conecta las cuentas y asígnalas a la sede que atenderá sus mensajes. La autorización se realiza en Zernio y en la plataforma social.</div></div></div>${locations.length ? locations.map(renderLocation).join("") : '<p class="meta">Este restaurante no tiene sedes activas para configurar.</p>'}<p class="crm-social-note">Las cuentas solo aparecen en Chats cuando Zernio confirma el acceso a la bandeja y los permisos de mensajería. Las credenciales de Zernio permanecen en el servidor; no compartas contraseñas de redes sociales con el restaurante.</p></section>`;
+    const header = (title, backAction = "") => `<div class="crm-zernio-section-head">${backAction}<div><div class="panel-title">${title}</div></div></div>`;
+    if (view === "overview" || !canManage) {
+      const helper = !crmEnabled ? "Activa CRM en General para administrar las conexiones." : !isAdmin() ? "Solo un administrador puede administrar las conexiones." : "";
+      return `<section class="panel settings-panel crm-zernio-settings"><div class="crm-zernio-hub-card"><div><div class="panel-title">Conexiones de Redes sociales y canales de venta</div>${helper ? `<span class="meta">${helper}</span>` : ""}</div><button class="btn secondary" type="button" data-crm-settings-open-locations ${canManage ? "" : "disabled"}>Administrar</button></div></section>`;
+    }
+    if (view === "locations") {
+      return `<section class="panel settings-panel crm-zernio-settings">${header("Conexiones de redes sociales y canales de venta", '<button class="btn secondary" type="button" data-crm-settings-back-overview>Volver</button>')}${locations.length ? `<div class="crm-zernio-location-list">${locations.map((location) => `<article class="crm-zernio-location-card"><div><h3>${e(location.name)}</h3><span class="meta">Configura las cuentas y permisos de esta sede.</span></div><button class="btn secondary" type="button" data-crm-settings-manage-location="${e(location.id)}">Administrar</button></article>`).join("")}</div>` : '<p class="meta">Este restaurante no tiene sedes activas para configurar.</p>'}</section>`;
+    }
+    const location = locations.find((item) => item.id === selectedLocationId);
+    if (!location) return `<section class="panel settings-panel crm-zernio-settings">${header("Conexiones de redes sociales y canales de venta", '<button class="btn secondary" type="button" data-crm-settings-back-overview>Volver</button>')}<p class="meta">Selecciona una sede activa para administrar sus conexiones.</p></section>`;
+    return `<section class="panel settings-panel crm-zernio-settings">${header("Redes sociales y canales de venta")}${renderLocationConfig(location)}</section>`;
   }
   async function startConnection(locationId, platform) {
     if (connectionStarting) return;
@@ -133,13 +164,13 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
     refresh();
     let popup = null;
     try {
-      popup = window.open("about:blank", "zernio-social-auth", "popup,width=650,height=760");
+      popup = window.open("about:blank", `zernio-social-auth-${locationId}-${platform}`, "popup,width=650,height=760");
       const redirect_url = platform === "whatsapp" ? `${window.location.origin}${window.location.pathname}` : undefined;
       const result = await request(locationId, "start_connection", { platform, redirect_url });
       if (!result.auth_url) {
         popup?.close();
         await loadLocation(location, { quiet: true });
-        toast("Cuenta conectada; se actualizó su estado.");
+        toast("Conexión completada.");
         return;
       }
       const authUrl = secureAuthUrl(result.auth_url);
@@ -159,7 +190,7 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
   }
   async function watchConnection(location, connectionId, popup) {
     let lastError = "";
-    for (let attempt = 0; attempt < 36; attempt += 1) {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 5000));
       try {
         const result = await request(location.id, "refresh_connection", { connection_id: connectionId });
@@ -169,7 +200,7 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
           const current = locationState(location.id);
           current.oauthUrl = "";
           await loadLocation(location, { quiet: true });
-          toast("Conexión finalizada. Revisa la sede asignada a la cuenta.");
+          toast("Conexión completada.");
           refresh();
           return;
         }
@@ -195,7 +226,7 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
       }
     }
     const current = locationState(location.id);
-    const errorMessage = lastError || "La conexión sigue pendiente. Actualiza el estado cuando termines la autorización.";
+    const errorMessage = lastError || "La autorización sigue pendiente. Mantén abierta la ventana de la plataforma social hasta finalizar.";
     await loadLocation(location, { quiet: true });
     current.error = errorMessage;
     refresh();
@@ -204,7 +235,8 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
     try {
       await request(sourceLocationId, "assign_account", { account_id: accountId, target_location_id: targetLocationId });
       toast("Cuenta asignada a la sede.");
-      await load();
+      const location = (getLocations() || []).find((item) => item.id === sourceLocationId);
+      if (location) await loadLocation(location, { quiet: true });
       refresh();
     } catch (error) {
       const current = locationState(sourceLocationId);
@@ -213,12 +245,31 @@ export default function createCrmSocialSettings({ supabase, state, esc, toast, r
     }
   }
   function bind() {
+    document.querySelector("[data-crm-settings-open-locations]")?.addEventListener("click", () => {
+      if (!isAdmin() || !(state.restaurantNeeds || []).includes("crm")) return;
+      view = "locations";
+      refresh();
+    });
+    document.querySelector("[data-crm-settings-back-overview]")?.addEventListener("click", () => {
+      view = "overview";
+      selectedLocationId = "";
+      refresh();
+    });
+    document.querySelectorAll("[data-crm-settings-manage-location]").forEach((button) => button.addEventListener("click", () => {
+      if (!isAdmin()) return;
+      const location = (getLocations() || []).find((item) => item.id === button.dataset.crmSettingsManageLocation);
+      if (!location) return;
+      selectedLocationId = location.id;
+      view = "location";
+      void loadLocation(location, { refreshPending: true });
+    }));
+    document.querySelector("[data-crm-settings-back-locations]")?.addEventListener("click", () => {
+      view = "locations";
+      selectedLocationId = "";
+      refresh();
+    });
     document.querySelectorAll("[data-crm-settings-connect]").forEach((button) => button.addEventListener("click", () => {
       void startConnection(button.dataset.crmSettingsLocation, button.dataset.crmSettingsConnect);
-    }));
-    document.querySelectorAll("[data-crm-settings-refresh]").forEach((button) => button.addEventListener("click", () => {
-      const location = (getLocations() || []).find((item) => item.id === button.dataset.crmSettingsRefresh);
-      if (location) void loadLocation(location, { sync: true });
     }));
     document.querySelectorAll("[data-crm-settings-account-location]").forEach((select) => select.addEventListener("change", () => {
       void assignAccount(select.dataset.crmSettingsSource, select.dataset.crmSettingsAccountLocation, select.value);
