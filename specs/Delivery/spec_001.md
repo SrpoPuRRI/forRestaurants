@@ -33,6 +33,14 @@ Registrar manualmente una Task desde redes sociales no depende de que CRM esté 
 - CRM puede consultar esta lista y convertir manualmente a una persona en cliente persistente. La conversión conserva los vínculos de sus Tasks y reservas con el nuevo cliente.
 - Los datos de contacto se limitan a lo requerido para operar la Task o reserva. Consentimiento, retención detallada y canales de marketing se definen en la especificación de CRM.
 
+## Identificación desde notas de pedidos
+
+La detección de DNI se limita a la nota de Flujo de pedidos y a `delivery_tasks.order_note` (la nota de la tarea de Delivery). No se busca el marcador en otras notas, direcciones ni módulos. No requiere CRM ni crea o actualiza perfiles de clientes.
+
+El formato es `...` seguido inmediatamente por ocho dígitos ASCII consecutivos. Más de una coincidencia válida se rechaza como ambigua. El DNI detectado no prueba identidad ni inscripción tributaria. El servidor calcula el RUC con el módulo 11 descrito en [Flujo de pedidos](../Flujo%20de%20pedidos/spec_001.md); no confirma el estado del RUC ante SUNAT.
+
+`delivery_tasks.customer_dni` y `customer_ruc` son snapshots nullable de la Task, independientes de los datos del cliente efímero. El marcador se retira de `delivery_tasks.order_note`. Al cobrar el pedido POS enlazado, el servidor incorpora el DNI/RUC de la Task al snapshot del pedido si la nota POS no tiene un DNI; si ambos tienen el mismo DNI se conserva una sola vez; si son distintos, el pago se bloquea para que el cajero corrija el conflicto. No se sincronizan los textos de notas ni se crea un vínculo con CRM.
+
 ## Estados de la Task
 
 La Task tiene estado propio, independiente del estado del pedido:
@@ -72,7 +80,7 @@ No se incluyen integración de proveedor, cálculo/cobertura de tarifa, distanci
 
 ## Implementación local y pendientes
 
-La migración `202612240019_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La interfaz local permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
+La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La interfaz local permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
 
 Quedan pendientes aplicar la migración al entorno destino, conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto.
 
@@ -85,6 +93,6 @@ Quedan pendientes aplicar la migración al entorno destino, conectar las reserva
 
 ## Dirección de entrega
 
-La tarjeta de dirección permite buscar con Geoapify, elegir un resultado y ajustar el punto en el mapa. Las referencias se guardan junto a la dirección y la ubicación seleccionada. Las tareas existentes con referencias de texto siguen siendo legibles.
+La tarjeta de dirección permite buscar con Geoapify, elegir un resultado y ajustar el punto en el mapa. También requiere un nombre legible para la dirección (por ejemplo, «Casa» o «Trabajo»). Delivery guarda la etiqueta, dirección, referencias, coordenadas y el identificador de Geoapify en `customer_addresses`, enlazada al cliente efímero y a la tarea creada. Al convertir el cliente efímero en ficha CRM, sus direcciones se transfieren a esa ficha. La tarea conserva sus propios valores históricos para que los registros anteriores sigan siendo legibles.
 
 El despliegue necesita una clave de navegador de Geoapify en `geoapify-config.js` o en `BNW_GEOAPIFY_API_KEY` antes de cargar la aplicación. Sin servicio disponible se informa al usuario y se permite ingresar una dirección y referencias manualmente, sin coordenadas.

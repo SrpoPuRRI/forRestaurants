@@ -65,6 +65,10 @@ export default function createOrderFlow({
   };
   const tenthSolValidationMessage =
     "Las finanzas se manejan con saltos de almenos 10 céntimos, ingrese un monto válido.";
+  const stripCustomerDniMarker = (value) => String(value ?? "")
+    .replace(/[.]{3}[0-9]{8}([^0-9]|$)/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
   const isTenthSol = (value) => {
     const text = String(value ?? "").trim().replace(",", ".");
     if (!/^\d+(?:\.\d*)?$/.test(text)) return false;
@@ -83,6 +87,9 @@ export default function createOrderFlow({
   };
   function explainOrderOperationError(error) {
     const message = String(error?.message || error || "");
+    if (message.includes("customer_document_note_ambiguous")) return "La nota contiene más de un DNI. Deja un solo marcador ... seguido por ocho dígitos.";
+    if (message.includes("delivery_customer_document_conflict")) return "El DNI indicado en la nota de Delivery no coincide con el de la nota del pedido. Corrige uno antes de cobrar.";
+    if (message.includes("delivery_customer_document_note_invalid")) return "La nota del pedido contiene un marcador de DNI no válido. Corrígelo o quítalo antes de cobrar.";
     if (message.includes("cash_session_closed")) return cashClosedMessage();
     if (message.includes("order_location_no_running_shift")) return "No hay un turno corriendo en esa sede. Elige una sede con un turno activo.";
     if (message.includes("cash_manual_method_unavailable_at_location")) return "Ese método de pago no está habilitado para esta sede. Actualiza la configuración e inténtalo otra vez.";
@@ -1377,6 +1384,10 @@ export default function createOrderFlow({
     const d = document.createElement("dialog");
     d.className = "password-dialog notes-dialog";
     d.innerHTML = `<form method="dialog"><div class="notes-dialog-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.75h7l4 4v12.5H7a2 2 0 0 1-2-2v-12.5a2 2 0 0 1 2-2Z"/><path d="M14 4v4h4M8.5 12h7M8.5 15.5h7"/></svg><div><div class="panel-title">Notas del pedido</div><div class="meta">Visible para el equipo que comparte este pedido</div></div></div><label class="dialog-label" for="order-note-input">Nota<textarea id="order-note-input" name="note" maxlength="1000" placeholder="Escribe aquí las indicaciones…">${esc(order.note || "")}</textarea></label><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cancel-notes>Cancelar</button><button type="submit" class="btn primary" data-save-notes>Guardar nota</button></div></form>`;
+    const noteHint = document.createElement("p");
+    noteHint.className = "meta";
+    noteHint.textContent = "Si el cliente solicita RUC en su comprobante, agrega ... seguido inmediatamente por los 8 dígitos de su DNI. El DNI no se imprimirá; se calculará el RUC.";
+    d.querySelector(".dialog-label").after(noteHint);
     d.querySelector("[data-cancel-notes]").onclick = () => d.close();
     d.querySelector("form").onsubmit = async (event) => {
       event.preventDefault();
@@ -2018,14 +2029,25 @@ export default function createOrderFlow({
     if (!eventKey) throw new Error("printTicket requiere un tipo de evento.");
     if (!supabase) throw new Error("No hay conexión con la base de datos.");
     payload.occurred_at ||= new Date().toISOString();
+    payload.note = stripCustomerDniMarker(payload.note);
+    for (const key of ["order", "open_order", "paid_order"]) {
+      if (payload[key]?.note) payload[key].note = stripCustomerDniMarker(payload[key].note);
+    }
     try {
       if (payload.order_id && ["paid_order_created", "payment_corrected", "manual_reprint"].includes(eventKey)) {
-        const [{ data: order, error: orderError }, { data: items, error: itemsError }] = await Promise.all([
+        const [
+          { data: order, error: orderError },
+          { data: items, error: itemsError },
+          { data: customerDocument, error: customerDocumentError },
+        ] = await Promise.all([
           supabase.from("orders").select("*").eq("id", payload.order_id).single(),
           supabase.from("order_items").select("*").eq("order_id", payload.order_id).order("created_at"),
+          supabase.from("order_customer_documents").select("customer_ruc")
+            .eq("order_id", payload.order_id).maybeSingle(),
         ]);
         if (orderError) throw orderError;
         if (itemsError) throw itemsError;
+        if (customerDocumentError) throw customerDocumentError;
         const itemIds = (items || []).map((item) => item.id);
         let addons = [];
         if (itemIds.length) {
@@ -2046,6 +2068,7 @@ export default function createOrderFlow({
           operator: order.operator_name_snapshot, note: order.note, status: order.status,
           total: order.total, payment_amounts: order.payment_amounts,
           payment_method_keys: order.payment_method_keys,
+          customer_ruc: customerDocument?.customer_ruc || null,
         };
         payload.items = (items || []).map((item) => ({
           name: item.product_name_snapshot, variant: item.variant_name_snapshot,

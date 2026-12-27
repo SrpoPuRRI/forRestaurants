@@ -801,12 +801,13 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
   });
   const TICKET_SECTION_ORDER = Object.freeze([
     "brand", "header", "event_title", "location", "order_datetime", "operator",
-    "table", "status", "establishment_ruc", "note", "items", "payment_breakdown", "total", "footer",
+    "table", "status", "establishment_ruc", "customer_ruc", "note", "items", "payment_breakdown", "total", "footer",
   ]);
   const TICKET_SECTION_LABELS = Object.freeze({
     brand: "Identidad de la app", header: "Encabezado", event_title: "Título del pedido",
     location: "Sede", order_datetime: "Fecha y hora", operator: "Empleado", table: "Mesa",
-    status: "Estado del pedido", establishment_ruc: "RUC del establecimiento", note: "Nota",
+    status: "Estado del pedido", establishment_ruc: "RUC del establecimiento",
+    customer_ruc: "RUC del cliente", note: "Nota",
     items: "Desglose del pedido", payment_breakdown: "Desglose de pago", total: "Total", footer: "Pie del ticket",
   });
 
@@ -1454,7 +1455,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       header: initial.header || { lines: [] }, footer: initial.footer || { lines: [] },
       body: {
         show_location: true, show_operator: true, show_note: true, show_payment_breakdown: true,
-        show_order_datetime: true, show_establishment_ruc: false,
+        show_order_datetime: true, show_establishment_ruc: false, show_customer_ruc: true,
         show_brand: true, show_event_title: true, show_status: true, show_total: true,
         ...(initial.body || {}),
         show_table: (state.restaurantNeeds || []).includes("salon") && (initial.body?.show_table ?? true),
@@ -1484,7 +1485,11 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const optionField = (key, label, defaultLabel, options) => `<label class="settings-field">${label}<select data-layout="${key}"><option value="__default">${defaultLabel} (por defecto)</option>${options.map(([value, text]) => `<option value="${value}" ${Object.hasOwn(initial.layout || {}, key) && format.layout[key] === value ? "selected" : ""}>${text}</option>`).join("")}</select></label>`;
     const body = `<div class="ticket-editor-layout"><div class="ticket-editor-controls"><label class="settings-field">Nombre del formato<input name="name" maxlength="80" required value="${esc(template?.name || "")}" placeholder="Ej. Ticket de venta"></label><label class="settings-field">Ancho del papel<select name="paper_width_mm"><option value="80" ${format.paper_width_mm === 80 ? "selected" : ""}>80 mm</option><option value="58" ${format.paper_width_mm === 58 ? "selected" : ""}>58 mm</option></select></label><label class="settings-field">Encabezado<textarea name="header" rows="3" placeholder="Una línea por renglón">${esc(header)}</textarea></label><label class="settings-field">Pie del ticket<textarea name="footer" rows="3" placeholder="Una línea por renglón">${esc(footer)}</textarea></label><div class="settings-checks ticket-basic-options"><label class="settings-check"><input type="checkbox" data-template-body="show_location" ${format.body.show_location ? "checked" : ""}><span>Mostrar sede</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_operator" ${format.body.show_operator ? "checked" : ""}><span>Mostrar empleado</span></label>${(state.restaurantNeeds || []).includes("salon") ? `<label class="settings-check"><input type="checkbox" data-template-body="show_table" ${format.body.show_table ? "checked" : ""}><span>Mostrar mesa</span></label>` : ""}<label class="settings-check"><input type="checkbox" data-template-body="show_order_datetime" ${format.body.show_order_datetime ? "checked" : ""}><span>Mostrar fecha y hora (dd/mm/yyyy hh:mm:ss)</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_establishment_ruc" ${format.body.show_establishment_ruc ? "checked" : ""}><span>Mostrar RUC del establecimiento (referencia de prueba)</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_note" ${format.body.show_note ? "checked" : ""}><span>Mostrar nota</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_payment_breakdown" ${format.body.show_payment_breakdown ? "checked" : ""}><span>Mostrar desglose de pago</span></label></div><details class="ticket-advanced-options"><summary>Mostrar opciones avanzadas</summary><p class="meta">Los valores en blanco usan el valor predeterminado del formato; se guardan explícitamente en el JSON.</p><div class="ticket-advanced-grid">${numberField("margin_top_mm", "Margen superior", "mm")}${numberField("margin_right_mm", "Margen derecho", "mm")}${numberField("margin_bottom_mm", "Margen inferior", "mm")}${numberField("margin_left_mm", "Margen izquierdo", "mm")}${numberField("min_height_mm", "Altura mínima", "mm")}${numberField("feed_before_mm", "Avance antes de imprimir", "mm")}${numberField("feed_after_mm", "Avance antes del corte", "mm")}${optionField("font_family", "Tipografía", "Tipografía de impresora", [["device", "Tipografía de impresora"], ["sans", "Sans serif rasterizada"], ["serif", "Serif rasterizada"]])}${optionField("font_size_pt", "Tamaño de texto", "12 pt", [["10", "10 pt"], ["12", "12 pt"], ["14", "14 pt"], ["16", "16 pt"], ["20", "20 pt"]])}${optionField("line_spacing", "Espaciado de línea", "Normal", [["compact", "Compacto"], ["normal", "Normal"], ["wide", "Amplio"]])}${optionField("density", "Densidad / calidad", "Normal", [["draft", "Borrador"], ["normal", "Normal"], ["high", "Alta"]])}${optionField("text_depth", "Profundidad del texto", "Estándar", [["compact", "Compacta"], ["standard", "Estándar"], ["detailed", "Detallada"]])}${optionField("cut_mode", "Corte al finalizar", "Corte parcial", [["none", "Sin corte"], ["partial", "Parcial"], ["full", "Completo"]])}</div></details></div><section class="ticket-preview-panel"><div class="ticket-preview-head"><div><strong>Vista previa</strong><span class="meta">Los elementos insertados son referencias visuales.</span></div><div class="ticket-add-control"><button type="button" class="ticket-add-button" data-ticket-add aria-label="Agregar elemento">+</button><div class="ticket-add-menu" data-ticket-add-menu hidden><button type="button" data-add-element="image">Agregar imagen</button><button type="button" data-add-element="qr">Agregar QR</button><button type="button" data-add-element="sunat_summary">Agregar valor resumen SUNAT</button></div></div></div><div class="ticket-preview-scroll"><div class="ticket-preview-paper" data-ticket-canvas><div class="ticket-preview-header" data-preview-header>${esc(header || "Nombre del restaurante")}</div><div class="ticket-preview-sample">PEDIDO DE EJEMPLO<br>2 × Producto<br>1 × Bebida<br><br>TOTAL&nbsp;&nbsp;&nbsp; S/ 00.00</div><div class="ticket-preview-footer" data-preview-footer>${esc(footer || "Gracias por su compra")}</div>${format.elements.map((element) => ticketElementMarkup(element, { getBoundingClientRect: () => ({ width: 260, height: 600 }) })).join("")}</div></div></section></div>`;
     const sectionControls = `<details class="ticket-advanced-options ticket-sections-options"><summary>Ajuste de secciones</summary><div class="settings-checks ticket-section-toggles"><label class="settings-check"><input type="checkbox" data-template-body="show_brand" ${format.body.show_brand ? "checked" : ""}><span>Mostrar identidad de la app</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_event_title" ${format.body.show_event_title ? "checked" : ""}><span>Mostrar título del pedido</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_status" ${format.body.show_status ? "checked" : ""}><span>Mostrar estado del pedido</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_total" ${format.body.show_total ? "checked" : ""}><span>Mostrar total</span></label></div><p class="meta">Arrastra las secciones para ordenar el ticket. Los saltos entre secciones y productos usan el espaciado de línea seleccionado.</p><div class="ticket-section-list" data-ticket-section-list></div><label class="settings-field ticket-item-breaks">Saltos de línea entre cada producto<input type="number" min="0" max="5" step="1" data-ticket-item-breaks value="${itemLineBreaks}"></label></details>`;
-    const bodyWithSectionControls = body.replace(
+    const bodyWithCustomerRuc = body.replace(
+      '<label class="settings-check"><input type="checkbox" data-template-body="show_note"',
+      `<label class="settings-check"><input type="checkbox" data-template-body="show_customer_ruc" ${format.body.show_customer_ruc ? "checked" : ""}><span>Mostrar RUC del cliente cuando esté disponible</span></label><label class="settings-check"><input type="checkbox" data-template-body="show_note"`,
+    );
+    const bodyWithSectionControls = bodyWithCustomerRuc.replace(
       `</div><details class="ticket-advanced-options"><summary>Mostrar opciones avanzadas</summary>`,
       `</div>${sectionControls}<details class="ticket-advanced-options"><summary>Mostrar opciones avanzadas</summary>`,
     );
@@ -1501,6 +1506,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
       if (enabled("show_status")) active.add("status");
       if (enabled("show_total")) active.add("total");
       if (enabled("show_establishment_ruc")) active.add("establishment_ruc");
+      if (enabled("show_customer_ruc")) active.add("customer_ruc");
       if (enabled("show_note")) active.add("note");
       if (enabled("show_payment_breakdown")) active.add("payment_breakdown");
       if (editor?.querySelector('[name="footer"]')?.value.trim()) active.add("footer");
@@ -1561,6 +1567,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
           layout,
           elements: templateElements,
         };
+        formatPayload.body.show_customer_ruc = dialog.querySelector('[data-template-body="show_customer_ruc"]').checked;
         const { error } = await supabase.from("printing_ticket_templates").upsert({ id: templateId, restaurant_id: state.restaurantId, name, format: formatPayload, is_active: true });
         if (error) throw error;
       } catch (error) {
@@ -1593,7 +1600,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
     const sectionBreakDefault = (key, activeKeys) => {
       const index = activeKeys.indexOf(key);
       const next = activeKeys[index + 1];
-      const orderInfoKeys = ["location", "order_datetime", "operator", "table", "status", "establishment_ruc", "note"];
+      const orderInfoKeys = ["location", "order_datetime", "operator", "table", "status", "establishment_ruc", "customer_ruc", "note"];
       if (next === "items" && orderInfoKeys.includes(key)) return 1;
       if (key === "items" && ["payment_breakdown", "total"].includes(next)) return 1;
       return 0;
@@ -1730,6 +1737,7 @@ export default function createRestaurantSettings({ supabase, state, esc, toast, 
         table: ["Mesa: Mesa 1"],
         status: ["Estado: Correcto"],
         establishment_ruc: ["RUC: 00000000000 (PRUEBA)"],
+        customer_ruc: ["RUC del cliente: 10123456781 (VISTA PREVIA)"],
         note: ["Nota: ejemplo"],
         payment_breakdown: ["Efectivo        S/ 28.00"],
         total: ["TOTAL            S/ 28.00"],

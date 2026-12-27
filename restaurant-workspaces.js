@@ -1,4 +1,4 @@
-import { mountDeliveryAddressEditor, readDeliveryAddressReference, writeDeliveryAddressReference } from "./delivery-address.js?v=20261224-map-cursor-v10";
+import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=20261224-map-cursor-v10";
 import createCrmWorkspace from "./crm-workspace.js?v=20261226-crm-design-v1";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
@@ -310,7 +310,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   function openDeliveryTaskDialog() {
     if (!canOperateDelivery() || !data.deliveryLocationId) return toast("Selecciona una sede activa para crear la tarea de envío.");
     const locationId = data.deliveryLocationId;
-    const draft = { customer_name: "", customer_phone: "", delivery_address: "", address_reference: "", delivery_map: null, order_note: "", items: [] };
+    const draft = { customer_name: "", customer_phone: "", address_name: "", delivery_address: "", address_reference: "", delivery_map: null, order_note: "", items: [] };
     const dialog = document.createElement("dialog");
     dialog.className = "password-dialog delivery-dialog delivery-cards-dialog";
     dialog.innerHTML = `<div class="delivery-cards-form"><div class="panel-title">Nueva tarea de envío</div>
@@ -325,7 +325,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const labels = ["Agregar cliente", "Agregar dirección", "Definir pedido"];
     const complete = () => [
       Boolean(draft.customer_name.trim()),
-      Boolean(draft.delivery_address.trim()),
+      Boolean(draft.address_name.trim() && draft.delivery_address.trim()),
       draft.items.length > 0 && draft.items.every((item) => Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 15)
         && draft.items.reduce((sum, item) => sum + item.quantity, 0) <= 35
     ];
@@ -333,7 +333,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const done = complete();
       const summaries = [
         draft.customer_name,
-        draft.delivery_address,
+        draft.address_name ? draft.address_name + ": " + draft.delivery_address : draft.delivery_address,
         draft.items.length ? draft.items.reduce((sum,item) => sum + item.quantity,0) + " unidades" : ""
       ];
       cards.innerHTML = labels.map((label,index) => `<button type="button" class="delivery-config-card ${done[index] ? "is-complete" : ""}" data-config-card="${index}">
@@ -355,6 +355,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           <div class="delivery-address-results" data-address-results hidden></div>
           <div class="delivery-map-frame"><div class="delivery-map" data-address-map></div><svg class="delivery-map-pin" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 1a11 11 0 0 0-11 11c0 8 11 19 11 19s11-11 11-19A11 11 0 0 0 12 1Z" fill="#c63d42" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="4" fill="#fff"/></svg></div>
           <span class="meta" data-address-notice role="status"></span>
+          <label class="dialog-label">Nombre de la dirección<input name="address_name" maxlength="80" placeholder="Casa, trabajo, etc." value="${escText(draft.address_name)}"></label>
           <label class="dialog-label">Dirección de entrega<input data-address-text maxlength="300" placeholder="Calle y número"></label>
           <label class="dialog-label">Referencias<textarea data-address-reference maxlength="500" rows="3" placeholder="Piso, departamento, color de fachada o indicaciones para llegar"></textarea></label>
         </section>` : ""}
@@ -373,7 +374,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const sync = () => {
         const values = new FormData(form);
         submit.disabled = index === 0 ? !String(values.get("customer_name") || "").trim()
-          : index === 1 ? !addressEditor.isValid() : !items.size;
+          : index === 1 ? !addressEditor.isValid() || !String(new FormData(form).get("address_name") || "").trim() : !items.size;
       };
       if (index === 2) {
         const note = form.querySelector("[data-order-note]");
@@ -382,6 +383,10 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           const popup = document.createElement("dialog");
           popup.className = "password-dialog delivery-dialog";
           popup.innerHTML = '<form class="delivery-task-form"><div class="panel-title">Nota de pedido</div><label class="dialog-label">Indicaciones<textarea maxlength="1000" rows="5"></textarea></label><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button class="btn primary">Guardar</button></div></form>';
+          const noteHint = document.createElement("p");
+          noteHint.className = "meta";
+          noteHint.textContent = "Si el cliente solicita RUC en su comprobante, agrega ... seguido inmediatamente por los 8 dígitos de su DNI. El DNI no se imprimirá; se calculará el RUC.";
+          popup.querySelector(".dialog-label").after(noteHint);
           document.body.append(popup); popup.showModal();
           popup.querySelector("textarea").value = note.value;
           popup.querySelector("[data-close]").onclick = () => popup.close();
@@ -430,7 +435,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
         event.preventDefault(); sync();
         if (submit.disabled) return;
         const values = new FormData(form);
-        for (const key of ["customer_name","customer_phone","delivery_address","address_reference","order_note"])
+        for (const key of ["customer_name","customer_phone","address_name","delivery_address","address_reference","order_note"])
           if (values.has(key)) draft[key] = String(values.get(key) || "").trim();
         if (addressEditor) {
           const value = addressEditor.value();
@@ -448,16 +453,20 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       if (!complete().every(Boolean) || save.disabled) return;
       saving = true; save.disabled = true; errorBox.textContent = "";
       try {
-        const { error } = await supabase.rpc("delivery_create_manual_task", {
+        const { error } = await supabase.rpc("delivery_create_manual_task_with_address", {
           p_location_id: locationId, p_customer_name: draft.customer_name, p_customer_phone: draft.customer_phone,
-          p_delivery_address: draft.delivery_address, p_address_reference: writeDeliveryAddressReference(draft.address_reference, draft.delivery_map),
-          p_expected_order: draft.items, p_order_note: draft.order_note
+          p_delivery_address: draft.delivery_address, p_address_reference: draft.address_reference,
+          p_expected_order: draft.items, p_order_note: draft.order_note, p_address_name: draft.address_name,
+          p_latitude: draft.delivery_map?.lat ?? null, p_longitude: draft.delivery_map?.lng ?? null,
+          p_geoapify_place_id: draft.delivery_map?.placeId || ""
         });
         if (error) throw error;
         dialog.close(); toast("Tarea de envío creada."); await loadDelivery();
       } catch (error) {
         saving = false;
-        errorBox.textContent = "No se pudo crear la tarea de envío. Revisa los datos e inténtalo de nuevo.";
+        errorBox.textContent = String(error?.message || "").includes("customer_document_note_ambiguous")
+          ? "La nota contiene más de un DNI. Deja un solo marcador ... seguido por ocho dígitos."
+          : "No se pudo crear la tarea de envío. Revisa los datos e inténtalo de nuevo.";
         save.disabled = !complete().every(Boolean);
       }
     };
@@ -960,7 +969,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const { error } = await supabase.rpc("workspace_enqueue_order", {
       p_destination: destination, p_source_order_id: order.id, p_source_order_kind: order.kind,
       p_location_id: order.location_id || null, p_table_id: state.orderTableId || null, p_table_label: order.table_label || null,
-      p_order_note: order.note || "", p_items: order.items || [], p_open_order_id: order.source_open_order_id || null,
+      p_order_note: String(order.note || "").replace(/[.]{3}[0-9]{8}([^0-9]|$)/g, "$1").replace(/[ \t]{2,}/g, " ").trim(),
+      p_items: order.items || [], p_open_order_id: order.source_open_order_id || null,
     });
     if (error) toast("El pedido se guardó, pero no pudo entrar a la cola: " + (error.message || "error"));
     return !error;
