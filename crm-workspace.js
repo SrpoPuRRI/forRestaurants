@@ -260,11 +260,8 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
       '<input name="'+key+'" type="'+type+'" value="'+e(c[key])+'" '+(key==="full_name"?"required":"")+'></label>';
     const history = visits(id);
     const orderLabel = (o) => date(o.paid_at)+' · S/ '+Number(o.total).toFixed(2);
-    const selectedLocation = locations.find((item) => item.id === currentLocationId());
     const content = field("full_name","Nombre")+field("phone","Teléfono")+
-      (id
-        ? '<p class="meta">Sede: '+e(locations.find((item)=>item.id===c.location_id)?.name || "Sede asignada")+'</p>'
-        : '<p class="meta">Sede: '+e(selectedLocation?.name || "Sede seleccionada")+'</p>')+
+      (id ? '<p class="meta">Sede: '+e(locations.find((item)=>item.id===c.location_id)?.name || "Sede asignada")+'</p>' : '')+
       '<label class="dialog-label crm-customer-consent"><span><input type="checkbox" name="is_able_to_campaigns" '+(c.is_able_to_campaigns===true?"checked":"")+'>Aceptó participar de campañas publicitarias</span></label>'+
       (id && addresses.filter((address)=>address.crm_customer_id===id).length
         ? '<div class="dialog-label"><strong>Direcciones guardadas</strong>'+addresses.filter((address)=>address.crm_customer_id===id).map((address)=>
@@ -272,9 +269,9 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
           (address.reference?'<br>Referencia: '+e(address.reference):'')+
           (address.latitude!==null&&address.longitude!==null?'<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query='+encodeURIComponent(address.latitude+','+address.longitude)+'">Ver ubicación</a>':'')+'</p>'
         ).join("")+'</div>' : '')+
-      '<p class="meta">'+history.length+' visitas · S/ '+history.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p>'+
-      (history.length ? '<p class="meta">Última visita: '+date(history[0].paid_at)+'</p>'+
-        history.map((o)=>'<p class="meta">Pedido asociado · '+orderLabel(o)+'</p>').join("") : "");
+      (id ? '<p class="meta">'+history.length+' visitas · S/ '+history.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p>'+
+        (history.length ? '<p class="meta">Última visita: '+date(history[0].paid_at)+'</p>'+
+          history.map((o)=>'<p class="meta">Pedido asociado · '+orderLabel(o)+'</p>').join("") : '') : '');
     dialog(id?"Ficha de cliente":"Nuevo cliente", content, async (f) => {
       const obj = {
         full_name: String(f.get("full_name") || "").trim(),
