@@ -3356,8 +3356,16 @@ body.connection-blocked{overflow:hidden}
 .crm-zernio-hub-card,.crm-zernio-location-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 2%,var(--white))}
 .crm-zernio-hub-card{min-height:76px}
 .crm-zernio-hub-card>div,.crm-zernio-location-card>div{display:grid;gap:5px;min-width:0}
-.crm-zernio-section-head,.crm-zernio-detail-head{display:flex;align-items:center;gap:14px;margin-bottom:16px}
-.crm-zernio-section-head .btn,.crm-zernio-detail-head .btn{flex:none}
+.crm-zernio-detail-head{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.crm-zernio-dialog{position:fixed;inset:0;margin:auto;width:min(940px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:min(88vh,900px);padding:0;overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 26px 100px #0008;z-index:10000}
+.crm-zernio-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.crm-zernio-dialog::backdrop{background:rgb(18 18 18 / 62%);backdrop-filter:blur(4px)}
+.crm-zernio-dialog-head{display:flex;align-items:center;gap:14px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.crm-zernio-dialog-head .btn{flex:none}
+.crm-zernio-dialog-head h2{margin:0;font-size:17px;line-height:1.35;letter-spacing:-.02em}
+.crm-zernio-dialog-body{min-height:0;overflow:auto;padding:18px 20px}
+.crm-zernio-dialog-actions{display:flex;justify-content:flex-end;gap:9px;padding:13px 20px;border-top:1px solid var(--line);background:var(--white)}
+.crm-zernio-dialog-actions .btn{min-width:92px}
 .crm-zernio-location-list{display:grid;gap:10px}
 .crm-zernio-location-card h3,.crm-zernio-detail-head h3{margin:0;font-size:16px}
 .crm-zernio-detail-head>div{display:grid;gap:4px}
@@ -3370,7 +3378,7 @@ body.connection-blocked{overflow:hidden}
 .crm-zernio-account .dialog-label{max-width:180px;font-size:11px}
 .crm-zernio-error{margin:0;color:var(--danger,#a52b23);font-size:13px}
 .crm-zernio-settings .crm-social-note{margin:14px 0 0}
-@media(max-width:700px){.crm-zernio-platforms{grid-template-columns:1fr}.crm-zernio-account,.crm-zernio-hub-card,.crm-zernio-location-card{align-items:flex-start;flex-direction:column}.crm-zernio-account .dialog-label{max-width:none;width:100%}}
+@media(max-width:700px){.crm-zernio-platforms{grid-template-columns:1fr}.crm-zernio-account,.crm-zernio-hub-card,.crm-zernio-location-card{align-items:flex-start;flex-direction:column}.crm-zernio-account .dialog-label{max-width:none;width:100%}.crm-zernio-dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:calc(100vh - 20px);border-radius:14px}.crm-zernio-dialog-head,.crm-zernio-dialog-body{padding-right:14px;padding-left:14px}.crm-zernio-dialog-head{align-items:flex-start;flex-direction:column;gap:9px}.crm-zernio-dialog-actions{padding-right:14px;padding-left:14px}}
 .delivery-step-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 10px}
 .delivery-step-card{display:flex;align-items:center;gap:8px;min-height:58px;padding:10px;border:1px solid var(--line);border-radius:11px;background:var(--white);color:var(--muted);text-align:left;font:inherit;font-size:12px}
 .delivery-step-card>span{display:grid;place-items:center;width:24px;height:24px;flex:none;border:1px solid var(--line);border-radius:50%;font-weight:700}
