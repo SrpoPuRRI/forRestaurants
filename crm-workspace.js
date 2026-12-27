@@ -1,5 +1,5 @@
 export default function createCrmWorkspace({ supabase, state, refresh, esc, toast }) {
-  let customers = [], temporary = [], links = [], orders = [], campaigns = [], segments = [], memberships = [], addresses = [], locations = [], socialAccounts = [], connectionAttempts = [], conversations = [], messages = [], selectedConversationId = "", composeDraft = "", pendingSend = null, oauthUrl = "", connectionStarting = "", locationId = "", tab = "customers", query = "", segment = "all", loading = false, socialLoading = false, sendingMessage = false, error = "", socialError = "", loadedFor = "";
+  let customers = [], temporary = [], links = [], orders = [], campaigns = [], segments = [], memberships = [], addresses = [], locations = [], socialAccounts = [], connectionAttempts = [], conversations = [], messages = [], selectedConversationId = "", composeDraft = "", pendingSend = null, oauthUrl = "", connectionStarting = "", locationId = "", face = "management", managementTab = "customers", communicationTab = "inbox", tab = "customers", query = "", segment = "all", loading = false, socialLoading = false, sendingMessage = false, error = "", socialError = "", loadedFor = "";
   const e = (v) => esc(String(v ?? ""));
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
   const currentLocationId = () => locationId || state.locationId || "";
@@ -17,7 +17,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   }
   async function load() {
     if (!supabase || !state.restaurantId || loading) return;
-    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; socialAccounts=[]; connectionAttempts=[]; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; locationId=""; loadedFor=state.restaurantId; }
+    if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; socialAccounts=[]; connectionAttempts=[]; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; locationId=""; face="management"; managementTab="customers"; communicationTab="inbox"; tab="customers"; loadedFor=state.restaurantId; }
     loading=true; error=""; refresh();
     const rid=state.restaurantId;
     const locationResult = await supabase.from("locations").select("id,name")
@@ -286,13 +286,28 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   function render() {
     const rows=customers.filter((c) => (segment === "all" || memberships.some((m) => m.customer_id === c.id && m.segment_id === segment)) &&
       (c.full_name+" "+c.phone).toLowerCase().includes(query.toLowerCase()));
-    const tabs=[["customers","Clientes"],["temporary","Temporales"],["segments","Segmentos"],["campaigns","Campañas"],["inbox","Bandeja"]];
-    if (isAdmin()) tabs.push(["channels","Canales"]);
-    if (!tabs.some(([key])=>key===tab)) tab="customers";
+    const tabs=face==="management"
+      ? [["customers","Clientes"],["temporary","Temporales"],["segments","Segmentos"],["campaigns","Campañas"]]
+      : [["inbox","Chats"]];
+    if (face==="communication"&&isAdmin()) tabs.push(["channels","Canales"]);
+    if (!tabs.some(([key])=>key===tab)) {
+      tab=face==="management"
+        ? (tabs.some(([key])=>key===managementTab)?managementTab:"customers")
+        : (tabs.some(([key])=>key===communicationTab)?communicationTab:"inbox");
+      if (face==="management") managementTab=tab;
+      else communicationTab=tab;
+    }
     const tabCounts={customers:customers.length,temporary:temporary.filter((c)=>!c.crm_customer_id).length,segments:segments.length,campaigns:campaigns.length,inbox:conversations.length,channels:socialAccounts.length};
     const activeCustomers=customers.filter((c)=>visits(c.id).length>0);
     const repeat=activeCustomers.filter((c)=>visits(c.id).length>1).length;
-    const socialTab=tab==="inbox"||tab==="channels";
+    const socialTab=face==="communication";
+    const nextFace=face==="management"?"communication":"management";
+    const faceTitle=face==="management"?"Administración de Clientes":"Comunicación con el Cliente";
+    const faceAction=face==="management"?"Comunicación con el Cliente":"Administración de Clientes";
+    const faceIcon=face==="management"
+      ? '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M7 10h8M7 14h5"/>'
+      : '<circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h2a4.5 4.5 0 0 1 4.5 4.5V20M16 5.2a3 3 0 0 1 0 5.6M17 14h.5a3.5 3.5 0 0 1 3.5 3.5V20"/>';
+    const faceHeader='<header class="crm-face-header"><h1>'+faceTitle+'</h1><button class="circular-on-header crm-face-switch" type="button" data-crm-face-toggle aria-label="Cambiar a '+faceAction+'" title="Cambiar a '+faceAction+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+faceIcon+'</svg></button></header>';
     const kpis='<div class="crm-kpis"><article class="panel"><span class="meta">Clientes en la sede</span><strong>'+customers.length+'</strong></article><article class="panel"><span class="meta">Visitas vinculadas</span><strong>'+links.length+'</strong></article><article class="panel"><span class="meta">Recurrentes entre clientes con visitas</span><strong>'+(activeCustomers.length?Math.round(100*repeat/activeCustomers.length):0)+'%</strong></article></div>';
     let body="";
     if (tab==="customers") body='<div class="crm-toolbar"><input class="search" data-crm-query placeholder="Buscar cliente" value="'+e(query)+'"><select data-crm-segment><option value="all" '+(segment==="all"?"selected":"")+'>Todos los clientes</option>'+segments.map((item) => '<option value="'+e(item.id)+'" '+(segment===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></div>'+
@@ -306,7 +321,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const createAction={customers:["new","＋ Cliente"],segments:["segment","＋ Segmento"],campaigns:["campaign","＋ Borrador"]}[tab];
     const actions=(isAdmin()&&locations.length?'<label class="crm-location-picker">Sede<select data-crm-location aria-label="Sede">'+locations.map((item)=>'<option value="'+e(item.id)+'" '+(item.id===currentLocationId()?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>':'')+
       (createAction&&!socialTab?'<button class="btn primary" data-crm-action="'+createAction[0]+'" '+(!currentLocationId()||(tab==="campaigns"&&!segments.length)?"disabled":"")+'>'+createAction[1]+'</button>':'');
-    return (socialTab?"":kpis)+'<section class="panel crm-panel"><div class="crm-tabbar"><div class="crm-tabs" role="tablist" aria-label="Secciones de CRM">'+tabs.map(([k,v])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" data-crm-tab="'+k+'" class="'+(tab===k?"active":"")+'"><span>'+v+'</span><span class="crm-tab-count">'+tabCounts[k]+'</span></button>').join("")+'</div><div class="crm-tab-actions">'+actions+'</div></div>'+(socialTab&&socialLoading?'<p class="crm-social-loading">Consultando canales…</p>':loading&&!socialTab?'<p>Cargando…</p>':(panelError?'<p class="inline-error" role="alert">'+e(panelError)+'</p>'+(!socialTab?'<button class="btn secondary" data-crm-retry>Reintentar</button>':''):'')+body)+'</section>';
+    return faceHeader+(socialTab?"":kpis)+'<section class="panel crm-panel"><div class="crm-tabbar"><div class="crm-tabs" role="tablist" aria-label="Secciones de CRM">'+tabs.map(([k,v])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" data-crm-tab="'+k+'" class="'+(tab===k?"active":"")+'"><span>'+v+'</span><span class="crm-tab-count">'+tabCounts[k]+'</span></button>').join("")+'</div><div class="crm-tab-actions">'+actions+'</div></div>'+(socialTab&&socialLoading?'<p class="crm-social-loading">Consultando canales…</p>':loading&&!socialTab?'<p>Cargando…</p>':(panelError?'<p class="inline-error" role="alert">'+e(panelError)+'</p>'+(!socialTab?'<button class="btn secondary" data-crm-retry>Reintentar</button>':''):'')+body)+'</section>';
   }
   function dialog(title, content, onSubmit) {
     const d=document.createElement("dialog"); d.className="password-dialog delivery-dialog";
@@ -428,7 +443,24 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
       if (tab==="inbox") void loadConversations();
     });
     document.querySelectorAll("[data-crm-tab]").forEach((b)=>b.onclick=()=>{
-      tab=b.dataset.crmTab; refresh();
+      tab=b.dataset.crmTab;
+      if (face==="management") managementTab=tab;
+      else communicationTab=tab;
+      refresh();
+      if (tab==="channels") void loadSocialChannels();
+      if (tab==="inbox") void loadConversations();
+    });
+    document.querySelector("[data-crm-face-toggle]")?.addEventListener("click",()=>{
+      if (face==="management") {
+        managementTab=tab;
+        face="communication";
+        tab=communicationTab;
+      } else {
+        communicationTab=tab;
+        face="management";
+        tab=managementTab;
+      }
+      refresh();
       if (tab==="channels") void loadSocialChannels();
       if (tab==="inbox") void loadConversations();
     });
