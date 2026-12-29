@@ -210,9 +210,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const faceIcon = face === "management"
       ? '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M7 10h8M7 14h5"/>'
       : '<circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h2a4.5 4.5 0 0 1 4.5 4.5V20M16 5.2a3 3 0 0 1 0 5.6M17 14h.5a3.5 3.5 0 0 1 3.5 3.5V20"/>';
-    return state.page === "crm"
-      ? `<button class="circular-on-header crm-face-switch" type="button" data-crm-face-toggle aria-label="Cambiar a ${faceAction}" title="Cambiar a ${faceAction}"><svg viewBox="0 0 24 24" aria-hidden="true">${faceIcon}</svg></button>`
-      : "";
+    return `<button class="circular-on-header crm-face-switch" type="button" data-crm-face-toggle aria-label="Cambiar a ${faceAction}" title="Cambiar a ${faceAction}"><svg viewBox="0 0 24 24" aria-hidden="true">${faceIcon}</svg></button>`;
   }
   function render() {
     const rows=customers.filter((c) => (segment === "all" || memberships.some((m) => m.customer_id === c.id && m.segment_id === segment)) &&

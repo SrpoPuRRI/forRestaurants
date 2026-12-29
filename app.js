@@ -16,7 +16,7 @@ import createOrderFlow from "./order-flow.js?v=20261224-delivery-roles-v5";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
 import createCashier from "./cashier.js?v=20261224-delivery-roles-v5";
 import createRestaurantSettings from "./restaurant-settings.js?v=crm-modal-save-v1";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=crm-header-face-toggle-v1";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=crm-header-face-toggle-fix-v2";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -1212,7 +1212,7 @@ function shell() {
     shownLabel +
     '</span></div></div><div class="top-right">' +
     (s.page === "account" ? appearance.buttonMarkup() : "") +
-    (["crm", "salon"].includes(s.page) ? workspaces.headerButton() : "") +
+    (s.page === "crm" ? workspaces.crmHeaderButton() : s.page === "salon" ? workspaces.headerButton() : "") +
     (["orders", "cash"].includes(s.page) ? cashier.headerButton() : "") +
     '<button class="btn secondary" id="logout" style="padding:8px 10px;font-size:10px">Salir</button></div></header><div class="content">' +
     page() +
