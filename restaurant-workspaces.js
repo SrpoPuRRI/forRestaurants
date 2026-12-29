@@ -1,5 +1,5 @@
 import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=20261227-saved-address-v1";
-import createCrmWorkspace from "./crm-workspace.js?v=crm-header-face-toggle-v1";
+import createCrmWorkspace from "./crm-workspace.js?v=crm-header-face-toggle-fix-v2";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "" };
@@ -754,7 +754,6 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     return `${data.error ? `<div class="inline-error" role="alert">${escText(data.error)}</div>` : ""}${data.editingMap && mapHasChanges() ? '<div class="salon-unsaved-banner">Cambios del mapa sin guardar</div>' : ""}${data.loading && data.loadedSalonRestaurantId !== state.restaurantId ? '<div class="stats-loading-bar">Actualizando Salón…</div>' : ""}${data.editingMap ? editor : viewer}`;
   }
   function headerButton() {
-    if (state.page === "crm") return crm.headerButton();
     if (state.page !== "salon") return "";
     const selectedLocation = data.locations.find((location) => location.id === data.locationId);
     const locationPicker = isAdmin() && !data.editingMap && data.locations.length > 1 ? `<button class="circular-on-header salon-location-header" id="salon-location-picker" type="button" aria-label="Cambiar sede. Sede actual: ${escText(selectedLocation?.name || "Sede")}" title="Cambiar sede"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.2"/><path d="M4 21h16"/></svg></button>` : "";
@@ -1227,7 +1226,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
 
   function bind() {
-    if (data.page === "crm") crm.bind();
+    if (state.page === "crm") crm.bind();
     document.querySelectorAll("[data-delivery-create]").forEach((button) => button.onclick = openDeliveryTaskDialog);
     document.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, () => loadDelivery()));
     document.querySelectorAll("[data-delivery-movement]").forEach((button) => button.onclick = () => registerDeliveryMovement(state.locationId));
@@ -1287,6 +1286,6 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.querySelectorAll("[data-product-stock]").forEach((b)=>b.onclick=async()=>{const {error}=await supabase.rpc("set_catalog_stock_availability",{p_entity:"product",p_entity_id:b.dataset.productStock,p_is_available:false});if(error)toast(error.message||"No se pudo marcar fuera de stock.");else{toast("Producto marcado fuera de stock.");await refreshCatalog?.();}});
     document.querySelectorAll("[data-salon-delivered]").forEach((b)=>b.onclick=async()=>{const entry=data.service.find((item)=>item.id===b.dataset.salonDelivered);const {error}=await supabase.rpc("salon_mark_delivered",{p_entry_id:b.dataset.salonDelivered});if(error)toast(error.message);else{if(entry&&has("printing_systems"))await printTicket?.({type:"salon_order_delivered",data:{queue_entry_id:entry.id,source_order_id:entry.source_order_id,source_order_kind:entry.source_order_kind,location_id:entry.location_id,table_label:entry.table_label,note:entry.order_note,items:entry.items}});toast("Pedido marcado como entregado.");await loadSalon();}});
   }
-  return { enter, cleanup, render: renderWorkspace, bind, headerButton, headerLabel, enqueueOrder, cancelOrder, linkOpenOrder, getOpenOrderTable, clearOpenOrderTable, hasOpenOrderQueue, has, state: data };
+  return { enter, cleanup, render: renderWorkspace, bind, headerButton, crmHeaderButton: crm.headerButton, headerLabel, enqueueOrder, cancelOrder, linkOpenOrder, getOpenOrderTable, clearOpenOrderTable, hasOpenOrderQueue, has, state: data };
 }
 
