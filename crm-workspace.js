@@ -205,6 +205,15 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
         '<form class="crm-inbox-compose" data-crm-send><textarea name="message" rows="2" maxlength="4000" placeholder="Escribe una respuesta..." required '+(sendingMessage?"disabled":"")+'>'+e(composeDraft)+'</textarea><button class="btn primary" type="submit" '+(sendingMessage?"disabled":"")+'>'+(sendingMessage?"Enviando…":"Responder")+'</button></form>'
         : '<div class="crm-inbox-empty"><strong>Selecciona una conversación</strong><span class="meta">El historial aparecerá aquí.</span></div>')+'</section></div>';
   }
+  function headerButton() {
+    const faceAction = face === "management" ? "Comunicación con el Cliente" : "Administración de Clientes";
+    const faceIcon = face === "management"
+      ? '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M7 10h8M7 14h5"/>'
+      : '<circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h2a4.5 4.5 0 0 1 4.5 4.5V20M16 5.2a3 3 0 0 1 0 5.6M17 14h.5a3.5 3.5 0 0 1 3.5 3.5V20"/>';
+    return state.page === "crm"
+      ? `<button class="circular-on-header crm-face-switch" type="button" data-crm-face-toggle aria-label="Cambiar a ${faceAction}" title="Cambiar a ${faceAction}"><svg viewBox="0 0 24 24" aria-hidden="true">${faceIcon}</svg></button>`
+      : "";
+  }
   function render() {
     const rows=customers.filter((c) => (segment === "all" || memberships.some((m) => m.customer_id === c.id && m.segment_id === segment)) &&
       (c.full_name+" "+c.phone).toLowerCase().includes(query.toLowerCase()));
@@ -223,13 +232,8 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const activeCustomers=customers.filter((c)=>visits(c.id).length>0);
     const repeat=activeCustomers.filter((c)=>visits(c.id).length>1).length;
     const socialTab=face==="communication";
-    const nextFace=face==="management"?"communication":"management";
     const faceTitle=face==="management"?"Administración de Clientes":"Comunicación con el Cliente";
-    const faceAction=face==="management"?"Comunicación con el Cliente":"Administración de Clientes";
-    const faceIcon=face==="management"
-      ? '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M7 10h8M7 14h5"/>'
-      : '<circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h2a4.5 4.5 0 0 1 4.5 4.5V20M16 5.2a3 3 0 0 1 0 5.6M17 14h.5a3.5 3.5 0 0 1 3.5 3.5V20"/>';
-    const faceHeader='<header class="crm-face-header"><h1>'+faceTitle+'</h1><button class="circular-on-header crm-face-switch" type="button" data-crm-face-toggle aria-label="Cambiar a '+faceAction+'" title="Cambiar a '+faceAction+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+faceIcon+'</svg></button></header>';
+    const faceHeader='<header class="crm-face-header"><h1>'+faceTitle+'</h1></header>';
     const kpis='<div class="crm-kpis"><article class="panel"><span class="meta">Clientes en la sede</span><strong>'+customers.length+'</strong></article><article class="panel"><span class="meta">Visitas vinculadas</span><strong>'+links.length+'</strong></article><article class="panel"><span class="meta">Recurrentes entre clientes con visitas</span><strong>'+(activeCustomers.length?Math.round(100*repeat/activeCustomers.length):0)+'%</strong></article></div>';
     let body="";
     if (tab==="customers") body='<div class="crm-toolbar"><input class="search" data-crm-query placeholder="Buscar cliente" value="'+e(query)+'"><select data-crm-segment><option value="all" '+(segment==="all"?"selected":"")+'>Todos los clientes</option>'+segments.map((item) => '<option value="'+e(item.id)+'" '+(segment===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></div>'+
@@ -377,5 +381,5 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     document.querySelector("[data-crm-send] textarea")?.addEventListener("input",(event)=>{composeDraft=event.target.value;});
     document.querySelector("[data-crm-send]")?.addEventListener("submit",(event)=>{event.preventDefault();void sendSocialMessage(event.currentTarget);});
   }
-  return { load, render, bind };
+  return { load, render, bind, headerButton };
 }
