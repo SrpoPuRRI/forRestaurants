@@ -1,5 +1,5 @@
 import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=20261227-saved-address-v1";
-import createCrmWorkspace from "./crm-workspace.js?v=crm-create-form-clean-v1";
+import createCrmWorkspace from "./crm-workspace.js?v=crm-header-face-toggle-v1";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "" };
@@ -754,6 +754,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     return `${data.error ? `<div class="inline-error" role="alert">${escText(data.error)}</div>` : ""}${data.editingMap && mapHasChanges() ? '<div class="salon-unsaved-banner">Cambios del mapa sin guardar</div>' : ""}${data.loading && data.loadedSalonRestaurantId !== state.restaurantId ? '<div class="stats-loading-bar">Actualizando Salón…</div>' : ""}${data.editingMap ? editor : viewer}`;
   }
   function headerButton() {
+    if (state.page === "crm") return crm.headerButton();
     if (state.page !== "salon") return "";
     const selectedLocation = data.locations.find((location) => location.id === data.locationId);
     const locationPicker = isAdmin() && !data.editingMap && data.locations.length > 1 ? `<button class="circular-on-header salon-location-header" id="salon-location-picker" type="button" aria-label="Cambiar sede. Sede actual: ${escText(selectedLocation?.name || "Sede")}" title="Cambiar sede"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.2"/><path d="M4 21h16"/></svg></button>` : "";
