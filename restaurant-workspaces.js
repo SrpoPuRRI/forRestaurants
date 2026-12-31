@@ -294,10 +294,10 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const statuses = courier
       ? [["ready_for_delivery", "Lista para entregar"], ["in_delivery", "En entrega"]]
       : [["waiting_order", "Esperando pedido"], ["order_linked", "Pedido enlazado"], ["ready_for_delivery", "Lista para entregar"], ["in_delivery", "En entrega"], ["completed", "Completada"], ["cancelled", "Cancelada"]];
-    const columns = statuses.map(([status, label]) => {
+    const rows = statuses.map(([status, label]) => {
       const columnTasks = visibleTasks.filter((task) => task.status === status);
+      if (!columnTasks.length) return "";
       return `<section class="delivery-pipeline-row delivery-row-${status}" data-delivery-status-row="${status}"><header class="delivery-pipeline-row-head"><h2>${label}</h2><span>${columnTasks.length}</span></header><div class="delivery-pipeline-cards">${columnTasks.map((task) => {
-      const { reference, location: deliveryPoint } = readDeliveryAddressReference(task.address_reference);
       const orderStatus = data.deliveryOrderStatuses[task.linked_open_order_id];
       const actions = canOperate && task.status === "waiting_order"
         ? `<button class="btn primary" type="button" data-delivery-link="${escText(task.id)}">Enlazar pedido</button>`
@@ -305,20 +305,50 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           ? `<button class="btn primary" type="button" data-delivery-ready="${escText(task.id)}">Marcar lista para entregar</button>`
           : task.status === "order_linked" && has("kitchen")
             ? '<span class="meta delivery-waiting-kitchen">Esperando que Cocina marque el pedido como preparado</span>' : "";
-      return `<article class="delivery-task-card"><header class="delivery-task-header"><div><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span><h3>${escText(task.customer_name_snapshot)}</h3><span class="meta">${formatTime(task.created_at)} · Registró ${escText(task.created_by_name_snapshot)}</span></div><div class="delivery-task-actions">${actions}
+      return `<article class="delivery-task-card delivery-task-compact"><h3>${escText(task.customer_name_snapshot)}</h3><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span><div class="delivery-task-actions">${actions}
       ${(courier || canOperate) && task.status === "ready_for_delivery" ? `<button class="btn primary" type="button" data-delivery-start="${escText(task.id)}">Iniciar entrega</button>` : ""}
       ${orderStatus === "paid" ? '<span class="delivery-match-badge">Pedido pagado</span>' : ""}
       ${(canOperate || courier) && task.status === "in_delivery" ? `<button class="btn primary" type="button" data-delivery-finish="${escText(task.id)}">Marcar como entregado</button>` : ""}
       ${canOperate && !["completed","cancelled"].includes(task.status) ? `<button class="btn secondary" type="button" data-delivery-cancel="${escText(task.id)}">Cancelar Tarea de Envío</button>` : ""}
-      ${canOperate && task.status === "waiting_order" && !task.linked_open_order_id ? `<button class="btn danger" type="button" data-delivery-delete="${escText(task.id)}">Eliminar tarea</button>` : ""}</div></header>
-      <div class="delivery-task-grid"><div><span class="delivery-field-label">Dirección de entrega</span><p>${escText(task.delivery_address)}${reference ? `<br><span class="meta">Referencia: ${escText(reference)}</span>` : ""}</p>${deliveryPoint ? `<a class="meta" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${deliveryPoint.lat},${deliveryPoint.lng}">Ver ubicación en Google Maps ↗</a>` : ""}${task.customer_phone_snapshot ? `<span class="meta">${escText(task.customer_phone_snapshot)}</span>` : ""}</div><div><span class="delivery-field-label">Orden esperada</span>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<p class="delivery-task-note">${escText(task.order_note)}</p>` : ""}</div></div></article>`;
-      }).join("") || `<p class="delivery-row-empty">Sin tareas en este estado</p>`}</div></section>`;
+      ${canOperate && task.status === "waiting_order" && !task.linked_open_order_id ? `<button class="btn danger" type="button" data-delivery-delete="${escText(task.id)}">Eliminar tarea</button>` : ""}
+      <button type="button" class="btn secondary" data-delivery-details="${escText(task.id)}">Ver detalle</button></div></article>`;
+      }).join("")}</div></section>`;
     }).join("");
     return `<section class="page-head delivery-page-head"><div><div class="eyebrow">Espacio de trabajo</div><h1>Servicio de Delivery</h1></div><div class="delivery-head-actions">
       ${isAdmin() && data.deliveryLocations.length ? `<label class="delivery-location-picker"><span class="meta">Sede</span><select id="delivery-location-select">${data.deliveryLocations.map((location) => `<option value="${escText(location.id)}" ${location.id === data.deliveryLocationId ? "selected" : ""}>${escText(location.name)}</option>`).join("")}</select></label>` : ""}
       ${canOperate && data.deliveryLocationId ? '<button class="btn primary" type="button" data-delivery-create>＋ Crear Tarea de Envío</button>' : ""}
       </div></section>${data.deliveryError ? `<div class="inline-error" role="alert">${escText(data.deliveryError)}</div>` : ""}
-      <section class="delivery-pipeline ${courier ? "is-courier-pipeline" : ""}" aria-label="Pipeline de tareas de envío">${columns}</section>`;
+      <section class="delivery-pipeline ${courier ? "is-courier-pipeline" : ""}" aria-label="Pipeline de tareas de envío">${rows || `<article class="panel delivery-empty"><h2>${courier ? "No hay pedidos listos para entregar" : "No hay tareas de envío"}</h2>${canOperate && data.deliveryLocationId ? '<button class="btn secondary" type="button" data-delivery-create>Crear primera tarea de envío</button>' : ""}</article>`}</section>`;
+  }
+  function openDeliveryTaskDetails(taskId) {
+    const task = data.deliveryTasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog delivery-dialog delivery-details-dialog";
+    const orderStatus = data.deliveryOrderStatuses[task.linked_open_order_id];
+    dialog.innerHTML = `<header class="delivery-details-head"><div><div class="panel-title">Detalle de la tarea de envío</div><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span></div><button type="button" class="dialog-close" data-details-close aria-label="Cerrar">×</button></header>
+      <div class="delivery-details-section"><h3>Cliente</h3><dl><div><dt>Nombre</dt><dd>${escText(task.customer_name_snapshot)}</dd></div><div><dt>Teléfono</dt><dd>${escText(task.customer_phone_snapshot || "Sin teléfono")}</dd></div></dl></div>
+      <div class="delivery-details-section"><h3>Registro</h3><dl><div><dt>Fecha y hora</dt><dd>${escText(formatTime(task.created_at))}</dd></div><div><dt>Registró</dt><dd>${escText(task.created_by_name_snapshot)}</dd></div></dl></div>
+      <div class="delivery-details-section"><h3>Dirección</h3><button type="button" class="btn secondary" data-delivery-address-details="${escText(task.id)}">Ver dirección</button></div>
+      <div class="delivery-details-section"><h3>Pedido esperado</h3>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<p class="delivery-task-note">${escText(task.order_note)}</p>` : ""}</div>
+      ${task.linked_open_order_id ? `<div class="delivery-details-section"><h3>Pedido vinculado</h3><p>Pedido ${escText(task.linked_open_order_id.slice(0, 8))} · ${orderStatus === "paid" ? "Pagado" : orderStatus === "open" ? "Pendiente de pago" : "Estado no disponible"}</p></div>` : ""}`;
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-details-close]").onclick = () => dialog.close();
+    dialog.querySelector("[data-delivery-address-details]").onclick = () => openDeliveryAddress(task.id);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  }
+  function openDeliveryAddress(taskId) {
+    const task = data.deliveryTasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const { reference, location } = readDeliveryAddressReference(task.address_reference);
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog delivery-dialog delivery-address-details-dialog";
+    dialog.innerHTML = `<header class="delivery-details-head"><div><div class="eyebrow">Dirección de entrega</div><h2>${escText(task.customer_name_snapshot)}</h2></div><button type="button" class="dialog-close" data-address-close aria-label="Cerrar">×</button></header><div class="delivery-address-detail">${escText(task.delivery_address)}${reference ? `<p><span class="delivery-field-label">Referencia</span><br>${escText(reference)}</p>` : ""}${location ? `<a class="btn secondary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${location.lat},${location.lng}">Abrir ubicación en Google Maps</a>` : ""}</div>`;
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-address-close]").onclick = () => dialog.close();
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
   }
   function deliveryPaymentLocationId() {
     return isAdmin() ? data.deliveryLocationId : state.locationId;
@@ -1383,6 +1413,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.querySelectorAll("[data-delivery-finish]").forEach((button) => button.onclick = () => closeDeliveryTask(button.dataset.deliveryFinish,false));
     document.querySelectorAll("[data-delivery-cancel]").forEach((button) => button.onclick = () => closeDeliveryTask(button.dataset.deliveryCancel,true));
     document.querySelectorAll("[data-delivery-delete]").forEach((button) => button.onclick = () => void deleteUnlinkedDeliveryTask(button.dataset.deliveryDelete));
+    document.querySelectorAll("[data-delivery-details]").forEach((button) => button.onclick = () => openDeliveryTaskDetails(button.dataset.deliveryDetails));
     document.querySelectorAll("[data-table]").forEach((el)=>el.onclick=()=>{const table=(data.editingMap?mapTables():data.tables).find((item)=>item.id===el.dataset.table);if(!table)return;if(data.editingMap){if(data.editorTool==="table"){toast("Elige una celda libre para agregar una mesa.");return;}data.selectedTableId=table.id;data.editorTool="select";data.cellMenu=null;data.doorMenu=null;refreshView();return;}const floor=data.floors.find((item)=>item.id===table.floor_id);if(table.status==="occupied"){toast("Mesa ocupada. Revisa el pedido desde Flujo de pedidos.");return;}if(hasActiveOrder?.()){toast("Termina, publica o cancela el pedido actual antes de abrir otra mesa.");return;}state.orderTableId=table.id;state.orderTableLabel=data.floors.length>1?`${floor?.name || "Piso"} · Mesa ${table.table_number}`:`Mesa ${table.table_number}`;navigate("orders");});
     document.getElementById("salon-edit-map")?.addEventListener("click",()=>data.editingMap?requestMapExit():startMapEdit());
     document.getElementById("salon-save-map")?.addEventListener("click",saveMapDraft);
