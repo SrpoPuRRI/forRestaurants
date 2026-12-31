@@ -2,7 +2,7 @@ import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./deli
 import createCrmWorkspace from "./crm-workspace.js?v=crm-phone-digits-v2";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
-  const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "", deliveryPaymentDialog: null, deliveryPaymentTimer: null, deliveryPaymentLoading: false, deliveryPaymentRows: [], deliveryPaymentError: "" };
+  const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "", deliveryPaymentDialog: null, deliveryPaymentTimer: null, deliveryPaymentLoading: false, deliveryPaymentRows: [], deliveryPaymentError: "", deliveryRealtimeChannel: null, deliveryRealtimeDebounce: null };
   const needs = () => state.restaurantNeeds || [];
   const has = (need) => needs().includes(need);
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
@@ -206,12 +206,17 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
         data.poll = setInterval(loadKitchen, 7000);
       } else {
         await loadDelivery();
+        startDeliveryRealtime();
         data.poll = setInterval(() => loadDelivery({ silent: true }), 5000);
       }
     }
   }
   function cleanup() {
     clearInterval(data.poll);
+    if (data.deliveryRealtimeChannel) void supabase?.removeChannel(data.deliveryRealtimeChannel);
+    data.deliveryRealtimeChannel = null;
+    clearTimeout(data.deliveryRealtimeDebounce);
+    data.deliveryRealtimeDebounce = null;
     data.layoutObserver?.disconnect();
     data.layoutObserver = null;
     if (data.handleContextEscape) document.removeEventListener("keydown", data.handleContextEscape);
@@ -341,6 +346,23 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       data.deliveryPaymentLoading = false;
       renderDeliveryPayments();
     }
+  }
+  function startDeliveryRealtime() {
+    if (!supabase || data.deliveryRealtimeChannel || !state.restaurantId) return;
+    const restaurantId = state.restaurantId;
+    const refresh = () => {
+      clearTimeout(data.deliveryRealtimeDebounce);
+      data.deliveryRealtimeDebounce = setTimeout(() => {
+        if (data.page !== "delivery" || state.restaurantId !== restaurantId) return;
+        void loadDelivery({ silent: true });
+        if (data.deliveryPaymentDialog?.open) void refreshDeliveryPayments();
+      }, 180);
+    };
+    data.deliveryRealtimeChannel = supabase.channel(`delivery-live-${restaurantId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "delivery_tasks", filter: `restaurant_id=eq.${restaurantId}` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "open_orders", filter: `restaurant_id=eq.${restaurantId}` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "cash_transactions", filter: `restaurant_id=eq.${restaurantId}` }, refresh)
+      .subscribe();
   }
   function renderDeliveryPayments() {
     const dialog = data.deliveryPaymentDialog;
