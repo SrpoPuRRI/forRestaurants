@@ -234,7 +234,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     if (!data.activityDate) data.activityDate = data.availableDates.includes(today) ? today : (data.availableDates.at(-1) || today);
   }
 
-  async function manualTransactionDialog({ locationId = selectedLocationId(), fromDelivery = false } = {}) {
+  async function manualTransactionDialog({ locationId = selectedLocationId(), fromDelivery = false, onRecorded = null } = {}) {
     if (fromDelivery) {
       try { await ensureOpen(locationId); } catch (error) { toast(explainCashError(error)); return; }
     } else if (!data.session?.is_open) return;
@@ -286,6 +286,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         if (!fromDelivery) await Promise.all([refreshStatus(), loadAvailableDates(), loadTransactions(true)]);
         d.close();
         toast("Transacción registrada.");
+        if (fromDelivery && typeof onRecorded === "function") await onRecorded();
         if (!fromDelivery) rerender();
       } catch (cause) {
         const message = String(cause?.message || "");

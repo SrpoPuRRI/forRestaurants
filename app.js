@@ -14,9 +14,9 @@ import {
 } from "./supabase-config.js";
 import createOrderFlow from "./order-flow.js?v=20261224-delivery-roles-v5";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
-import createCashier from "./cashier.js?v=20261224-delivery-roles-v5";
+import createCashier from "./cashier.js?v=delivery-pipeline-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=crm-modal-save-v1";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=delivery-phone-digits-v3";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=delivery-pipeline-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -298,7 +298,7 @@ const workspaces = createRestaurantWorkspaces({
   refreshCatalog: () => orderFlow?.reloadCatalog(),
   hasActiveOrder: () => orderFlow?.hasActiveOrder() || false,
   payDeliveryOrder: (id, onPaid) => orderFlow?.payDeliveryOrder(id, onPaid),
-  registerDeliveryMovement: (locationId) => cashier.manualTransactionDialog({ locationId, fromDelivery: true }),
+  registerDeliveryMovement: (locationId, onRecorded) => cashier.manualTransactionDialog({ locationId, fromDelivery: true, onRecorded }),
   printTicket: (event, options) => orderFlow?.printTicket(event, options),
   navigate: (page) => {
     s.page = page;
@@ -1030,7 +1030,7 @@ function hasWorkspaceAccess(workspace) {
     bar: ["barista", "bartender"],
     salon: ["waiter", "host"],
     crm: ["social_manager"],
-    delivery: ["cashier", "courier"],
+    delivery: ["courier"],
     catalog: ["cook"],
   };
   // El rol especial Empleado representa la unión de los roles operativos
@@ -1042,6 +1042,7 @@ function hasWorkspaceAccess(workspace) {
       .map((role) => role.key));
     const mappedRoleKeys = new Set(Object.values(rolesByWorkspace).flat());
     if (![...enabledKeys].some((key) => mappedRoleKeys.has(key))) enabledKeys.add("cashier");
+    if (workspace === "delivery") return enabledKeys.has("courier");
     return (rolesByWorkspace[workspace] || []).some((key) => enabledKeys.has(key));
   }
   return (rolesByWorkspace[workspace] || []).some((key) => keys.has(key));
@@ -1212,7 +1213,7 @@ function shell() {
     shownLabel +
     '</span></div></div><div class="top-right">' +
     (s.page === "account" ? appearance.buttonMarkup() : "") +
-    (s.page === "crm" ? workspaces.crmHeaderButton() : s.page === "salon" ? workspaces.headerButton() : "") +
+    (s.page === "crm" ? workspaces.crmHeaderButton() : s.page === "salon" ? workspaces.headerButton() : s.page === "delivery" ? workspaces.deliveryHeaderButton() : "") +
     (["orders", "cash"].includes(s.page) ? cashier.headerButton() : "") +
     '<button class="btn secondary" id="logout" style="padding:8px 10px;font-size:10px">Salir</button></div></header><div class="content">' +
     page() +
