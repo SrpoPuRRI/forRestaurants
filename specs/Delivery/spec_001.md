@@ -25,6 +25,8 @@ Registrar manualmente una Task desde redes sociales no depende de que CRM esté 
 4. El enlace valida restaurante, sede, productos y cantidades esperadas. Un pedido solo puede enlazarse a una Task de Delivery.
 5. El enlace no copia ni reemplaza el pedido real. La orden esperada sirve para preparar y comparar el pedido que se registrará; el pedido de Flujo de pedidos es el que se cobra y se inmortaliza.
 
+El selector y la RPC de enlace consultan la base en el momento de la acción. Solo se muestran pedidos abiertos de la sede con Caja abierta, y pedidos pagados cuya sesión de Caja asociada siga abierta en esa misma sede. Un pedido pagado de un turno cerrado no se puede enlazar. El servidor vuelve a validar estado, sesión, sede, productos, cantidades y vínculos antes de guardar.
+
 ## Clientes efímeros
 
 `ephemeral_customers` es una lista temporal compartida por Delivery y Salón. Contiene personas que todavía no necesitan una ficha persistente: clientes de Tasks de Delivery y personas con reservas de Salón pendientes de reclamar.
@@ -33,6 +35,7 @@ Registrar manualmente una Task desde redes sociales no depende de que CRM esté 
 - Al completarse la Task o reclamarse la reserva, se elimina de la lista efímera cuando ya no tenga otro vínculo activo que la necesite.
 - CRM puede consultar esta lista y convertir manualmente a una persona en cliente persistente. La conversión conserva los vínculos de sus Tasks y reservas con el nuevo cliente.
 - El cliente persistente se compone de nombre, teléfono e `is_able_to_campaigns` nullable. Las direcciones se indexan por separado y pueden ser varias por cliente.
+- El teléfono es opcional; cuando se ingresa debe contener exactamente nueve dígitos ASCII y comenzar con `9`. No se ingresa prefijo de país.
 - Los datos de contacto se limitan a lo requerido para operar la Task o reserva. Consentimiento y campañas se definen en la especificación de CRM.
 
 ## Identificación desde notas de pedidos

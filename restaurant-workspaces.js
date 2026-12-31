@@ -416,7 +416,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
           : `<input name="${key}" maxlength="${limit}" placeholder="${placeholder}" value="${escText(draft[key])}">`
       }</label>`;
       editor.innerHTML = `<form class="delivery-task-form"><div class="panel-title">${escText(labels[index])}</div>
-        ${index === 0 ? field("customer_name","Nombre del cliente",120,"Nombre y apellido") + field("customer_phone","Teléfono",40,"Número de contacto") + (has("crm") ? '<div class="dialog-actions"><button type="button" class="btn secondary" data-pick-saved-customer>Ver clientes guardados</button><button type="button" class="btn secondary" data-clear-saved-customer hidden>Usar cliente nuevo</button></div>' : "") : ""}
+        ${index === 0 ? field("customer_name","Nombre del cliente",120,"Nombre y apellido") + `<label class="dialog-label">Teléfono<input name="customer_phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="9" pattern="9[0-9]{8}" title="Ingresa 9 dígitos y empieza con 9" placeholder="9XXXXXXXX" value="${escText(draft.customer_phone)}"></label>` + (has("crm") ? '<div class="dialog-actions"><button type="button" class="btn secondary" data-pick-saved-customer>Ver clientes guardados</button><button type="button" class="btn secondary" data-clear-saved-customer hidden>Usar cliente nuevo</button></div>' : "") : ""}
         ${index === 1 ? `<section class="delivery-address-editor" data-address-editor>
           ${has("crm") && draft.crm_customer_id ? '<div class="dialog-actions"><button type="button" class="btn secondary" data-pick-saved-address>Usar dirección guardada</button><button type="button" class="btn secondary" data-clear-saved-address hidden>Ingresar otra dirección</button></div>' : ""}
           <label class="dialog-label">Buscar dirección<input type="search" data-address-search placeholder="Calle, número o lugar" autocomplete="off"></label>
@@ -585,6 +585,12 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       form.onsubmit = (event) => {
         event.preventDefault(); sync();
         if (submit.disabled) return;
+        const phoneInput = form.querySelector('[name="customer_phone"]');
+        if (phoneInput) {
+          phoneInput.setCustomValidity(phoneInput.value && !/^9[0-9]{8}$/.test(phoneInput.value.trim())
+            ? "Ingresa exactamente 9 dígitos y empieza con 9." : "");
+          if (!form.reportValidity()) return;
+        }
         const values = new FormData(form);
         for (const key of ["customer_name","customer_phone","address_name","delivery_address","address_reference","order_note"])
           if (values.has(key)) draft[key] = String(values.get(key) || "").trim();
@@ -635,9 +641,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.body.append(dialog); dialog.showModal(); dialog.querySelector("[data-delivery-close]").onclick = () => dialog.close();
     dialog.addEventListener("close", () => dialog.remove());
     const candidates = dialog.querySelector(".delivery-order-candidates");
-    const result = await supabase.from("open_orders").select("id,location_id,status,items,note,operator_name_snapshot,updated_at")
-      .eq("restaurant_id",state.restaurantId).eq("location_id",task.location_id).in("status",["open","paid"])
-      .order("updated_at",{ascending:false}).limit(100);
+    const result = await supabase.rpc("delivery_list_linkable_orders",{p_task_id:taskId});
     if (!dialog.open) return;
     if (result.error) {
       candidates.innerHTML = `<div class="empty">No se pudieron consultar los pedidos de esta sede.</div>`;

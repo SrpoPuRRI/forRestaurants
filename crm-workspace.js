@@ -262,7 +262,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
       '<input name="'+key+'" type="'+type+'" value="'+e(c[key])+'" '+(key==="full_name"?"required":"")+'></label>';
     const history = visits(id);
     const orderLabel = (o) => date(o.paid_at)+' · S/ '+Number(o.total).toFixed(2);
-    const content = field("full_name","Nombre")+field("phone","Teléfono")+
+    const content = field("full_name","Nombre")+'<label class="dialog-label">Teléfono<input name="phone" type="tel" inputmode="numeric" maxlength="9" pattern="9[0-9]{8}" title="Ingresa 9 dígitos y empieza con 9" placeholder="9XXXXXXXX" value="'+e(c.phone)+'"></label>'+
       (id ? '<p class="meta">Sede: '+e(locations.find((item)=>item.id===c.location_id)?.name || "Sede asignada")+'</p>' : '')+
       '<label class="dialog-label crm-customer-consent"><span><input type="checkbox" name="is_able_to_campaigns" '+(c.is_able_to_campaigns===true?"checked":"")+'>Aceptó participar de campañas publicitarias</span></label>'+
       (id && addresses.filter((address)=>address.crm_customer_id===id).length
@@ -275,9 +275,11 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
         (history.length ? '<p class="meta">Última visita: '+date(history[0].paid_at)+'</p>'+
           history.map((o)=>'<p class="meta">Pedido asociado · '+orderLabel(o)+'</p>').join("") : '') : '');
     dialog(id?"Ficha de cliente":"Nuevo cliente", content, async (f) => {
+      const phone = String(f.get("phone") || "").trim();
+      if (phone && !/^9[0-9]{8}$/.test(phone)) throw new Error("El teléfono debe tener exactamente 9 dígitos y empezar con 9.");
       const obj = {
         full_name: String(f.get("full_name") || "").trim(),
-        phone: String(f.get("phone") || "").trim(),
+        phone,
         location_id: id ? c.location_id : currentLocationId(),
         is_able_to_campaigns: f.get("is_able_to_campaigns") === "on",
       };
@@ -322,7 +324,7 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
   function editCampaign(id) {
     const c = campaigns.find((item) => item.id === id) || {};
     const selectedSegment = c.segment_id || segments[0]?.id || "";
-    dialog(id ? "Editar borrador" : "Borrador de campa�a",
+    dialog(id ? "Editar borrador" : "Borrador de campa�a",
       '<label class="dialog-label">Nombre<input name="name" required value="'+e(c.name)+'"></label>'+
       '<label class="dialog-label">Segmento<select name="segment_id" required>'+segments.map((item)=>'<option value="'+e(item.id)+'" '+(selectedSegment===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></label>'+
       '<label class="dialog-label">Mensaje<textarea name="message" required>'+e(c.message)+'</textarea></label>',
