@@ -297,7 +297,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       ${courier && orderStatus === "open" ? `<button class="btn secondary" type="button" data-delivery-pay="${escText(task.linked_open_order_id)}">Registrar pago</button>` : ""}
       ${orderStatus === "paid" ? '<span class="delivery-match-badge">Pedido pagado</span>' : ""}
       ${(canOperate || courier) && ["ready_for_delivery","in_delivery"].includes(task.status) ? `<button class="btn primary" type="button" data-delivery-finish="${escText(task.id)}">Marcar como entregado</button>` : ""}
-      ${canOperate && !["completed","cancelled"].includes(task.status) ? `<button class="btn secondary" type="button" data-delivery-cancel="${escText(task.id)}">Cancelar Tarea de Envío</button>` : ""}</div></header>
+      ${canOperate && !["completed","cancelled"].includes(task.status) ? `<button class="btn secondary" type="button" data-delivery-cancel="${escText(task.id)}">Cancelar Tarea de Envío</button>` : ""}
+      ${canOperate && task.status === "waiting_order" && !task.linked_open_order_id ? `<button class="btn danger" type="button" data-delivery-delete="${escText(task.id)}">Eliminar tarea</button>` : ""}</div></header>
       <div class="delivery-task-grid"><div><span class="delivery-field-label">Dirección de entrega</span><p>${escText(task.delivery_address)}${reference ? `<br><span class="meta">Referencia: ${escText(reference)}</span>` : ""}</p>${deliveryPoint ? `<a class="meta" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${deliveryPoint.lat},${deliveryPoint.lng}">Ver ubicación en Google Maps ↗</a>` : ""}${task.customer_phone_snapshot ? `<span class="meta">${escText(task.customer_phone_snapshot)}</span>` : ""}</div><div><span class="delivery-field-label">Orden esperada</span>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<p class="delivery-task-note">${escText(task.order_note)}</p>` : ""}</div></div></article>`;
     }).join("");
     return `<section class="page-head delivery-page-head"><div><div class="eyebrow">Espacio de trabajo</div><h1>Servicio de Delivery</h1></div><div class="delivery-head-actions">
@@ -697,6 +698,20 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       if (error) { form.querySelector(".password-error").textContent = "No se pudo cerrar la tarea de envío. Actualiza Delivery y vuelve a intentarlo."; button.disabled = false; return; }
       dialog.close(); toast(cancel ? "Tarea de Envío cancelada." : "Entrega confirmada."); await loadDelivery();
     };
+  }
+  async function deleteUnlinkedDeliveryTask(taskId) {
+    const task = data.deliveryTasks.find((item) => item.id === taskId);
+    if (!task || task.status !== "waiting_order" || task.linked_open_order_id || !canOperateDelivery()) return;
+    if (!confirm("¿Eliminar esta tarea de envío? Solo se eliminará la tarea sin pedido enlazado.")) return;
+    const { error } = await supabase.rpc("delivery_delete_unlinked_task", { p_task_id: taskId });
+    if (error) {
+      toast(error.message?.includes("delivery_task_not_deletable")
+        ? "La tarea ya tiene pedido o cambió de estado. Actualiza Delivery."
+        : "No se pudo eliminar la tarea. Actualiza Delivery e inténtalo de nuevo.");
+      return;
+    }
+    toast("Tarea de envío eliminada.");
+    await loadDelivery();
   }
   function renderKitchen() {
     const cards = data.kitchen.map((entry) => {
@@ -1239,6 +1254,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     document.querySelectorAll("[data-delivery-ready]").forEach((button) => button.onclick = () => markDeliveryReady(button.dataset.deliveryReady));
     document.querySelectorAll("[data-delivery-finish]").forEach((button) => button.onclick = () => closeDeliveryTask(button.dataset.deliveryFinish,false));
     document.querySelectorAll("[data-delivery-cancel]").forEach((button) => button.onclick = () => closeDeliveryTask(button.dataset.deliveryCancel,true));
+    document.querySelectorAll("[data-delivery-delete]").forEach((button) => button.onclick = () => void deleteUnlinkedDeliveryTask(button.dataset.deliveryDelete));
     document.querySelectorAll("[data-table]").forEach((el)=>el.onclick=()=>{const table=(data.editingMap?mapTables():data.tables).find((item)=>item.id===el.dataset.table);if(!table)return;if(data.editingMap){if(data.editorTool==="table"){toast("Elige una celda libre para agregar una mesa.");return;}data.selectedTableId=table.id;data.editorTool="select";data.cellMenu=null;data.doorMenu=null;refreshView();return;}const floor=data.floors.find((item)=>item.id===table.floor_id);if(table.status==="occupied"){toast("Mesa ocupada. Revisa el pedido desde Flujo de pedidos.");return;}if(hasActiveOrder?.()){toast("Termina, publica o cancela el pedido actual antes de abrir otra mesa.");return;}state.orderTableId=table.id;state.orderTableLabel=data.floors.length>1?`${floor?.name || "Piso"} · Mesa ${table.table_number}`:`Mesa ${table.table_number}`;navigate("orders");});
     document.getElementById("salon-edit-map")?.addEventListener("click",()=>data.editingMap?requestMapExit():startMapEdit());
     document.getElementById("salon-save-map")?.addEventListener("click",saveMapDraft);
