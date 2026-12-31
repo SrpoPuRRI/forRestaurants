@@ -555,17 +555,16 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       editor.innerHTML = `<form class="delivery-task-form"><div class="panel-title">${escText(labels[index])}</div>
         ${index === 0 ? field("customer_name","Nombre del cliente",120,"Nombre y apellido") + `<label class="dialog-label">Teléfono<input name="customer_phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="9" pattern="9[0-9]{8}" title="Ingresa 9 dígitos y empieza con 9" placeholder="9XXXXXXXX" value="${escText(draft.customer_phone)}"></label>` + (has("crm") ? '<div class="dialog-actions"><button type="button" class="btn secondary" data-pick-saved-customer>Ver clientes guardados</button><button type="button" class="btn secondary" data-clear-saved-customer hidden>Usar cliente nuevo</button></div>' : "") : ""}
         ${index === 1 ? `<section class="delivery-address-editor" data-address-editor>
-          ${has("crm") && draft.crm_customer_id ? '<div class="dialog-actions"><button type="button" class="btn secondary" data-pick-saved-address>Usar dirección guardada</button><button type="button" class="btn secondary" data-clear-saved-address hidden>Ingresar otra dirección</button></div>' : ""}
+          <label class="dialog-label">Nombre de la dirección<input name="address_name" maxlength="80" placeholder="Casa, trabajo, etc." value="${escText(draft.address_name)}"></label>
+          <label class="dialog-label">Dirección de entrega<input data-address-text maxlength="300" placeholder="Calle y número"></label>
+          <label class="dialog-label">Referencias<textarea data-address-reference maxlength="500" rows="3" placeholder="Piso, departamento, color de fachada o indicaciones para llegar"></textarea></label>
           <label class="dialog-label">Buscar dirección<input type="search" data-address-search placeholder="Calle, número o lugar" autocomplete="off"></label>
           <div class="delivery-address-results" data-address-results hidden></div>
           <div class="delivery-map-frame"><div class="delivery-map" data-address-map></div><svg class="delivery-map-pin" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 1a11 11 0 0 0-11 11c0 8 11 19 11 19s11-11 11-19A11 11 0 0 0 12 1Z" fill="#c63d42" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="4" fill="#fff"/></svg></div>
           <span class="meta" data-address-notice role="status"></span>
-          <label class="dialog-label">Nombre de la dirección<input name="address_name" maxlength="80" placeholder="Casa, trabajo, etc." value="${escText(draft.address_name)}"></label>
-          <label class="dialog-label">Dirección de entrega<input data-address-text maxlength="300" placeholder="Calle y número"></label>
-          <label class="dialog-label">Referencias<textarea data-address-reference maxlength="500" rows="3" placeholder="Piso, departamento, color de fachada o indicaciones para llegar"></textarea></label>
         </section>` : ""}
         ${index === 2 ? `<section class="delivery-order-builder"><label class="dialog-label">Catálogo<input type="search" data-search placeholder="Buscar producto" aria-label="Buscar producto"></label><div class="delivery-product-results" data-results>Cargando catálogo…</div><div class="delivery-order-summary"><strong>Pedido seleccionado</strong><button type="button" class="btn secondary delivery-note-button" data-note-open aria-label="Nota de pedido"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Nota de pedido</span></button></div><div class="delivery-selected-products" data-selected></div><input type="hidden" name="order_note" data-order-note></section>` : ""}
-        <p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button type="submit" class="btn primary" data-save>Guardar</button></div></form>`;
+        <p class="password-error" role="alert"></p><div class="dialog-actions delivery-task-form-actions">${index === 1 && has("crm") && draft.crm_customer_id ? '<button type="button" class="btn secondary delivery-saved-address-action" data-pick-saved-address>Usar dirección guardada</button><button type="button" class="btn secondary delivery-saved-address-action" data-clear-saved-address hidden>Ingresar otra dirección</button>' : ""}<button type="button" class="btn secondary" data-close>Cerrar</button><button type="submit" class="btn primary" data-save>Guardar</button></div></form>`;
       document.body.append(editor);
       editor.showModal();
       const form = editor.querySelector("form");
@@ -676,8 +675,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       }
       if (index === 1 && has("crm") && draft.crm_customer_id) {
         const section = form.querySelector("[data-address-editor]");
-        const pick = section.querySelector("[data-pick-saved-address]");
-        const clear = section.querySelector("[data-clear-saved-address]");
+        const pick = form.querySelector("[data-pick-saved-address]");
+        const clear = form.querySelector("[data-clear-saved-address]");
         const name = section.querySelector('[name="address_name"]');
         const addressSearch = section.querySelector("[data-address-search]");
         const addressText = section.querySelector("[data-address-text]");
