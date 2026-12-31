@@ -251,6 +251,10 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const d=document.createElement("dialog"); d.className="password-dialog delivery-dialog";
     d.innerHTML='<form class="delivery-task-form"><div class="panel-title">'+e(title)+'</div>'+content+'<p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-close>Cerrar</button><button class="btn primary">Guardar</button></div></form>';
     document.body.append(d); d.showModal(); d.querySelector("[data-close]").onclick=()=>d.close();
+    d.querySelectorAll('input[type="tel"][maxlength="9"]').forEach((input)=>input.addEventListener("input",()=>{
+      input.value=input.value.replace(/[^0-9]/g,"").slice(0,9);
+      if(input.value&&!input.value.startsWith("9"))input.value="";
+    }));
     d.querySelector("form").onsubmit=async(ev)=>{ev.preventDefault(); const b=d.querySelector("[type=submit],button:not([type])"); b.disabled=true;
       try { await onSubmit(new FormData(ev.currentTarget)); d.close(); await load(); }
       catch(err){d.querySelector(".password-error").textContent=err.message || "No se pudo guardar."; b.disabled=false;} };

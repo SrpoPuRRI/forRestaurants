@@ -1,5 +1,5 @@
 import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=20261227-saved-address-v1";
-import createCrmWorkspace from "./crm-workspace.js?v=crm-header-face-toggle-fix-v2";
+import createCrmWorkspace from "./crm-workspace.js?v=crm-phone-digits-v2";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "" };
@@ -435,6 +435,12 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const form = editor.querySelector("form");
       const submit = form.querySelector("[data-save]");
       const message = form.querySelector(".password-error");
+      const phoneInput = form.querySelector('[name="customer_phone"]');
+      phoneInput?.addEventListener("input", () => {
+        phoneInput.value = phoneInput.value.replace(/[^0-9]/g, "").slice(0, 9);
+        if (phoneInput.value && !phoneInput.value.startsWith("9")) phoneInput.value = "";
+        phoneInput.setCustomValidity("");
+      });
       const addressEditor = index === 1 ? mountDeliveryAddressEditor(form.querySelector("[data-address-editor]"), {
         address: draft.delivery_address, reference: draft.address_reference, location: draft.delivery_map
       }) : null;
@@ -586,7 +592,6 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       form.onsubmit = (event) => {
         event.preventDefault(); sync();
         if (submit.disabled) return;
-        const phoneInput = form.querySelector('[name="customer_phone"]');
         if (phoneInput) {
           phoneInput.setCustomValidity(phoneInput.value && !/^9[0-9]{8}$/.test(phoneInput.value.trim())
             ? "Ingresa exactamente 9 dígitos y empieza con 9." : "");

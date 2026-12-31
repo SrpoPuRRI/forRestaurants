@@ -16,7 +16,7 @@ import createOrderFlow from "./order-flow.js?v=20261224-delivery-roles-v5";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
 import createCashier from "./cashier.js?v=20261224-delivery-roles-v5";
 import createRestaurantSettings from "./restaurant-settings.js?v=crm-modal-save-v1";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=delivery-live-shift-link-v2";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=delivery-phone-digits-v3";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
