@@ -1,9 +1,16 @@
 # Handoff de Black&White POS
 
-**Actualizado:** 14 de diciembre de 2026
+**Actualizado:** 31 de diciembre de 2026
 **Repositorio:** `F:\PROYECTOS\forRestaurants`
-**Rama y último commit:** `main`, commit `145d41d` (`Add employee work windows and no-show sealing`).
-**Estado de publicación:** migración `202612140001` aplicada y `staff-admin` versión 17 desplegada. `bnw.cash` sirve `app.js` y `styles.css` con el identificador `20261214-attendance-window-v1`. La integración Culqi sigue pendiente de credenciales y prueba de cobro.
+**Rama y último commit revisado:** `main`, commit `aa303a5` (`Merge pull request #13 from SrpoPuRRI/srpopurri-retomar-desarrollo`).
+**Estado de publicación:** el último despliegue Supabase verificado es el workflow #172, exitoso sobre `e192d73` el 27 de diciembre: [Deploy shared Supabase backend](https://github.com/SrpoPuRRI/forRestaurants/actions/runs/52187401315). Ese commit incluye las migraciones CRM/Delivery hasta `202612280001_zernio_crm_channels.sql` y despliega la Edge Function `zernio-crm`. Los commits de `main` posteriores al workflow cambiaron la interfaz CRM y no modificaron `supabase/` ni el workflow; no hay una migración posterior pendiente en el estado revisado. Esta máquina no tiene Supabase CLI ni credenciales locales; la ruta de despliegue es el workflow de GitHub con sus secretos configurados.
+
+## Estado actual de Delivery y CRM
+
+- Delivery incluye la ruta manual con cliente efímero o cliente CRM persistente, dirección guardada, pedido esperado, enlace a pedido POS, preparación/pago y estados de tarea. Las integraciones de proveedores y las etapas completas de reparto siguen pendientes. Véase `specs/Delivery/spec_001.md`.
+- CRM incluye fichas limitadas por sede, direcciones, segmentos persistentes, conversión de clientes temporales, borradores y bandeja social con respuesta manual mediante Zernio. El envío de campañas, webhooks/tiempo real, consumo atribuible por restaurante y respuestas de IA siguen pendientes. Véase `specs/CRM/spec_001.md`.
+- La cadena de base desplegada abarca `202612240027_delivery_tasks.sql`, `202612240028_crm_core.sql`, `202612260001_crm_access_controls.sql`, las migraciones CRM/Delivery del 27 y `202612280001_zernio_crm_channels.sql`. El workflow #172 terminó correctamente después de esos cambios de backend.
+- Para el estado remoto, consultar los runs de GitHub Actions y las migraciones; no afirmar que una migración está pendiente basándose en una fecha vieja de este documento.
 
 ## Instrucciones importantes para el siguiente agente
 
@@ -35,11 +42,11 @@ El POS autenticado muestra el nombre y logo del restaurante como marca principal
 
 ## Objetivos de arquitectura pendientes
 
-1. **Eventos y reintentos de impresión** — foco de trabajo actual. El módulo está pseudo completo; revisar el catálogo de eventos propuesto y diseñar cómo reintentar una tarea `failed` sin repetir las tareas exitosas. Consultar `specs/Impresión/spec_001.md`.
+1. **Validar Delivery y CRM de extremo a extremo** — el backend desplegó correctamente; revisar en una cuenta de prueba los permisos por sede, direcciones, conversión, pedidos enlazados y bandeja Zernio. Mantener los pendientes de producto delimitados en sus specs.
 2. **Terminar la arquitectura de SUNAT** — conexión fiscal del administrador y ciclo de emisión/aceptación/rechazo asociado a los movimientos; debe seguir separado del módulo de impresión.
 3. **Terminar la arquitectura de pagos automáticos** — definir proveedores, configuración, confirmación y registro conciliable de pagos antes de habilitar cobros automáticos.
-4. **Terminar la arquitectura de CRM** — definir datos, permisos y flujos necesarios para que deje de ser solo un prototipo visual.
-5. **Investigar la arquitectura de Delivery** — determinar las necesidades del restaurante, roles, estados y coordinación con pedidos, Cocina y Salón antes de implementarlo.
+4. **Completar integraciones opcionales** — proveedores de Delivery, eventos/actualización en tiempo real de la bandeja social, campañas y automatizaciones siguen fuera del corte actual.
+5. **Eventos y reintentos de impresión** — revisar el catálogo de eventos y diseñar cómo reintentar una tarea `failed` sin repetir tareas exitosas. Consultar `specs/Impresión/spec_001.md`.
 
 El trabajo más reciente terminó y publicó la recepción de ingresos Culqi compartidos entre sedes. Los cobros quedan sin sede/turno hasta que un pedido pagado los vincule. No se configura una llave de pago ni una llave maestra en Supabase Secrets. La primera conexión y el webhook de CulqiPanel siguen pendientes.
 
@@ -190,8 +197,8 @@ El modelo contempla colas separadas por necesidad, referencias a pedidos y estad
 
 La UI/código local de Cocina y Salón ya contiene trabajo sustancial (colas, progreso, pisos, grillas, editor transaccional de mesas, permisos de edición y sillas por piso). `202611290005_salon_map_editor_atomic_save.sql` figura aplicada en el proyecto Supabase vinculado. El flujo completo y todas las combinaciones siguen pendientes de prueba con datos reales. No asumir reglas finales para Solo Salón, Solo Cocina, Cocina+Delivery sin Salón o Cocina+Salón+Delivery. La cola no sustituye `open_orders` ni `orders`.
 
-- CRM: prototipo visual; no necesita conexión a base todavía.
-- Delivery: espacio «Próximamente»; el rol Repartidor aún no ejecuta el flujo.
+- CRM: conectado a la base y a la Edge Function de Zernio; bandeja de conversaciones y respuesta manual implementadas. Las funciones pendientes se listan en `specs/CRM/spec_001.md`.
+- Delivery: primera ruta manual disponible, con cliente persistente o temporal, direcciones y enlace a pedido POS. Proveedores y flujo completo de reparto siguen pendientes.
 - Sistemas de Impresión: el alta web de punto pide nombre e ID; la base valida pertenencia y enlace único. El editor de ticket web ahora guarda formato JSON v2 con opciones avanzadas explícitas, canvas para imagen/QR/valor resumen gráfico, Storage `ticket-assets` y borrado de formato solo si no está enlazado. En `main`, SUNAT sigue “Próximamente”; los QR/valores resumen de prueba son gráficos ficticios. Aplicar la migración `202611250002_ticket_canvas_assets_and_template_delete.sql`. BPrint no guarda formatos locales; imprime desde el snapshot de cada tarea. Su renderer todavía necesita implementar la interpretación física completa de layout e imágenes del JSON v2. Falta también completar vista imprimible manual y otros pendientes en `specs/Impresión/spec_001.md`.
 - SUNAT/PSE en `main`: configuración prototipo; no incluye la integración inicial. La rama local `codex/sunat-pse-initial-flow` contiene el primer flujo de conexión/emisión, pero no está incorporada ni su despliegue/migraciones remotos están verificados. La autenticación API DEV de tefacturo y la emisión de punta a punta siguen pendientes de respuesta de proveedor y prueba. Consultar `specs/SUNAT/spec_001.md` antes de continuar.
 
