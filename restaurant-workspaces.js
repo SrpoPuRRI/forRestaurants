@@ -1,4 +1,4 @@
-import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=20261227-saved-address-v1";
+import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=delivery-address-v2";
 import createCrmWorkspace from "./crm-workspace.js?v=crm-phone-digits-v2";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
@@ -278,15 +278,30 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const expected = Array.isArray(task.expected_order) ? task.expected_order : [];
     const actual = (Array.isArray(order.items) ? order.items : [])
       .filter((line) => line.product_kind !== "expense" && line.line_kind !== "expense" && productsById.get(line.product_id)?.product_kind !== "expense" && line.promotion_part !== "discount")
-      .map((line) => ({ name: line.product_id || normalizeDeliveryName(line.product_name || line.product_name_snapshot || line.name || productsById.get(line.product_id)?.name), quantity: Number(line.quantity || 1) }));
-    const expectedByName = new Map();
-    const actualByName = new Map();
-    expected.forEach((line) => { const key = line.product_id || normalizeDeliveryName(line.name); expectedByName.set(key, (expectedByName.get(key) || 0) + Number(line.quantity || 1)); });
-    actual.forEach((line) => actualByName.set(line.name, (actualByName.get(line.name) || 0) + line.quantity));
-    return expectedByName.size > 0 && expectedByName.size === actualByName.size
-      && [...expectedByName].every(([name, quantity]) => actualByName.get(name) === quantity);
+      .map((line) => ({ key: line.product_id || normalizeDeliveryName(line.product_name || line.product_name_snapshot || line.name || productsById.get(line.product_id)?.name), variantId: line.variant_id || "", quantity: Number(line.quantity || 1) }));
+    const expectedByProduct = new Map();
+    const actualByProduct = new Map();
+    const addLine = (map, line, isExpected = false) => {
+      const product = map.get(line.key) || { total: 0, variants: new Map(), hasVariantRequirement: false };
+      product.total += line.quantity;
+      if (line.variantId) {
+        product.variants.set(line.variantId, (product.variants.get(line.variantId) || 0) + line.quantity);
+        if (isExpected) product.hasVariantRequirement = true;
+      }
+      map.set(line.key, product);
+    };
+    expected.forEach((line) => addLine(expectedByProduct, { key: line.product_id || normalizeDeliveryName(line.name), variantId: line.variant_id || "", quantity: Number(line.quantity || 1) }, true));
+    actual.forEach((line) => addLine(actualByProduct, line));
+    if (!expectedByProduct.size || expectedByProduct.size !== actualByProduct.size) return false;
+    return [...expectedByProduct].every(([key, expectedProduct]) => {
+      const actualProduct = actualByProduct.get(key);
+      if (!actualProduct || expectedProduct.total !== actualProduct.total) return false;
+      if (!expectedProduct.hasVariantRequirement) return true;
+      return expectedProduct.variants.size === actualProduct.variants.size
+        && [...expectedProduct.variants].every(([variantId, quantity]) => actualProduct.variants.get(variantId) === quantity);
+    });
   }
-  const deliveryExpectedMarkup = (items) => `<ul class="delivery-expected-list">${(Array.isArray(items) ? items : []).map((item) => `<li><span>${Number(item.quantity || 1)} ×</span> ${escText(item.name || "Ítem")}</li>`).join("") || "<li>Sin detalle capturado</li>"}</ul>`;
+  const deliveryExpectedMarkup = (items) => `<ul class="delivery-expected-list">${(Array.isArray(items) ? items : []).map((item) => `<li><span>${Number(item.quantity || 1)} ×</span> ${escText([item.name || "Ítem", item.variant_name].filter(Boolean).join(" · "))}</li>`).join("") || "<li>Sin detalle capturado</li>"}</ul>`;
   function renderDelivery() {
     const canOperate = canOperateDelivery();
     const courier = courierDeliveryView();
@@ -329,12 +344,24 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       <div class="delivery-details-section"><h3>Cliente</h3><dl><div><dt>Nombre</dt><dd>${escText(task.customer_name_snapshot)}</dd></div><div><dt>Teléfono</dt><dd>${escText(task.customer_phone_snapshot || "Sin teléfono")}</dd></div></dl></div>
       <div class="delivery-details-section"><h3>Registro</h3><dl><div><dt>Fecha y hora</dt><dd>${escText(formatTime(task.created_at))}</dd></div><div><dt>Registró</dt><dd>${escText(task.created_by_name_snapshot)}</dd></div></dl></div>
       <div class="delivery-details-section"><h3>Dirección</h3><button type="button" class="btn secondary" data-delivery-address-details="${escText(task.id)}">Ver dirección</button></div>
-      <div class="delivery-details-section"><h3>Pedido esperado</h3>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<p class="delivery-task-note">${escText(task.order_note)}</p>` : ""}</div>
+      <div class="delivery-details-section delivery-order-detail-link"><h3>Pedido</h3><button type="button" class="btn secondary" data-delivery-order-details="${escText(task.id)}">Ver pedido</button></div>
       ${task.linked_open_order_id ? `<div class="delivery-details-section"><h3>Pedido vinculado</h3><p>Pedido ${escText(task.linked_open_order_id.slice(0, 8))} · ${orderStatus === "paid" ? "Pagado" : orderStatus === "open" ? "Pendiente de pago" : "Estado no disponible"}</p></div>` : ""}`;
     document.body.append(dialog);
     dialog.showModal();
     dialog.querySelector("[data-details-close]").onclick = () => dialog.close();
     dialog.querySelector("[data-delivery-address-details]").onclick = () => openDeliveryAddress(task.id);
+    dialog.querySelector("[data-delivery-order-details]").onclick = () => openDeliveryTaskOrder(task.id);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  }
+  function openDeliveryTaskOrder(taskId) {
+    const task = data.deliveryTasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog delivery-dialog delivery-order-details-dialog";
+    dialog.innerHTML = `<header class="delivery-details-head"><div><div class="eyebrow">Pedido esperado</div><h2>${escText(task.customer_name_snapshot)}</h2></div><button type="button" class="dialog-close" data-order-close aria-label="Cerrar">×</button></header>${deliveryExpectedMarkup(task.expected_order)}${task.order_note ? `<section class="delivery-details-section"><h3>Nota del pedido</h3><p class="delivery-task-note">${escText(task.order_note)}</p></section>` : ""}`;
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-order-close]").onclick = () => dialog.close();
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
   }
   function openDeliveryAddress(taskId) {
@@ -607,36 +634,70 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
         const results = form.querySelector("[data-results]");
         const selected = form.querySelector("[data-selected]");
         let products = [];
+        const variantsByProduct = new Map();
         let loaded = false;
+        const itemKey = (productId, variantId) => `${productId}:${variantId}`;
+        const addVariant = (product, variant) => {
+          if (total() >= 35) return;
+          const key = itemKey(product.id, variant.id);
+          const item = items.get(key);
+          if (item && item.quantity < 15) item.quantity++;
+          else if (!item) items.set(key, { product_id: product.id, name: product.name, variant_id: variant.id, variant_name: variant.name, quantity: 1 });
+          draw();
+        };
+        const chooseVariant = (product) => {
+          const choices = variantsByProduct.get(product.id) || [];
+          if (!choices.length || total() >= 35) return;
+          if (choices.length === 1) { addVariant(product, choices[0]); return; }
+          const picker = document.createElement("dialog");
+          picker.className = "password-dialog delivery-dialog delivery-variant-dialog";
+          picker.innerHTML = `<form class="delivery-task-form"><div class="panel-title">Elige la variante</div><p class="meta">${escText(product.name)} · Selecciona una variante para agregar el producto.</p><fieldset class="delivery-variant-options"><legend>Variante obligatoria</legend>${choices.map((variant) => `<label class="delivery-variant-option"><input type="radio" name="delivery_variant" value="${escText(variant.id)}" required><span>${escText(variant.name)}</span><strong>${money(variant.price)}</strong></label>`).join("")}</fieldset><p class="password-error" role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-variant-cancel>Volver</button><button type="submit" class="btn primary">Agregar variante</button></div></form>`;
+          document.body.append(picker);
+          picker.showModal();
+          picker.querySelector("[data-variant-cancel]").onclick = () => picker.close();
+          picker.querySelector("form").onsubmit = (event) => {
+            event.preventDefault();
+            const variant = choices.find((item) => item.id === new FormData(event.currentTarget).get("delivery_variant"));
+            if (!variant) { picker.querySelector(".password-error").textContent = "Elige una variante para continuar."; return; }
+            picker.close();
+            addVariant(product, variant);
+          };
+          picker.addEventListener("close", () => picker.remove(), { once: true });
+        };
         const draw = () => {
           if (!loaded) return;
-          const matches = products.filter((product) => normalizeDeliveryName(product.name).includes(normalizeDeliveryName(search.value))).slice(0,30);
-          results.innerHTML = matches.map((product) => `<button type="button" class="delivery-order-candidate" data-add="${escText(product.id)}" ${total() >= 35 || (items.get(product.id)?.quantity || 0) >= 15 ? "disabled" : ""}>${escText(product.name)} <span>＋</span></button>`).join("") || '<span class="meta">No hay productos que coincidan.</span>';
-          selected.innerHTML = [...items.values()].map((item) => `<div class="delivery-selected-product"><strong>${escText(item.name)}</strong><div><button type="button" data-change="-1" data-id="${escText(item.product_id)}" aria-label="Restar uno">−</button><span>${item.quantity}</span><button type="button" data-change="1" data-id="${escText(item.product_id)}" aria-label="Sumar uno" ${item.quantity >= 15 || total() >= 35 ? "disabled" : ""}>＋</button></div></div>`).join("") || '<p class="meta">Añade productos del catálogo para definir el pedido.</p>';
+          const matches = products.filter((product) => (variantsByProduct.get(product.id) || []).length && normalizeDeliveryName(product.name).includes(normalizeDeliveryName(search.value))).slice(0,30);
+          results.innerHTML = matches.map((product) => `<button type="button" class="delivery-order-candidate" data-add="${escText(product.id)}" ${total() >= 35 ? "disabled" : ""}>${escText(product.name)} <span>${(variantsByProduct.get(product.id) || []).length > 1 ? "Elegir variante" : "＋"}</span></button>`).join("") || '<span class="meta">No hay productos disponibles que coincidan.</span>';
+          selected.innerHTML = [...items.entries()].map(([key,item]) => `<div class="delivery-selected-product"><strong>${escText(item.name)} · ${escText(item.variant_name)}</strong><div><button type="button" data-change="-1" data-key="${escText(key)}" aria-label="Restar uno">−</button><span>${item.quantity}</span><button type="button" data-change="1" data-key="${escText(key)}" aria-label="Sumar uno" ${item.quantity >= 15 || total() >= 35 ? "disabled" : ""}>＋</button></div></div>`).join("") || '<p class="meta">Añade productos del catálogo y elige su variante.</p>';
           results.querySelectorAll("[data-add]").forEach((button) => button.onclick = () => {
             const product = products.find((entry) => entry.id === button.dataset.add);
-            if (!product || total() >= 35) return;
-            const item = items.get(product.id);
-            if (item && item.quantity < 15) item.quantity++;
-            else if (!item) items.set(product.id,{ product_id: product.id, name: product.name, quantity: 1 });
-            draw();
+            if (product) chooseVariant(product);
           });
           selected.querySelectorAll("[data-change]").forEach((button) => button.onclick = () => {
-            const item = items.get(button.dataset.id);
+            const key = button.dataset.key;
+            const item = items.get(key);
             if (!item) return;
             const change = Number(button.dataset.change);
-            if (item.quantity + change < 1) items.delete(item.product_id);
+            if (item.quantity + change < 1) items.delete(key);
             else if (item.quantity + change <= 15 && (change < 0 || total() < 35)) item.quantity += change;
             draw();
           });
           sync();
         };
         search.addEventListener("input", draw);
-        Promise.resolve(supabase.from("products").select("id,name").eq("restaurant_id",state.restaurantId)
-          .eq("product_kind","standard").eq("is_active",true).order("name")).then((result) => {
+        Promise.all([
+          supabase.from("products").select("id,name").eq("restaurant_id",state.restaurantId).eq("product_kind","standard").eq("is_active",true).order("name"),
+          supabase.from("variants").select("id,product_id,name,price,is_active").order("name"),
+          supabase.from("variant_locations").select("variant_id,is_available").eq("location_id",locationId),
+        ]).then(([productResult, variantResult, locationResult]) => {
           if (!editor.open) return;
-          if (result.error) { results.textContent = "No se pudo cargar el catálogo."; return; }
-          products = result.data || []; loaded = true; draw();
+          if (productResult.error || variantResult.error || locationResult.error) { results.textContent = "No se pudo cargar el catálogo y sus variantes."; return; }
+          products = productResult.data || [];
+          const available = new Set((locationResult.data || []).filter((row) => row.is_available).map((row) => row.variant_id));
+          for (const variant of variantResult.data || []) {
+            if (variant.is_active && available.has(variant.id)) variantsByProduct.set(variant.product_id, [...(variantsByProduct.get(variant.product_id) || []), variant]);
+          }
+          loaded = true; draw();
         }).catch(() => { if (editor.open) results.textContent = "No se pudo cargar el catálogo."; });
       }
       if (index === 0 && has("crm")) {

@@ -132,7 +132,7 @@ export function mountDeliveryAddressEditor(root, initial = {}) {
     }, 350);
   });
   return {
-    isValid: () => Boolean(address.value.trim() && reference.value.trim() && (manual || location)),
+    isValid: () => Boolean(address.value.trim() && reference.value.trim()),
     value: () => ({ address: address.value.trim(), reference: reference.value.trim(), location }),
     setValue: (value = {}) => {
       address.value = value.address || "";

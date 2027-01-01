@@ -8,6 +8,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     loadingTransactions: false,
     transactionError: "",
     transactionsLoaded: false,
+    transactionsHaveSnapshot: false,
     transactionsLocationId: "",
     locationId: "",
     activityDate: "",
@@ -75,9 +76,9 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   }
 
   function renderRows() {
-    if (data.loadingTransactions) return '<tr><td class="cash-table-message" colspan="7">Cargando transacciones…</td></tr>';
-    if (data.transactionError) return `<tr><td class="cash-table-message error" colspan="7">${esc(data.transactionError)}</td></tr>`;
-    if (!data.transactions.length) return '<tr><td class="cash-table-message" colspan="7"><span class="cash-empty-mark">↔</span><strong>Aún no hay transacciones para mostrar</strong><span>Los pagos registrados al pagar pedidos aparecerán aquí.</span></td></tr>';
+    if (data.loadingTransactions && !data.transactionsHaveSnapshot) return '<tr><td class="cash-table-message" colspan="7">Cargando transacciones…</td></tr>';
+    if (data.transactionError && !data.transactionsHaveSnapshot) return `<tr><td class="cash-table-message error" colspan="7">${esc(data.transactionError)}</td></tr>`;
+    if (!data.transactions.length) return '<tr><td class="cash-table-message" colspan="7"><strong>Aún no hay transacciones para mostrar</strong><span>Los pagos registrados al pagar pedidos aparecerán aquí.</span></td></tr>';
     return data.transactions.map((tx) => {
       const types = { order_payment: "Pago de pedido", income: "Ingreso", expense: "Egreso", refund: "Devolución", manual: "Pago manual", provider: "Pago automático" };
       const typeLabel = types[tx.transaction_type] || "Transacción";
@@ -140,11 +141,14 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   async function loadTransactions(force = false) {
     const requestedLocationId = selectedLocationId();
     if (!supabase || data.loadingTransactions || (data.transactionsLoaded && data.transactionsLocationId === requestedLocationId && !force)) return;
-    data.transactionsLoaded = false;
-    data.loadingTransactions = true;
+    const hadSnapshot = data.transactionsHaveSnapshot && data.transactionsLocationId === requestedLocationId;
+    data.loadingTransactions = !hadSnapshot;
     data.transactionsLocationId = requestedLocationId;
-    data.transactionError = "";
-    updateTransactionDom();
+    if (!hadSnapshot) {
+      data.transactionsLoaded = false;
+      data.transactionError = "";
+      updateTransactionDom();
+    }
     try {
       const selectedDate = state.roleKey === "admin" || state.role === "Administrador" ? (data.activityDate || todayLima()) : todayLima();
       const { data: rows, error } = await supabase.rpc("list_cash_transactions_for_date", {
@@ -155,9 +159,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       if (error) throw error;
       if (selectedLocationId() === requestedLocationId) {
         data.transactions = Array.isArray(rows) ? rows : [];
+        data.transactionsHaveSnapshot = true;
       }
     } catch (error) {
-      if (selectedLocationId() === requestedLocationId) data.transactionError = explainCashError(error) || "No se pudieron cargar las transacciones.";
+      if (selectedLocationId() === requestedLocationId && !hadSnapshot) data.transactionError = explainCashError(error) || "No se pudieron cargar las transacciones.";
     } finally {
       data.transactionsLoaded = selectedLocationId() === requestedLocationId;
       data.loadingTransactions = false;
@@ -215,6 +220,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         data.activityDate = selected;
         dialog.close();
         data.transactionsLoaded = false;
+        data.transactionsHaveSnapshot = false;
         await loadTransactions(true);
         rerender();
       });
@@ -383,6 +389,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       data.locationId = event.target.value;
       data.activityDate = "";
       data.transactionsLoaded = false;
+      data.transactionsHaveSnapshot = false;
       data.transactionError = "";
       try { await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]); await loadTransactions(true); }
       catch (error) { data.transactionError = explainCashError(error); }
@@ -411,6 +418,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     if (data.locationId !== nextLocationId) {
       data.transactions = [];
       data.transactionError = "";
+      data.transactionsHaveSnapshot = false;
     }
     data.locationId = nextLocationId;
     return data.locationId;
