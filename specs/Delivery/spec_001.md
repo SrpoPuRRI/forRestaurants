@@ -65,7 +65,7 @@ La primera ruta local permite crear, enlazar, dejar lista, confirmar la entrega 
 
 El siguiente turno comienza con la pipeline de Delivery vacía y su numeración visible de pedidos vuelve a N.° 1, aunque el historial anterior siga guardado. Esta limpieza es por cierre de Caja/sesión de turno y sede, no por una eliminación global del restaurante. Las reglas existentes del Flujo de pedidos para cancelar pedidos POS abiertos al cierre permanecen vigentes; la limpieza del workspace no añade transiciones de estado a Delivery.
 
-**Estado de implementación:** esta decisión está documentada, pero la limpieza por turno todavía debe implementarse. Hoy las Tasks pueden seguir visibles después del cierre porque no tienen una marca de limpieza vinculada a la sesión de Caja.
+**Estado de implementación:** las Tasks tienen una marca de limpieza de workspace. El cierre de Caja limpia la vista de la sede y la pipeline solo consulta Tasks que no estén marcadas como limpiadas; sus estados y eventos quedan guardados.
 
 ## Cocina, pago y disponibilidad para entregar
 

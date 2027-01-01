@@ -114,7 +114,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const [floors, tables, queue] = await Promise.all([
       scoped(supabase.from("salon_floors").select("id,name,sort_order,grid_rows,grid_columns,seat_count,row_sizes,column_sizes,doors,inset_cells,location_id")).order("sort_order"),
       scoped(supabase.from("salon_tables").select("id,floor_id,table_number,grid_row,grid_column,row_span,column_span,fusion_group_id,status,location_id")).order("table_number"),
-      scoped(supabase.from("salon_service_entries").select("id,kitchen_entry_id,source_order_id,source_order_kind,shift_order_number,location_id,table_id,table_label,order_note,items,status,queued_at,delivered_at").eq("status","ready")).order("queued_at"),
+      scoped(supabase.from("salon_service_entries").select("id,kitchen_entry_id,source_order_id,source_order_kind,shift_order_number,workspace_cleared_at,location_id,table_id,table_label,order_note,items,status,queued_at,delivered_at").eq("status","ready").is("workspace_cleared_at",null)).order("queued_at"),
     ]);
     const failure = floors.error || tables.error || queue.error;
     if (failure) data.error = "No se pudo cargar Salón. Aplica la migración de espacios de trabajo y vuelve a intentarlo.";
@@ -136,7 +136,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const { error: pruneError } = await supabase.rpc("workspace_prune_completed_queues");
       if (pruneError) data.error = "No se pudo depurar la cola de Cocina.";
     }
-    const { data: queue, error } = await supabase.from("kitchen_queue_entries").select("id,source_order_id,source_order_kind,shift_order_number,location_id,table_label,order_note,items,status,queued_at,completed_at").eq("status","queued").order("queued_at");
+    const { data: queue, error } = await supabase.from("kitchen_queue_entries").select("id,source_order_id,source_order_kind,shift_order_number,workspace_cleared_at,location_id,table_label,order_note,items,status,queued_at,completed_at").eq("status","queued").is("workspace_cleared_at",null).order("queued_at");
     if (error) data.error = "No se pudo cargar Cocina. Aplica la migración de espacios de trabajo y vuelve a intentarlo.";
     data.kitchen = queue || []; data.loading = false; refreshView();
   }
@@ -179,7 +179,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       data.deliveryLocationId = data.deliveryLocations.find((location) => location.id === state.locationId)?.id || data.deliveryLocations[0]?.id || "";
     let taskQuery = supabase.from("delivery_tasks")
       .select("id,location_id,customer_id,customer_name_snapshot,customer_phone_snapshot,delivery_address,address_reference,expected_order,order_note,status,linked_open_order_id,created_by_name_snapshot,created_at,updated_at,ready_at")
-      .eq("restaurant_id",state.restaurantId).order("created_at",{ascending:false}).limit(200);
+      .eq("restaurant_id",state.restaurantId).is("workspace_cleared_at",null).order("created_at",{ascending:false}).limit(200);
     if (!isAdmin() && state.locationId) taskQuery = taskQuery.eq("location_id",state.locationId);
     if (courierDeliveryView()) taskQuery = taskQuery.in("status", ["ready_for_delivery", "in_delivery"]);
     const taskResult = await taskQuery;

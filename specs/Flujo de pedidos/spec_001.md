@@ -83,7 +83,7 @@ Cinco minutos antes del siguiente periodo de atención de la sede, Supabase cier
 
 La limpieza de workspace se distingue de los cambios de negocio que ya ocurren al cerrar Caja: los pedidos POS abiertos se cancelan según la regla existente. La futura implementación debe evitar que esa limpieza marque como completados o cambie artificialmente los estados de Cocina, Salón o Delivery; debe conservar las filas y permitir consultar su estado histórico.
 
-**Estado de implementación:** el cierre de Caja y la cancelación de pedidos abiertos ya existen; limpiar por sesión la vista de Cocina, Salón y Delivery todavía está pendiente.
+**Estado de implementación:** el cierre de Caja y la cancelación de pedidos abiertos ya existen. El cierre también marca las entradas de Cocina, Salón y Delivery como fuera del workspace del turno, sin borrar filas ni cambiar sus estados; el siguiente turno consulta solo entradas no limpiadas. La purga por antigüedad de Cocina quedó desactivada.
 
 El ciclo principal de pedidos conserva los pedidos abiertos y los pedidos pagados. Las colas de preparación y servicio son capas opcionales: solo se crean/consultan cuando el restaurante tiene activa la necesidad correspondiente. Si no están activas, el pedido sigue el flujo normal sin pasar por esas colas.
 

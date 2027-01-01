@@ -79,7 +79,7 @@ Cada restaurante con Salón tiene una cola de pedidos por servir. Si Cocina est�
 
 **Decisión de limpieza por turno:** al cerrar Caja, las entradas del turno dejan de aparecer en la cola activa de Salón. Se conservan sus filas y el estado real (incluido «Listo para entregar» o «Entregado»), sin marcarlas como entregadas ni borrar su historial. El siguiente turno inicia con la cola visible vacía y con la numeración de pedidos desde N.° 1.
 
-**Estado de implementación:** la cola actualmente oculta las entradas que ya no están listas, pero no limpia por sesión las entradas listas cuando se cierra Caja. La limpieza de workspace descrita arriba sigue pendiente.
+**Estado de implementación:** el cierre de Caja marca las entradas de la sede como fuera del workspace del turno. El listado solo carga entradas listas que no estén marcadas como limpiadas; las filas y sus estados se conservan.
 
 **Listo en Cocina** y **Entregado en Salón** son estados distintos. Marcar entregado registra su actor y hora; opcionalmente activa el evento `salon_order_delivered` de impresión.
 
