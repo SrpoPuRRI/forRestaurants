@@ -128,6 +128,22 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     if (count && count.textContent !== nextCount) count.textContent = nextCount;
   }
 
+  function updateCashOverviewDom() {
+    const overview = document.querySelector(".cash-overview");
+    if (!overview) return;
+    const isOpen = Boolean(data.session?.is_open);
+    overview.classList.toggle("is-open", isOpen);
+    overview.classList.toggle("is-closed", !isOpen);
+    const pill = overview.querySelector(".cash-state-pill");
+    if (pill) pill.textContent = isOpen ? `ABIERTA · TURNO ${Number(data.session.shift_number) || 1}` : "CAJA CERRADA";
+    const summary = overview.querySelector(".cash-summary");
+    if (summary) {
+      const values = summary.querySelectorAll("article strong");
+      if (values[0]) values[0].textContent = money(data.session.sales_total);
+      if (values[1]) values[1].textContent = formatTimestamp(data.session.opened_at);
+    }
+  }
+
   function explainCashError(error) {
     const message = String(error?.message || error || "");
     if (message.includes("cash_session_closed")) return "La caja está cerrada. Si eres cajero, abre la caja. Si el problema persiste, comunícate con tu cajero.";
@@ -395,13 +411,17 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       const refreshVisibleCash = async () => {
         if (state.page !== "cash" || document.hidden) return;
         try {
+          const wasOpen = Boolean(data.session?.is_open);
           const before = JSON.stringify([data.session, data.locationStates]);
           await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]);
           const status = { _changed: before !== JSON.stringify([data.session, data.locationStates]) };
-          if (status._changed) { await loadTransactions(true); rerenderCashAware(); }
+          if (status._changed) {
+            await loadTransactions(true);
+            if (wasOpen !== Boolean(data.session?.is_open)) rerenderCashAware();
+            else updateCashOverviewDom();
+          }
         } catch (error) {
           data.transactionError = explainCashError(error);
-          rerenderCashAware();
         }
       };
       cashStatusTimer = window.setInterval(refreshVisibleCash, 15_000);
