@@ -39,7 +39,7 @@ Al marcar una parte como lista, se registra una marca de tiempo para ese pedido,
 
 **Listo en Cocina** y **Entregado en Salón** son estados diferentes. Completar la preparación no debe registrar automáticamente que el mesero ya entregó el pedido. Si Salón está activo, el pedido listo puede pasar a su cola de servicio según el flujo configurado.
 
-La cola local guarda el pedido original, el progreso por unidad y eventos con actor/fecha. Cocina integra pedidos abiertos o pagados según Configuración. Los completados se borran al abrir Cocina si tienen más de dos días; falta un borrado programado en servidor. El inventario no se gestiona: la disponibilidad es un estado de venta y el personal puede declarar una unidad o producto fuera de stock. La distribución de productos entre Cocina y Barra está pendiente.
+La cola local guarda el pedido original, el progreso por unidad y eventos con actor/fecha. Cocina integra pedidos abiertos o pagados según Configuración. **Decisión de turno:** al cerrar Caja, sus entradas se quitan de la vista operativa, pero se conservan con su estado y eventos; no se marcan como completadas por limpiar el workspace. El siguiente turno empieza con la vista vacía y su numeración de pedidos desde N.° 1. La implementación actual todavía elimina entradas completadas de más de dos días al abrir Cocina; ese borrado no corresponde a la decisión nueva y queda pendiente retirarlo al implementar la limpieza por turno. El inventario no se gestiona: la disponibilidad es un estado de venta y el personal puede declarar una unidad o producto fuera de stock. La distribución de productos entre Cocina y Barra está pendiente.
 
 ## Propuesta inicial: productos fuera de stock
 
@@ -49,7 +49,7 @@ La acción **Quitar por fuera de stock** durante la preparación permite registr
 
 ## Retención de la cola
 
-La cola debe conservar las marcas de tiempo de entrada, de los artículos/unidades y de finalización total. Como propuesta, los pedidos completados hace más de dos días se eliminan de la cola para limitar su crecimiento. Falta decidir si la limpieza elimina solo la entrada operativa de la cola o también sus marcas de tiempo/historial; los datos originales del pedido deben tratarse por separado.
+La cola conserva las marcas de tiempo de entrada, de los artículos/unidades y de finalización total. Al cerrar Caja se limpia la vista del turno y se conservan las filas, estados y eventos para consulta histórica. No se eliminan registros ni se atribuye finalización a un pedido que seguía en preparación. La limpieza se realiza por sesión de Caja; no se aplica un borrado por antigüedad de dos días.
 
 Estas estructuras y reglas son diseño funcional en discusión: aún no se ha decidido la forma física de tablas, columnas, arrays u objetos, ni se han añadido a la base de datos.
 

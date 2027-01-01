@@ -77,6 +77,10 @@ Organizar el servicio en el local mediante un plano por pisos, mesas, ocupación
 
 Cada restaurante con Salón tiene una cola de pedidos por servir. Si Cocina está activa, los pedidos llegan cuando Cocina los marca listos; sin Cocina, Salón recibe directamente los pedidos que cumplan la configuración de integración.
 
+**Decisión de limpieza por turno:** al cerrar Caja, las entradas del turno dejan de aparecer en la cola activa de Salón. Se conservan sus filas y el estado real (incluido «Listo para entregar» o «Entregado»), sin marcarlas como entregadas ni borrar su historial. El siguiente turno inicia con la cola visible vacía y con la numeración de pedidos desde N.° 1.
+
+**Estado de implementación:** la cola actualmente oculta las entradas que ya no están listas, pero no limpia por sesión las entradas listas cuando se cierra Caja. La limpieza de workspace descrita arriba sigue pendiente.
+
 **Listo en Cocina** y **Entregado en Salón** son estados distintos. Marcar entregado registra su actor y hora; opcionalmente activa el evento `salon_order_delivered` de impresión.
 
 - Un piso: las referencias dicen **Mesa N**.

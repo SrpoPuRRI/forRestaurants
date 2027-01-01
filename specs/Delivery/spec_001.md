@@ -59,22 +59,32 @@ La Task tiene estado propio, independiente del estado del pedido:
 
 La primera ruta local permite crear, enlazar, dejar lista, confirmar la entrega o cancelar una Task con motivo. La etapa «En entrega», sus permisos específicos, prueba de entrega, fallos y devoluciones siguen pendientes. Los eventos conservan actor y hora cuando hay un actor. Si el pedido enlazado se cancela o cambia de modo que ya no coincide, la Task vuelve a esperar un pedido.
 
+## Limpieza del workspace al cerrar Caja
+
+**Decisión:** cuando se cierra la Caja de una sede, las Tasks visibles de Delivery de ese turno se quitan de la vista operativa. Se conservan íntegramente la Task, su estado actual y sus eventos. Limpiar el workspace nunca significa marcarla como completada o cancelada ni borrar su registro. Esto incluye Tasks que quedaron esperando pedido, enlazadas, listas, en entrega, completadas o canceladas: el estado que tengan al momento del cierre se conserva.
+
+El siguiente turno comienza con la pipeline de Delivery vacía y su numeración visible de pedidos vuelve a N.° 1, aunque el historial anterior siga guardado. Esta limpieza es por cierre de Caja/sesión de turno y sede, no por una eliminación global del restaurante. Las reglas existentes del Flujo de pedidos para cancelar pedidos POS abiertos al cierre permanecen vigentes; la limpieza del workspace no añade transiciones de estado a Delivery.
+
+**Estado de implementación:** esta decisión está documentada, pero la limpieza por turno todavía debe implementarse. Hoy las Tasks pueden seguir visibles después del cierre porque no tienen una marca de limpieza vinculada a la sesión de Caja.
+
 ## Cocina, pago y disponibilidad para entregar
 
 La configuración de **Cocina** y el requisito de **Delivery** son independientes:
 
 - `kitchen_entry_mode` conserva su función actual: Cocina recibe el pedido al abrirse (`open`) o después del pago (`paid`).
 - Delivery tendrá una preferencia `delivery_ready_payment_requirement`: `open` permite marcar listo una vez que el pedido está abierto; `paid` requiere que el pedido esté pagado e inmortalizado.
-- Sin Cocina, Cajero puede marcar la Task **Lista para entregar** cuando se cumpla el requisito de pago configurado.
-- Con Cocina, además del requisito de pago, el pedido debe estar marcado como preparado en la cola de Cocina. La Task pasa automáticamente a lista cuando se cumplen ambas condiciones, independientemente del orden en que ocurran.
+- Sin Cocina ni Salón, Cajero puede marcar la Task **Lista para entregar** cuando se cumpla el requisito de pago configurado.
+- Con solo Cocina, además del requisito de pago, el pedido debe quedar completado en la cola de Cocina. La Task pasa automáticamente a lista cuando se cumplen ambas condiciones, independientemente del orden en que ocurran.
+- Si Salón está activo, el pedido Delivery también recorre la cola de Salón. Con Cocina y Salón, llega a Salón después de completarse en Cocina; con solo Salón, llega según `salon_entry_mode`. Cuando Salón marca el pedido como entregado al repartidor, la Task pasa automáticamente a **Lista para entregar**, siempre que ya cumpla el requisito de pago.
+- Si el pago o el traspaso de Cocina/Salón ocurrió antes de enlazar el pedido, el vínculo consulta el estado existente y avanza la Task si ya se cumplen las condiciones.
 - La contraentrega no se resuelve cambiando `kitchen_entry_mode`: el requisito de pago de la Task y la forma de cobrar son reglas separadas. La política específica de contraentrega queda pendiente.
 
-El servidor debe verificar el estado real y actual del pedido y de Cocina al cambiar la Task a lista. La interfaz no puede marcarla lista si solo conoce una copia desactualizada.
+El servidor debe verificar el estado real y actual del pedido y de los workspaces activos al cambiar la Task a lista. La interfaz no puede marcarla lista si solo conoce una copia desactualizada.
 
 ## Roles y acceso inicial
 
 - El espacio de trabajo Delivery requiere que la necesidad Delivery esté activa.
-- En la ruta local, Administración y Cajero crean Tasks, enlazan pedidos, confirman entregas o cancelan Tasks con motivo. Pueden marcar **Lista para entregar** cuando no hay Cocina. Repartidor puede consultar las Tasks.
+- En la ruta local, Administración y Cajero crean Tasks, enlazan pedidos, confirman entregas o cancelan Tasks con motivo. Pueden marcar **Lista para entregar** manualmente solo cuando no están activos Cocina ni Salón. Repartidor puede consultar las Tasks.
 - Las acciones de salida, entrega y registro de fallos del rol Repartidor siguen pendientes.
 - Administración configura el requisito de pago para quedar listo. La configuración se muestra solo con Delivery activo.
 - CRM es opcional: su ausencia no bloquea Tasks ni clientes efímeros.
@@ -85,7 +95,7 @@ No se incluyen integración de proveedor, cálculo/cobertura de tarifa, distanci
 
 ## Implementación local y pendientes
 
-La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La migración `202612270002_optional_order_customer_documents.sql` agrega los snapshots DNI/RUC de Delivery y pedidos, extrae el marcador en servidor y actualiza los formatos de ticket existentes. La migración `202612270003_location_scoped_persistent_customers.sql` limita clientes y segmentos a sus sedes, reduce el perfil persistente a nombre, teléfono y permiso nullable de campañas, y habilita seleccionar clientes guardados y sus direcciones en Delivery cuando CRM está activo. La interfaz permite crear, enlazar y cerrar Tasks y consultar su estado. Las reglas de pago y preparación consultan el pedido y la cola de Cocina. Una vez enlazado, el pedido de Delivery deja de aparecer en la cola de servicio de Salón.
+La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La migración `202612270002_optional_order_customer_documents.sql` agrega los snapshots DNI/RUC de Delivery y pedidos, extrae el marcador en servidor y actualiza los formatos de ticket existentes. La migración `202612270003_location_scoped_persistent_customers.sql` limita clientes y segmentos a sus sedes, reduce el perfil persistente a nombre, teléfono y permiso nullable de campañas, y habilita seleccionar clientes guardados y sus direcciones en Delivery cuando CRM está activo. El vínculo y el pago sincronizan con los estados operativos de Cocina y Salón según las necesidades activas; si Salón está activo, su entrega al repartidor habilita el siguiente estado de Delivery.
 
 Siguen pendientes conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto.
 

@@ -328,10 +328,14 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const orderStatus = data.deliveryOrderStatuses[task.linked_open_order_id];
       const actions = canOperate && task.status === "waiting_order"
         ? `<button class="btn primary" type="button" data-delivery-link="${escText(task.id)}">Enlazar pedido</button>`
-        : task.status === "order_linked" && canOperate && !has("kitchen")
+        : task.status === "order_linked" && canOperate && !has("kitchen") && !has("salon")
           ? `<button class="btn primary" type="button" data-delivery-ready="${escText(task.id)}">Marcar lista para entregar</button>`
-          : task.status === "order_linked" && has("kitchen")
-            ? '<span class="meta delivery-waiting-kitchen">Esperando que Cocina marque el pedido como preparado</span>' : "";
+          : task.status === "order_linked" && has("salon") && has("kitchen")
+            ? '<span class="meta delivery-waiting-kitchen">Esperando que Cocina prepare y Salón entregue el pedido al repartidor</span>'
+            : task.status === "order_linked" && has("salon")
+              ? '<span class="meta delivery-waiting-kitchen">Esperando que Salón entregue el pedido al repartidor</span>'
+            : task.status === "order_linked" && has("kitchen")
+              ? '<span class="meta delivery-waiting-kitchen">Esperando que Cocina marque el pedido como preparado</span>' : "";
       return `<article class="delivery-task-card delivery-task-compact"><h3>${escText(task.customer_name_snapshot)}</h3><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span><div class="delivery-task-actions">${actions}
       ${(courier || canOperate) && task.status === "ready_for_delivery" ? `<button class="btn primary" type="button" data-delivery-start="${escText(task.id)}">Iniciar entrega</button>` : ""}
       ${orderStatus === "paid" ? '<span class="delivery-match-badge">Pedido pagado</span>' : ""}

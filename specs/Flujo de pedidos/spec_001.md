@@ -77,7 +77,13 @@ La interfaz carga los métodos manuales habilitados del restaurante al abrir el 
 
 ## Cierre automático de Caja y operaciones pendientes
 
-Cinco minutos antes del siguiente periodo de atención de la sede, Supabase cierra automáticamente la sesión de Caja aunque no haya cuentas conectadas. La revisión corre cada minuto. El cierre conserva pagos ya confirmados y cancela pedidos abiertos y sus tareas pendientes; solicitudes que intenten operar después reciben `cash_session_closed`. La migración `202612070001_cash_statistics_and_shift_close.sql` instala el proceso. No se usa `closedCashier` como resultado de un pago.
+Cinco minutos antes del siguiente periodo de atención de la sede, Supabase cierra automáticamente la sesión de Caja aunque no haya cuentas conectadas. La revisión corre cada minuto. El cierre conserva pagos ya confirmados y cancela los pedidos abiertos; solicitudes que intenten operar después reciben `cash_session_closed`. La migración `202612070001_cash_statistics_and_shift_close.sql` instala el proceso. No se usa `closedCashier` como resultado de un pago.
+
+**Decisión de limpieza al cerrar Caja:** el cierre vacía la vista operativa del turno en Flujo de pedidos, Cocina, Salón y Delivery. Esto es una limpieza del workspace, no una eliminación de registros: se conservan las tareas, pedidos, estados y eventos exactamente como correspondan al momento del cierre. En particular, una tarea de Delivery no se marca como completada ni cancelada solo para despejar la vista. Al iniciar el siguiente turno, los workspaces comienzan vacíos y el número visible de pedido vuelve a **N.° 1** para esa nueva sesión de Caja. Los pagos e historial financiero continúan conservados.
+
+La limpieza de workspace se distingue de los cambios de negocio que ya ocurren al cerrar Caja: los pedidos POS abiertos se cancelan según la regla existente. La futura implementación debe evitar que esa limpieza marque como completados o cambie artificialmente los estados de Cocina, Salón o Delivery; debe conservar las filas y permitir consultar su estado histórico.
+
+**Estado de implementación:** el cierre de Caja y la cancelación de pedidos abiertos ya existen; limpiar por sesión la vista de Cocina, Salón y Delivery todavía está pendiente.
 
 El ciclo principal de pedidos conserva los pedidos abiertos y los pedidos pagados. Las colas de preparación y servicio son capas opcionales: solo se crean/consultan cuando el restaurante tiene activa la necesidad correspondiente. Si no están activas, el pedido sigue el flujo normal sin pasar por esas colas.
 
@@ -102,7 +108,7 @@ Las reglas finales están pendientes de definición para estas combinaciones:
 - **Cocina + Delivery sin Salón:** definir entrega/recogida y cómo el pago virtual habilita el envío a preparación.
 - **Cocina + Salón + Delivery:** definir cómo conviven las colas de Cocina, servicio en Salón y pedidos de Delivery.
 
-Los datos y estados de una cola deben respetar el restaurante, sede, canal y permisos. Desactivar una necesidad oculta su cola y bloquea nuevas transiciones por ese flujo, pero conserva pedidos y registros existentes.
+Los datos y estados de una cola deben respetar el restaurante, sede, canal y permisos. Desactivar una necesidad oculta su cola y bloquea nuevas transiciones por ese flujo, pero conserva pedidos y registros existentes. Al cerrar Caja se ocultan del workspace las entradas del turno, sin convertir su estado en «completado» ni borrar su historial.
 
 ## Registro vigente de pedidos pagados
 
