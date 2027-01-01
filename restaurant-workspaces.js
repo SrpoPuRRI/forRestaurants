@@ -622,8 +622,9 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const total = () => [...items.values()].reduce((sum,item) => sum + item.quantity,0);
       const sync = () => {
         const values = new FormData(form);
+        const addressName = form.querySelector('[name="address_name"]')?.value || draft.address_name;
         submit.disabled = index === 0 ? !(draft.crm_customer_id || String(values.get("customer_name") || "").trim())
-          : index === 1 ? !addressEditor.isValid() || !String(new FormData(form).get("address_name") || "").trim() : !items.size;
+          : index === 1 ? !addressEditor.isValid() || !String(addressName || "").trim() : !items.size;
       };
       if (index === 2) {
         const note = form.querySelector("[data-order-note]");
