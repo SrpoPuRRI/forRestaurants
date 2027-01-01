@@ -1947,7 +1947,7 @@ export default function createOrderFlow({
           const paidQueueOrder = { id: paidOrderId, kind: "paid", source_open_order_id: sourceOpenOrderId, location_id: orderNow.location_id || currentLocationId(), table_label: deliveryOrder ? null : state.orderTableLabel, note: orderNow.note || "", items: toWorkspaceItems(orderNow.items) };
           let paidQueueWritten = false;
           if (paidOrderId && workspaces?.has("kitchen") && (state.restaurantSettings?.kitchen_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("kitchen", paidQueueOrder) || paidQueueWritten;
-          if (!deliveryOrder && paidOrderId && workspaces?.has("salon") && (state.restaurantSettings?.salon_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("salon", paidQueueOrder) || paidQueueWritten;
+          if (!deliveryOrder && paidOrderId && !workspaces?.has("kitchen") && workspaces?.has("salon") && (state.restaurantSettings?.salon_entry_mode === "paid" || !sourceOpenOrderId)) paidQueueWritten = await workspaces.enqueueOrder("salon", paidQueueOrder) || paidQueueWritten;
           if (!deliveryOrder && sourceOpenOrderId && workspaces?.has("salon") && (paidQueueWritten || await workspaces.hasOpenOrderQueue(sourceOpenOrderId) || !paidQueueOrder.items.length)) await workspaces.clearOpenOrderTable(sourceOpenOrderId);
           d.close();
           if (deliveryOrder) await onDeliveryPaid?.();
@@ -2301,7 +2301,7 @@ export default function createOrderFlow({
     if ((state.restaurantNeeds || []).includes("printing_systems"))
       await printTicket({ type: "open_order_created", data: { order_id: id, location_id: data.activeOpen.location_id, table_label: state.orderTableLabel, note: data.activeOpen.note, items: toWorkspaceItems(data.activeDraft.items) } });
     if (workspaces?.has("kitchen") && state.restaurantSettings?.kitchen_entry_mode === "open") await workspaces.enqueueOrder("kitchen", { id, kind: "open", location_id: data.activeOpen.location_id, table_label: state.orderTableLabel, note: data.activeOpen.note, items: toWorkspaceItems(data.activeDraft?.items || []) });
-    if (workspaces?.has("salon") && state.restaurantSettings?.salon_entry_mode === "open") await workspaces.enqueueOrder("salon", { id, kind: "open", location_id: data.activeOpen.location_id, table_label: state.orderTableLabel, note: data.activeOpen.note, items: toWorkspaceItems(data.activeOpen.items || []) });
+    if (!workspaces?.has("kitchen") && workspaces?.has("salon") && state.restaurantSettings?.salon_entry_mode === "open") await workspaces.enqueueOrder("salon", { id, kind: "open", location_id: data.activeOpen.location_id, table_label: state.orderTableLabel, note: data.activeOpen.note, items: toWorkspaceItems(data.activeOpen.items || []) });
     data.activeDraft = null;
     data.pendingArbitraryAuthorizationAt = 0;
     data.promotionCouponCode = "";
@@ -2346,7 +2346,7 @@ export default function createOrderFlow({
         if ((state.restaurantNeeds || []).includes("printing_systems"))
           await printTicket({ type: "open_order_updated", data: { order_id: current.id, revision: current.revision, location_id: current.location_id, table_label: state.orderTableLabel, note: current.note, items: toWorkspaceItems(current.items) } });
         if (workspaces?.has("kitchen") && state.restaurantSettings?.kitchen_entry_mode === "open") await workspaces.enqueueOrder("kitchen", { id: current.id, kind: "open", location_id: current.location_id, table_label: state.orderTableLabel, note: current.note, items: toWorkspaceItems(current.items) });
-        if (workspaces?.has("salon") && state.restaurantSettings?.salon_entry_mode === "open") await workspaces.enqueueOrder("salon", { id: current.id, kind: "open", location_id: current.location_id, table_label: state.orderTableLabel, note: current.note, items: toWorkspaceItems(current.items) });
+        if (!workspaces?.has("kitchen") && workspaces?.has("salon") && state.restaurantSettings?.salon_entry_mode === "open") await workspaces.enqueueOrder("salon", { id: current.id, kind: "open", location_id: current.location_id, table_label: state.orderTableLabel, note: current.note, items: toWorkspaceItems(current.items) });
       } while (data.saveQueued);
     } finally {
       data.saveBusy = false;
