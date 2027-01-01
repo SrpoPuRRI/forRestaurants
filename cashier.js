@@ -76,7 +76,6 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   }
 
   function renderRows() {
-    if (data.loadingTransactions && !data.transactionsHaveSnapshot) return '<tr><td class="cash-table-message" colspan="7">Cargando transacciones…</td></tr>';
     if (data.transactionError && !data.transactionsHaveSnapshot) return `<tr><td class="cash-table-message error" colspan="7">${esc(data.transactionError)}</td></tr>`;
     if (!data.transactions.length) return '<tr><td class="cash-table-message" colspan="7"><strong>Aún no hay transacciones para mostrar</strong><span>Los pagos registrados al pagar pedidos aparecerán aquí.</span></td></tr>';
     return data.transactions.map((tx) => {
