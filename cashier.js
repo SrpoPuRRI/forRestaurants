@@ -23,6 +23,21 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     ? getSelectedLocationId() || state.locationId || locations()[0]?.id || ""
     : data.locationId || state.locationId || getSelectedLocationId() || locations()[0]?.id || "";
 
+  function rerenderCashAware() {
+    const tableWrap = state.page === "cash" ? document.querySelector(".cash-table-wrap") : null;
+    const scrollLeft = tableWrap?.scrollLeft || 0;
+    const scrollTop = tableWrap?.scrollTop || 0;
+    rerender();
+    if (tableWrap && (scrollLeft || scrollTop)) {
+      window.requestAnimationFrame(() => {
+        const nextWrap = document.querySelector(".cash-table-wrap");
+        if (!nextWrap) return;
+        nextWrap.scrollLeft = scrollLeft;
+        nextWrap.scrollTop = scrollTop;
+      });
+    }
+  }
+
   function formatTimestamp(value) {
     if (!value) return "—";
     return new Intl.DateTimeFormat("es-PE", {
@@ -94,9 +109,23 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
 
   function updateTransactionDom() {
     const body = document.querySelector("#cash-transactions-body");
-    if (body) body.innerHTML = renderRows();
+    const rows = renderRows();
+    if (body && body.innerHTML !== rows) {
+      const tableWrap = body.closest(".cash-table-wrap");
+      const scrollLeft = tableWrap?.scrollLeft || 0;
+      const scrollTop = tableWrap?.scrollTop || 0;
+      body.innerHTML = rows;
+      if (tableWrap && (scrollLeft || scrollTop)) {
+        window.requestAnimationFrame(() => {
+          if (!tableWrap.isConnected) return;
+          tableWrap.scrollLeft = scrollLeft;
+          tableWrap.scrollTop = scrollTop;
+        });
+      }
+    }
     const count = document.querySelector(".cash-count");
-    if (count) count.textContent = String(data.transactions.length);
+    const nextCount = String(data.transactions.length);
+    if (count && count.textContent !== nextCount) count.textContent = nextCount;
   }
 
   function explainCashError(error) {
@@ -221,7 +250,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         data.transactionsLoaded = false;
         data.transactionsHaveSnapshot = false;
         await loadTransactions(true);
-        rerender();
+        rerenderCashAware();
       });
     };
     draw();
@@ -292,7 +321,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         d.close();
         toast("Transacción registrada.");
         if (fromDelivery && typeof onRecorded === "function") await onRecorded();
-        if (!fromDelivery) rerender();
+        if (!fromDelivery) rerenderCashAware();
       } catch (cause) {
         const message = String(cause?.message || "");
         errorBox.textContent = message.includes("cash_session_closed")
@@ -346,7 +375,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         await loadTransactions(true);
         d.close();
         data.busy = false;
-        rerender();
+        rerenderCashAware();
       } catch (cause) {
         error.textContent = cause?.message && !cause.message.includes("cash_") && !cause.message.includes("active_account_required")
           ? cause.message
@@ -367,10 +396,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
           const before = JSON.stringify([data.session, data.locationStates]);
           await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]);
           const status = { _changed: before !== JSON.stringify([data.session, data.locationStates]) };
-          if (status._changed) { await loadTransactions(true); rerender(); }
+          if (status._changed) { await loadTransactions(true); rerenderCashAware(); }
         } catch (error) {
           data.transactionError = explainCashError(error);
-          rerender();
+          rerenderCashAware();
         }
       };
       cashStatusTimer = window.setInterval(refreshVisibleCash, 15_000);
@@ -392,7 +421,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       data.transactionError = "";
       try { await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]); await loadTransactions(true); }
       catch (error) { data.transactionError = explainCashError(error); }
-      rerender();
+      rerenderCashAware();
     });
     document.querySelector("#cash-open-date")?.addEventListener("click", () => openDateDialog());
     document.querySelector("#start-cash")?.addEventListener("click", () => dialog());
@@ -404,11 +433,11 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       try { await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]); await loadTransactions(true); }
       catch (error) { data.transactionError = explainCashError(error); }
       finally { if (button) button.disabled = false; }
-      rerender();
+      rerenderCashAware();
     });
     Promise.all([refreshStatus().catch((error) => { data.transactionError = explainCashError(error); return { _changed: false }; }), loadLocationStates(), loadAvailableDates().catch((error) => { data.transactionError = explainCashError(error); })])
       .then(() => loadTransactions(true))
-      .then(() => { if (state.page === "cash") rerender(); });
+      .then(() => { if (state.page === "cash") rerenderCashAware(); });
   }
 
   function prepareLocation() {
