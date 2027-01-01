@@ -1,6 +1,8 @@
 export default function createCashier({ state, supabase, render: rerender, esc, money, verifyPassword, toast, getLocations = () => [], getSelectedLocationId = () => "", onCashClosed = () => {} }) {
   let cashStatusTimer = null;
   let cashTransactionsTimer = null;
+  let cashTableScrollLeft = 0;
+  let cashTableScrollTop = 0;
   const data = {
     session: { is_open: false },
     busy: false,
@@ -25,17 +27,26 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
 
   function rerenderCashAware() {
     const tableWrap = state.page === "cash" ? document.querySelector(".cash-table-wrap") : null;
-    const scrollLeft = tableWrap?.scrollLeft || 0;
-    const scrollTop = tableWrap?.scrollTop || 0;
+    if (tableWrap) {
+      cashTableScrollLeft = tableWrap.scrollLeft;
+      cashTableScrollTop = tableWrap.scrollTop;
+    }
     rerender();
-    if (tableWrap && (scrollLeft || scrollTop)) {
-      window.requestAnimationFrame(() => {
+    if (tableWrap) {
+      const restore = () => {
         const nextWrap = document.querySelector(".cash-table-wrap");
         if (!nextWrap) return;
-        nextWrap.scrollLeft = scrollLeft;
-        nextWrap.scrollTop = scrollTop;
-      });
+        nextWrap.scrollTo({ left: cashTableScrollLeft, top: cashTableScrollTop, behavior: "instant" });
+      };
+      window.requestAnimationFrame(() => { restore(); window.setTimeout(restore, 60); });
     }
+  }
+
+  function bindCashTableScroll() {
+    document.querySelector(".cash-table-wrap")?.addEventListener("scroll", (event) => {
+      cashTableScrollLeft = event.currentTarget.scrollLeft;
+      cashTableScrollTop = event.currentTarget.scrollTop;
+    }, { passive: true });
   }
 
   function formatTimestamp(value) {
@@ -112,14 +123,15 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     const rows = renderRows();
     if (body && body.innerHTML !== rows) {
       const tableWrap = body.closest(".cash-table-wrap");
-      const scrollLeft = tableWrap?.scrollLeft || 0;
-      const scrollTop = tableWrap?.scrollTop || 0;
+      if (tableWrap) {
+        cashTableScrollLeft = tableWrap.scrollLeft;
+        cashTableScrollTop = tableWrap.scrollTop;
+      }
       body.innerHTML = rows;
-      if (tableWrap && (scrollLeft || scrollTop)) {
+      if (tableWrap) {
         window.requestAnimationFrame(() => {
           if (!tableWrap.isConnected) return;
-          tableWrap.scrollLeft = scrollLeft;
-          tableWrap.scrollTop = scrollTop;
+          tableWrap.scrollTo({ left: cashTableScrollLeft, top: cashTableScrollTop, behavior: "instant" });
         });
       }
     }
@@ -407,6 +419,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   }
 
   function bind() {
+    bindCashTableScroll();
     if (!cashStatusTimer) {
       const refreshVisibleCash = async () => {
         if (state.page !== "cash" || document.hidden) return;
