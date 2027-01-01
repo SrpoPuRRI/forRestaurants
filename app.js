@@ -12,11 +12,11 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261231-kitchen-salon-queues-v1";
+import createOrderFlow from "./order-flow.js?v=20261231-kitchen-salon-queues-v2";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
 import createCashier from "./cashier.js?v=delivery-pipeline-v9";
 import createRestaurantSettings from "./restaurant-settings.js?v=crm-modal-save-v1";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=kitchen-salon-queues-v1";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=kitchen-salon-queues-v2";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
