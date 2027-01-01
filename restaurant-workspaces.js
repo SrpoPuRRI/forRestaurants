@@ -2,7 +2,7 @@ import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./deli
 import createCrmWorkspace from "./crm-workspace.js?v=crm-phone-digits-v2";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
 export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
-  const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], servicePaymentStates: {}, settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryError: "", deliveryPaymentDialog: null, deliveryPaymentTimer: null, deliveryPaymentLoading: false, deliveryPaymentRows: [], deliveryPaymentError: "", deliveryRealtimeChannel: null, deliveryRealtimeDebounce: null };
+  const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], servicePaymentStates: {}, settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryRefreshQueued: false, deliveryError: "", deliveryPaymentDialog: null, deliveryPaymentTimer: null, deliveryPaymentLoading: false, deliveryPaymentRows: [], deliveryPaymentError: "", deliveryRealtimeChannel: null, deliveryRealtimeDebounce: null };
   const needs = () => state.restaurantNeeds || [];
   const has = (need) => needs().includes(need);
   const isAdmin = () => state.roleKey === "admin" || state.role === "Administrador";
@@ -151,7 +151,8 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   const canUseDeliveryPayments = () => isAdmin() || deliveryRoleEnabled("courier");
   data.deliveryOrderStatuses = {};
   async function loadDelivery({ silent = false } = {}) {
-    if (!supabase || !state.restaurantId || data.deliveryLoading) return;
+    if (!supabase || !state.restaurantId) return;
+    if (data.deliveryLoading) { data.deliveryRefreshQueued = true; return; }
     const previous = JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryOrderStatuses, data.deliveryError, data.deliveryLocationId]);
     data.deliveryLoading = true;
     if (!silent) { data.deliveryError = ""; refreshView(); }
@@ -160,6 +161,10 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
       const changed = previous !== JSON.stringify([data.deliveryLocations, data.deliveryTasks, data.deliveryOrderStatuses, data.deliveryError, data.deliveryLocationId]);
       if (data.page === "delivery" && (!silent || changed)) refreshView();
       if (data.deliveryPaymentDialog?.open && changed) renderDeliveryPayments();
+      if (data.deliveryRefreshQueued) {
+        data.deliveryRefreshQueued = false;
+        setTimeout(() => { if (data.page === "delivery") void loadDelivery({ silent: true }); }, 0);
+      }
     };
     let locationQuery = supabase.from("locations").select("id,name,is_active").eq("restaurant_id",state.restaurantId).eq("is_active",true).order("name");
     if (!isAdmin()) locationQuery = state.locationId ? locationQuery.eq("id",state.locationId) : locationQuery.limit(0);
@@ -242,6 +247,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     data.service = [];
     data.deliveryTasks = [];
     data.deliveryOrderStatuses = {};
+    data.deliveryRefreshQueued = false;
     data.deliveryLocations = [];
     data.deliveryLocationId = "";
     data.deliveryError = "";
