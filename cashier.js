@@ -186,15 +186,17 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       });
       if (error) throw error;
       if (selectedLocationId() === requestedLocationId) {
-        data.transactions = Array.isArray(rows) ? rows : [];
+        const nextTransactions = Array.isArray(rows) ? rows : [];
+        const changed = JSON.stringify(data.transactions) !== JSON.stringify(nextTransactions);
+        data.transactions = nextTransactions;
         data.transactionsHaveSnapshot = true;
+        if (changed) updateTransactionDom();
       }
     } catch (error) {
       if (selectedLocationId() === requestedLocationId && !hadSnapshot) data.transactionError = explainCashError(error) || "No se pudieron cargar las transacciones.";
     } finally {
       data.transactionsLoaded = selectedLocationId() === requestedLocationId;
       data.loadingTransactions = false;
-      updateTransactionDom();
       if (!data.transactionsLoaded && state.page === "cash") loadTransactions(true);
     }
   }

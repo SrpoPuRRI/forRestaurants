@@ -14,7 +14,7 @@ import {
 } from "./supabase-config.js";
 import createOrderFlow from "./order-flow.js?v=20261224-delivery-roles-v5";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
-import createCashier from "./cashier.js?v=delivery-pipeline-v5";
+import createCashier from "./cashier.js?v=delivery-pipeline-v6";
 import createRestaurantSettings from "./restaurant-settings.js?v=crm-modal-save-v1";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=delivery-pipeline-v6";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
