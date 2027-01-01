@@ -1353,7 +1353,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   async function enqueueOrder(destination, order) {
     if (!supabase || !has(destination === "kitchen" ? "kitchen" : "salon")) return false;
     if (!(order.items || []).length) return false;
-    const { error } = await supabase.rpc("workspace_enqueue_order", {
+    const { error } = await supabase.rpc("workspace_enqueue_order_from_order_flow", {
       p_destination: destination, p_source_order_id: order.id, p_source_order_kind: order.kind,
       p_location_id: order.location_id || null, p_table_id: state.orderTableId || null, p_table_label: order.table_label || null,
       p_order_note: String(order.note || "").replace(/[.]{3}[0-9]{8}([^0-9]|$)/g, "$1").replace(/[ \t]{2,}/g, " ").trim(),
