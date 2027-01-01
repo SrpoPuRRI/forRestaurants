@@ -3,6 +3,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   let cashTransactionsTimer = null;
   let cashTableScrollLeft = 0;
   let cashTableScrollTop = 0;
+  let cashTableScrollActive = false;
+  let pendingCashRerender = false;
+  let pendingCashRowsUpdate = false;
+  let cashScrollSettleTimer = null;
   const data = {
     session: { is_open: false },
     busy: false,
@@ -26,6 +30,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     : data.locationId || state.locationId || getSelectedLocationId() || locations()[0]?.id || "";
 
   function rerenderCashAware() {
+    if (state.page === "cash" && cashTableScrollActive) {
+      pendingCashRerender = true;
+      return;
+    }
     const tableWrap = state.page === "cash" ? document.querySelector(".cash-table-wrap") : null;
     if (tableWrap) {
       cashTableScrollLeft = tableWrap.scrollLeft;
@@ -33,19 +41,38 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     }
     rerender();
     if (tableWrap) {
-      const restore = () => {
+      window.requestAnimationFrame(() => {
         const nextWrap = document.querySelector(".cash-table-wrap");
         if (!nextWrap) return;
         nextWrap.scrollTo({ left: cashTableScrollLeft, top: cashTableScrollTop, behavior: "instant" });
-      };
-      window.requestAnimationFrame(() => { restore(); window.setTimeout(restore, 60); });
+      });
     }
   }
 
   function bindCashTableScroll() {
-    document.querySelector(".cash-table-wrap")?.addEventListener("scroll", (event) => {
+    const tableWrap = document.querySelector(".cash-table-wrap");
+    if (!tableWrap || tableWrap.dataset.cashScrollBound === "true") return;
+    tableWrap.dataset.cashScrollBound = "true";
+    const settle = () => {
+      cashTableScrollActive = false;
+      if (pendingCashRerender) {
+        pendingCashRerender = false;
+        rerenderCashAware();
+      } else if (pendingCashRowsUpdate) {
+        pendingCashRowsUpdate = false;
+        updateTransactionDom();
+      }
+    };
+    tableWrap.addEventListener("scroll", (event) => {
       cashTableScrollLeft = event.currentTarget.scrollLeft;
       cashTableScrollTop = event.currentTarget.scrollTop;
+      cashTableScrollActive = true;
+      window.clearTimeout(cashScrollSettleTimer);
+      cashScrollSettleTimer = window.setTimeout(settle, 220);
+    }, { passive: true });
+    tableWrap.addEventListener("scrollend", () => {
+      window.clearTimeout(cashScrollSettleTimer);
+      settle();
     }, { passive: true });
   }
 
@@ -122,6 +149,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     const body = document.querySelector("#cash-transactions-body");
     const rows = renderRows();
     if (body && body.innerHTML !== rows) {
+      if (cashTableScrollActive) {
+        pendingCashRowsUpdate = true;
+        return;
+      }
       const tableWrap = body.closest(".cash-table-wrap");
       if (tableWrap) {
         cashTableScrollLeft = tableWrap.scrollLeft;
