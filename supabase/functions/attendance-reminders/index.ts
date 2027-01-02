@@ -11,7 +11,18 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !serviceKey) return reply(500, { error: "attendance_reminder_service_unavailable" });
   const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
-  if (token !== serviceKey) return reply(401, { error: "service_role_required" });
+  // Supabase's Edge gateway verifies the JWT before this handler runs. Check
+  // the verified service role claim rather than comparing two key env vars,
+  // which can differ during Supabase's API-key rotation.
+  try {
+    const payload = token?.split(".")[1];
+    if (!payload) throw new Error("token_missing_payload");
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=")));
+    if (claims.role !== "service_role") return reply(401, { error: "service_role_required" });
+  } catch {
+    return reply(401, { error: "service_role_required" });
+  }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const now = new Date();
