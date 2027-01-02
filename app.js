@@ -1979,6 +1979,8 @@ function accountDateDialog() {
 }
 
 function attendanceRealMinutes(item, now = Date.now()) {
+  if (Array.isArray(item.segments))
+    return item.segments.reduce((total, segment) => total + attendanceRealMinutes(segment, now), 0);
   const start = item.checked_in_at ? new Date(item.checked_in_at).getTime() : item.entry_required ? null : new Date(item.scheduled_start).getTime();
   if (start === null || now < new Date(item.scheduled_start).getTime()) return 0;
   const end = item.cancelled_at ? new Date(item.cancelled_at).getTime()
@@ -1987,9 +1989,36 @@ function attendanceRealMinutes(item, now = Date.now()) {
       : new Date(item.planned_end).getTime();
   return Math.max(0, (end - start) / 60000);
 }
+function attendanceSegmentMinutes(item, now = Date.now()) {
+  return Array.isArray(item.segments)
+    ? item.segments.reduce((total, segment) => total + attendanceRealMinutes(segment, now), 0)
+    : attendanceRealMinutes(item, now);
+}
+function groupAttendanceShiftSegments(occurrences) {
+  const grouped = new Map();
+  for (const occurrence of occurrences) {
+    const key = String(occurrence.work_date) + ":" + Number(occurrence.turn_number);
+    const segments = grouped.get(key) || [];
+    segments.push(occurrence);
+    grouped.set(key, segments);
+  }
+  return [...grouped.values()].map((segments) => {
+    segments.sort((a, b) => new Date(a.checked_in_at || a.cancelled_at || a.scheduled_start) - new Date(b.checked_in_at || b.cancelled_at || b.scheduled_start));
+    return {
+      ...segments[0],
+      segments,
+      segment_count: segments.length,
+      planned_minutes: Math.max(...segments.map((item) => Number(item.planned_minutes) || 0)),
+      entry_required: segments.some((item) => item.entry_required),
+      exit_required: segments.some((item) => item.exit_required),
+      status: segments.some((item) => item.status === "working") ? "working" : segments.at(-1)?.status,
+      note: segments.map((item) => String(item.note || "").trim()).filter(Boolean).join("\n\n"),
+    };
+  });
+}
 function attendanceMonthColor(item, now = Date.now()) {
   if (!item.entry_required && !item.exit_required) return item.status !== "working" && String(item.note || "").trim() ? "#7044a0" : "#596575";
-  const ratio = Math.max(0, Math.min(1, attendanceRealMinutes(item, now) / Math.max(1, Number(item.planned_minutes))));
+  const ratio = Math.max(0, Math.min(1, attendanceSegmentMinutes(item, now) / Math.max(1, Number(item.planned_minutes))));
   return `hsl(${Math.round(ratio * 120)} 48% 34%)`;
 }
 async function openAttendanceHeatmap(authUserId) {
@@ -2048,16 +2077,25 @@ async function openAttendanceHeatmap(authUserId) {
   const renderCommunication = (data, occurrences) => {
     const panel = dialog.querySelector("[data-communication-content]");
     noteData = data;
+    const segmentNumbers = new Map();
+    for (const group of groupAttendanceShiftSegments(occurrences)) {
+      group.segments.forEach((item, index) => segmentNumbers.set(item.id, { index: index + 1, total: group.segments.length }));
+    }
+    const segmentLabel = (item) => {
+      const segment = segmentNumbers.get(item.id);
+      return segment?.total > 1 ? ` · Tramo ${segment.index}/${segment.total}` : "";
+    };
     const current = employeeView && s.ownAttendance?.status === "Trabajando"
       ? occurrences.find((item) => item.id === s.ownAttendance.occurrence_id && item.status === "working") || null
       : null;
     noteCurrentOccurrence = current;
     const historyItems = occurrences.filter((item) => String(item.note || "").trim() && item.status !== "working" && item.id !== current?.id)
-      .sort((a, b) => b.work_date.localeCompare(a.work_date) || b.turn_number - a.turn_number);
+      .sort((a, b) => b.work_date.localeCompare(a.work_date) || b.turn_number - a.turn_number
+        || new Date(b.checked_in_at || b.cancelled_at || b.scheduled_start) - new Date(a.checked_in_at || a.cancelled_at || a.scheduled_start));
     const shiftItems = [...historyItems, ...(current ? [current] : [])];
     const shiftButtons = shiftItems.map((item) => {
       const isCurrent = current?.id === item.id;
-      return `<button type="button" class="attendance-note-history-square${isCurrent ? " is-active" : ""}" data-select-shift-note="${item.id}" aria-label="${isCurrent ? "Volver al turno actual" : `Ver día ${Number(item.work_date.slice(-2))}, turno ${item.turn_number}`}"><strong>${isCurrent ? "Turno actual" : `Día ${Number(item.work_date.slice(-2))}`}</strong>${isCurrent ? "" : `<span>Turno ${item.turn_number}</span>`}</button>`;
+      return `<button type="button" class="attendance-note-history-square${isCurrent ? " is-active" : ""}" data-select-shift-note="${item.id}" aria-label="${isCurrent ? "Volver al turno actual" : `Ver día ${Number(item.work_date.slice(-2))}, turno ${item.turn_number}`}"><strong>${isCurrent ? "Turno actual" : `Día ${Number(item.work_date.slice(-2))}`}</strong>${isCurrent ? "" : `<span>Turno ${item.turn_number}${segmentLabel(item)}</span>`}</button>`;
     }).join("") || '<div class="meta">Aún no hay notas de turno.</div>';
     const resetNotice = employeeView && data.monthly_note_reset_at
       ? '<div class="attendance-note-reset-notice" data-month-note-reset-notice>El administrador auditó tu nota mensual y la reinició.</div>'
@@ -2072,7 +2110,7 @@ async function openAttendanceHeatmap(authUserId) {
         ? `<label class="dialog-label">Nota mensual<textarea data-month-note maxlength="5000" rows="7">${esc(data.monthly_note || "")}</textarea></label>`
         : `<div class="attendance-note-read">${String(data.monthly_note || "").trim() ? esc(data.monthly_note) : "La nota mensual está vacía."}</div>`;
       const initialShift = current?.note || "";
-       panel.innerHTML = `${resetNotice}<div class="attendance-note-toolbar"><strong>Comunicación</strong><div class="attendance-note-tabs" role="tablist" aria-label="Tipo de nota"><button type="button" class="is-active" data-note-tab="month" role="tab" aria-selected="true">Nota mensual</button><button type="button" data-note-tab="shift" role="tab" aria-selected="false">Nota de turno</button></div></div><section class="attendance-note-edit-panel attendance-note-month-panel" data-note-panel="month"><h3 class="attendance-note-section-title">Nota mensual</h3>${autoReset && adminView ? `<p class="meta attendance-note-cadence">Reinicio automático configurado: ${cadence}.</p>` : ""}${monthlyContent}${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save="monthly" disabled>Guardar</button>' : ""}${resetButton ? `<div class="attendance-note-reset-row">${resetButton}</div>` : ""}</section><section class="attendance-note-edit-panel attendance-note-shift-panel" data-note-panel="shift" hidden><h3 class="attendance-note-section-title">Notas de turno</h3><p class="meta" data-shift-note-context ${current ? "" : "hidden"}>${current ? `Turno actual · Día ${Number(current.work_date.slice(-2))} · turno ${current.turn_number}` : ""}</p><label class="dialog-label"><textarea data-shift-note maxlength="5000" rows="7" ${employeeView && current ? "" : "readonly"} placeholder="${current && employeeView ? "Escribe una nota para este turno…" : "Selecciona una nota de la lista."}">${esc(initialShift)}</textarea></label><div class="attendance-note-shift-footer">${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save="shift" disabled>Guardar</button>' : ""}<div class="attendance-note-history-list" aria-label="Notas de turno">${shiftButtons}</div></div></section>`;
+       panel.innerHTML = `${resetNotice}<div class="attendance-note-toolbar"><strong>Comunicación</strong><div class="attendance-note-tabs" role="tablist" aria-label="Tipo de nota"><button type="button" class="is-active" data-note-tab="month" role="tab" aria-selected="true">Nota mensual</button><button type="button" data-note-tab="shift" role="tab" aria-selected="false">Nota de turno</button></div></div><section class="attendance-note-edit-panel attendance-note-month-panel" data-note-panel="month"><h3 class="attendance-note-section-title">Nota mensual</h3>${autoReset && adminView ? `<p class="meta attendance-note-cadence">Reinicio automático configurado: ${cadence}.</p>` : ""}${monthlyContent}${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save="monthly" disabled>Guardar</button>' : ""}${resetButton ? `<div class="attendance-note-reset-row">${resetButton}</div>` : ""}</section><section class="attendance-note-edit-panel attendance-note-shift-panel" data-note-panel="shift" hidden><h3 class="attendance-note-section-title">Notas de turno</h3><p class="meta" data-shift-note-context ${current ? "" : "hidden"}>${current ? `Turno actual · Día ${Number(current.work_date.slice(-2))} · turno ${current.turn_number}${segmentLabel(current)}` : ""}</p><label class="dialog-label"><textarea data-shift-note maxlength="5000" rows="7" ${employeeView && current ? "" : "readonly"} placeholder="${current && employeeView ? "Escribe una nota para este turno…" : "Selecciona una nota de la lista."}">${esc(initialShift)}</textarea></label><div class="attendance-note-shift-footer">${employeeView ? '<button type="button" class="attendance-note-inline-save" data-notes-save="shift" disabled>Guardar</button>' : ""}<div class="attendance-note-history-list" aria-label="Notas de turno">${shiftButtons}</div></div></section>`;
       noteSnapshot = { monthly: data.monthly_note || "", shift: initialShift };
       noteViewingOccurrence = current ? "current" : null;
       panel.querySelectorAll("[data-note-tab]").forEach((button) => button.addEventListener("click", async () => {
@@ -2113,7 +2151,7 @@ async function openAttendanceHeatmap(authUserId) {
       const textarea = panel.querySelector("[data-shift-note]");
       textarea.value = String(item.note || "");
       textarea.readOnly = !isCurrent;
-      panel.querySelector("[data-shift-note-context]").textContent = `${isCurrent ? "Turno actual" : formatDateShort(item.work_date)} · turno ${item.turn_number}`;
+      panel.querySelector("[data-shift-note-context]").textContent = `${isCurrent ? "Turno actual" : formatDateShort(item.work_date)} · turno ${item.turn_number}${segmentLabel(item)}`;
       panel.querySelector("[data-shift-note-context]").hidden = false;
       panel.querySelectorAll("[data-select-shift-note]").forEach((entry) => entry.classList.toggle("is-active", entry === button));
       updateSaveState();
@@ -2127,11 +2165,12 @@ async function openAttendanceHeatmap(authUserId) {
     if (error || !data) { content.innerHTML = '<div class="empty">No se pudo cargar este periodo. Revisa tus permisos e inténtalo de nuevo.</div>'; dialog.querySelector("[data-communication-content]").innerHTML = '<div class="empty">No se pudieron cargar las notas.</div>'; return; }
     const allOccurrences = data.occurrences || [], today = limaToday(), now = Date.now(),
       occurrences = allOccurrences.filter((item) => item.work_date <= today && new Date(item.scheduled_start).getTime() <= now),
+      shiftGroups = groupAttendanceShiftSegments(occurrences),
       byDate = new Map();
     renderCommunication(data, occurrences);
     const legacyByDate = new Map();
     for (const mark of data.legacy_marks || []) { const date = limaDateOf(mark.occurred_at); if (date > today) continue; const items = legacyByDate.get(date) || []; items.push(mark); legacyByDate.set(date, items); }
-    for (const item of occurrences) { const items = byDate.get(item.work_date) || []; items.push(item); byDate.set(item.work_date, items); }
+    for (const item of shiftGroups) { const items = byDate.get(item.work_date) || []; items.push(item); byDate.set(item.work_date, items); }
     for (const items of byDate.values()) items.sort((a, b) => a.turn_number - b.turn_number || a.scheduled_start.localeCompare(b.scheduled_start));
     const [year, monthNum] = currentMonth.split("-").map(Number), days = new Date(year, monthNum, 0).getDate(), offset = (new Date(year, monthNum - 1, 1).getDay() + 6) % 7;
     const cells = Array.from({ length: offset }, () => '<span class="attendance-map-blank"></span>');
@@ -2156,9 +2195,10 @@ async function openAttendanceHeatmap(authUserId) {
     content.innerHTML = `<div class="attendance-map-weekdays"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div><div class="attendance-heatmap-grid">${cells.join("")}</div><div class="attendance-map-summary"><span><strong>${(totalMinutes / 60).toFixed(1)} h</strong><small>Horas reales del mes</small></span><span><strong>${dailyTotals.size ? (totalMinutes / dailyTotals.size / 60).toFixed(1) : "0.0"} h</strong><small>Promedio diario</small></span>${feeSummary}</div><div class="attendance-week-totals">${[...weekTotals].map(([week, mins]) => `<span>${week}<strong>${(mins / 60).toFixed(1)} h</strong></span>`).join("")}</div>`;
     content.querySelectorAll("[data-map-date]").forEach((button) => {
       const date = button.dataset.mapDate, items = byDate.get(date);
-      const showTip = (event) => { const index = indices.get(date) || 0, item = items[index], real = attendanceRealMinutes(item) / 60, single = !item.entry_required && !item.exit_required; tooltip.classList.toggle("is-single", single); tooltip.textContent = single ? `${(Number(item.planned_minutes) / 60).toFixed(1)}` : `${real.toFixed(1)}/${(Number(item.planned_minutes) / 60).toFixed(1)}`; tooltip.hidden = false; tooltip.style.left = `${Math.max(0, Math.min(event.clientX + 12, innerWidth - (single ? 18 : 36)))}px`; tooltip.style.top = `${Math.max(0, Math.min(event.clientY - 22, innerHeight - 18))}px`; };
+      const showTip = (event) => { const index = indices.get(date) || 0, item = items[index], real = attendanceRealMinutes(item) / 60, single = !item.entry_required && !item.exit_required, segmentHint = item.segment_count > 1 ? ` · ${item.segment_count} tramos` : ""; tooltip.classList.toggle("is-single", single); tooltip.textContent = single ? `${(Number(item.planned_minutes) / 60).toFixed(1)}${segmentHint}` : `${real.toFixed(1)}/${(Number(item.planned_minutes) / 60).toFixed(1)}${segmentHint}`; tooltip.hidden = false; tooltip.style.left = `${Math.max(0, Math.min(event.clientX + 12, innerWidth - (single ? 18 : 36)))}px`; tooltip.style.top = `${Math.max(0, Math.min(event.clientY - 22, innerHeight - 18))}px`; };
       button.addEventListener("pointermove", showTip); button.addEventListener("pointerleave", () => tooltip.hidden = true);
-      button.addEventListener("click", () => { if (items.length < 2) return; const index = ((indices.get(date) || 0) + 1) % items.length; indices.set(date, index); const item = items[index], next = items.length > 1 ? attendanceMonthColor(items[(index + 1) % items.length]) : ""; button.style.setProperty("--shift-color", attendanceMonthColor(item)); button.innerHTML = `${Number(date.slice(-2))}${next ? `<i style="--next-shift-color:${next}"></i>` : ""}`; button.title = `${date} · turno ${item.turn_number}`; });
+      button.title = `${date} · turno ${items[0].turn_number}${items[0].segment_count > 1 ? ` · ${items[0].segment_count} tramos` : ""}`;
+      button.addEventListener("click", () => { if (items.length < 2) return; const index = ((indices.get(date) || 0) + 1) % items.length; indices.set(date, index); const item = items[index], next = items.length > 1 ? attendanceMonthColor(items[(index + 1) % items.length]) : ""; button.style.setProperty("--shift-color", attendanceMonthColor(item)); button.innerHTML = `${Number(date.slice(-2))}${next ? `<i style="--next-shift-color:${next}"></i>` : ""}`; button.title = `${date} · turno ${item.turn_number}${item.segment_count > 1 ? ` · ${item.segment_count} tramos` : ""}`; });
     });
     content.querySelectorAll("[data-legacy-date]").forEach((button) => button.addEventListener("click", () => { const date = button.dataset.legacyDate, marks = legacyByDate.get(date) || [], list = marks.map((mark) => `${mark.event_type === "check_in" ? "Entrada" : "Salida"} · ${new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(mark.occurred_at))}`).join("\n"); const info = document.createElement("dialog"); info.className = "password-dialog attendance-note-dialog"; info.innerHTML = `<div class="panel-title">Marcas históricas sin turno asociado</div><p class="meta">${formatDateLong(date)} · No se puede comparar con un horario que no quedó vinculado.</p><div class="attendance-note-read">${esc(list)}</div><div class="dialog-actions"><button class="btn secondary" data-close-legacy>Cerrar</button></div>`; document.body.appendChild(info); info.querySelector("[data-close-legacy]").onclick = () => info.close(); info.addEventListener("close", () => info.remove()); info.showModal(); }));
   };
