@@ -1,0 +1,55 @@
+name: Dispatch upcoming shift reminders
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attendance-reminders-production
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Invoke reminder worker
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: yqrilxnldkzmbhxzagaz
+        run: |
+          set -euo pipefail
+          if [[ -z "${SUPABASE_ACCESS_TOKEN:-}" ]]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN is not configured."
+            exit 1
+          fi
+          keys_file="$RUNNER_TEMP/supabase-api-keys.json"
+          status=$(curl --silent --show-error --output "$keys_file" --write-out "%{http_code}" \
+            --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/api-keys?reveal=true")
+          if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
+            echo "::error::Could not retrieve the Supabase service key (HTTP ${status})."
+            exit 1
+          fi
+          service_key=$(jq -er '[.[] | select(.name == "service_role")][0].api_key // empty' "$keys_file")
+          if [[ -z "$service_key" ]]; then
+            echo "::error::The Supabase service role key was not returned."
+            exit 1
+          fi
+          echo "::add-mask::${service_key}"
+          response_file="$RUNNER_TEMP/attendance-reminders-response.json"
+          invoke_status=$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+            --request POST "https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/attendance-reminders" \
+            --header "Authorization: Bearer ${service_key}" \
+            --header "apikey: ${service_key}" \
+            --header "Content-Type: application/json" \
+            --data '{}')
+          cat "$response_file"
+          if [[ ! "$invoke_status" =~ ^2[0-9][0-9]$ ]]; then
+            echo "::error::Attendance reminder invocation failed (HTTP ${invoke_status})."
+            exit 1
+          fi

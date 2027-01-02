@@ -1,6 +1,6 @@
 # Deploy and configure the shared Supabase backend
 
-The static POS and Setter use the same Supabase project. Cloudflare Pages continues to deploy each frontend from its GitHub repository. The workflow in this repository separately applies Supabase migrations and Edge Functions when files under `supabase/` reach `main`.
+The static POS and Setter use the same Supabase project. Cloudflare Pages continues to deploy each frontend from its GitHub repository. The workflow in this repository separately applies Supabase migrations and Edge Functions when files under `supabase/` reach `main`. The separate `.github/workflows/attendance-reminders.yml` workflow invokes the upcoming-shift reminder worker every five minutes using a service-role key retrieved at runtime from the Supabase Management API; the key is masked and never committed.
 
 ## One-time dashboard setup
 

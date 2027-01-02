@@ -15,8 +15,11 @@ Deno.serve(async (req) => {
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const now = new Date();
-  const dueFrom = new Date(now.getTime() + 14 * 60_000).toISOString();
-  const dueUntil = new Date(now.getTime() + 16 * 60_000).toISOString();
+  // GitHub scheduled workflows run on a five-minute cadence and can start
+  // late. This inclusive operating window preserves one reminder per shift
+  // while keeping the message close to the intended 15-minute lead time.
+  const dueFrom = new Date(now.getTime() + 10 * 60_000).toISOString();
+  const dueUntil = new Date(now.getTime() + 20 * 60_000).toISOString();
   const { data: due, error } = await admin.from("attendance_shift_occurrences")
     .select("id,auth_user_id,restaurant_id,scheduled_start")
     .eq("status", "pending").is("cancelled_at", null).is("checked_in_at", null)
@@ -32,11 +35,12 @@ Deno.serve(async (req) => {
       .lte("scheduled_start", now.toISOString()).gt("planned_end", now.toISOString()).limit(1);
     if (activeError) continue;
 
-    const { data: claimed, error: claimError } = await admin.from("attendance_shift_occurrences")
-      .update({ reminder_15m_checked_at: now.toISOString() }).eq("id", occurrence.id)
-      .eq("status", "pending").is("cancelled_at", null).is("reminder_15m_checked_at", null).select("id").maybeSingle();
-    if (claimError || !claimed) continue;
-    if (active?.length) { skippedWorking += 1; continue; }
+    if (active?.length) {
+      await admin.from("attendance_shift_occurrences").update({ reminder_15m_checked_at: now.toISOString() })
+        .eq("id", occurrence.id).eq("status", "pending").is("cancelled_at", null).is("reminder_15m_checked_at", null);
+      skippedWorking += 1;
+      continue;
+    }
 
     const { error: dispatchError } = await admin.functions.invoke("push-notifications", {
       body: {
@@ -50,8 +54,11 @@ Deno.serve(async (req) => {
         url: "/",
       },
     });
-    if (!dispatchError) sent += 1;
-    else console.warn("attendance_upcoming_push_failed", { occurrenceId: occurrence.id, message: dispatchError.message });
+    if (!dispatchError) {
+      await admin.from("attendance_shift_occurrences").update({ reminder_15m_checked_at: now.toISOString() })
+        .eq("id", occurrence.id).eq("status", "pending").is("cancelled_at", null).is("reminder_15m_checked_at", null);
+      sent += 1;
+    } else console.warn("attendance_upcoming_push_failed", { occurrenceId: occurrence.id, message: dispatchError.message });
   }
   return reply(200, { processed: due?.length || 0, sent, skipped_working: skippedWorking });
 });
