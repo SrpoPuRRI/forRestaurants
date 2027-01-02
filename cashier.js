@@ -16,6 +16,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     transactionsLoaded: false,
     transactionsHaveSnapshot: false,
     transactionsLocationId: "",
+    shareSelection: new Set(),
     locationId: "",
     activityDate: "",
     availableDates: [],
@@ -25,6 +26,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   };
 
   const locations = () => Array.isArray(getLocations()) ? getLocations() : [];
+  const canShareDeliveryIncome = () => state.cashView !== "courier" && (state.roleKeys || []).some((key) => ["admin", "cashier"].includes(key));
   const selectedLocationId = () => state.page !== "cash"
     ? getSelectedLocationId() || state.locationId || locations()[0]?.id || ""
     : (state.cashView === "courier" ? state.cashLocationId : data.locationId) || state.locationId || getSelectedLocationId() || locations()[0]?.id || "";
@@ -53,6 +55,19 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     const tableWrap = document.querySelector(".cash-table-wrap");
     if (!tableWrap || tableWrap.dataset.cashScrollBound === "true") return;
     tableWrap.dataset.cashScrollBound = "true";
+    tableWrap.addEventListener("change", (event) => {
+      const checkbox = event.target.closest("[data-cash-share-select]");
+      if (!checkbox) return;
+      if (checkbox.checked) data.shareSelection.add(checkbox.dataset.cashShareSelect);
+      else data.shareSelection.delete(checkbox.dataset.cashShareSelect);
+      updateShareButton();
+    });
+    tableWrap.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-cash-unshare]");
+      if (button) void unshareCashIncome(button.dataset.cashUnshare);
+      const returnButton = event.target.closest("[data-cash-return-share]");
+      if (returnButton) void returnSharedCashIncome(returnButton.dataset.cashReturnShare);
+    });
     const settle = () => {
       cashTableScrollActive = false;
       if (pendingCashRerender) {
@@ -122,18 +137,20 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     return `<section class="cash-page">
       <section class="cash-overview ${isOpen ? "is-open" : "is-closed"} ${courierView ? "cash-courier-overview" : ""}">
         <div class="cash-overview-name"><strong>${courierView ? "Cobro Delivery" : "Caja"}</strong>${locationControl}<span class="cash-state-pill">${isOpen ? `ABIERTA · TURNO ${Number(session.shift_number) || 1}` : "CAJA CERRADA"}</span></div>
-        ${courierView ? '<p class="meta">Misma Caja y turno de la sede. Aquí solo ves los movimientos que registraste como repartidor.</p>' : ""}
+        ${courierView ? '<p class="meta">Misma Caja y turno de la sede. Aquí ves tus movimientos y los que Caja te compartió para asociarlos a pedidos.</p>' : ""}
         ${isOpen ? `${courierView ? "" : `<div class="cash-summary"><article><span>Total entre todos los métodos</span><strong>${money(session.sales_total)}</strong></article><article><span>Inicio de caja</span><strong>${esc(formatTimestamp(session.opened_at))}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>`}` : courierView ? '<p class="inline-error" role="alert">La Caja de tu sede está cerrada. Puedes usar Cobro Delivery cuando el cajero abra el turno.</p>' : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
       </section>
-      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">${courierView ? "Mis movimientos" : "Transacciones"}</div><div class="meta">${courierView ? "Movimientos de cobro que registraste en esta sede y turno." : `Movimientos de ${esc(locations().find((location) => location.id === selectedLocationId())?.name || state.site || "esta sede")}.`}</div></div><div class="cash-transaction-actions">${courierView ? "" : dateControl}<span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn primary" id="create-cash-transaction" ${!isOpen || data.busy ? "disabled" : ""}>Registrar movimiento</button></div></div>
-        <div class="cash-table-wrap"><table class="cash-transactions-table"><thead><tr><th>Fecha y hora</th><th>Tipo</th><th>Detalle</th><th>Sede</th><th>Pedido</th><th>Registrado por</th><th class="numeric">Importe</th></tr></thead><tbody id="cash-transactions-body">${renderRows()}</tbody></table></div>
+      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">${courierView ? "Mis movimientos" : "Transacciones"}</div><div class="meta">${courierView ? "Movimientos propios y los que Caja te compartió para este turno." : `Movimientos de ${esc(locations().find((location) => location.id === selectedLocationId())?.name || state.site || "esta sede")}.`}</div></div><div class="cash-transaction-actions">${courierView ? "" : dateControl}${canShareDeliveryIncome() ? `<button type="button" class="btn secondary cash-share-button" id="share-cash-incomes" ${!isOpen || !data.shareSelection.size || data.busy ? "disabled" : ""}>Compartir seleccionados${data.shareSelection.size ? ` · ${data.shareSelection.size}` : ""}</button>` : ""}<span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn primary" id="create-cash-transaction" ${!isOpen || data.busy ? "disabled" : ""}>Registrar movimiento</button></div></div>
+        <div class="cash-table-wrap"><table class="cash-transactions-table"><thead><tr>${canShareDeliveryIncome() ? "<th>Compartir</th>" : ""}<th>Fecha y hora</th><th>Tipo</th><th>Detalle</th><th>Sede</th><th>Pedido</th><th>Registrado por</th><th class="numeric">Importe</th></tr></thead><tbody id="cash-transactions-body">${renderRows()}</tbody></table></div>
       </section>
     </section>`;
   }
 
   function renderRows() {
-    if (data.transactionError && !data.transactionsHaveSnapshot) return `<tr><td class="cash-table-message error" colspan="7">${esc(data.transactionError)}</td></tr>`;
-    if (!data.transactions.length) return '<tr><td class="cash-table-message" colspan="7"><strong>Aún no hay transacciones para mostrar</strong><span>Los pagos registrados al pagar pedidos aparecerán aquí.</span></td></tr>';
+    const canShare = canShareDeliveryIncome();
+    const colspan = canShare ? 8 : 7;
+    if (data.transactionError && !data.transactionsHaveSnapshot) return `<tr><td class="cash-table-message error" colspan="${colspan}">${esc(data.transactionError)}</td></tr>`;
+    if (!data.transactions.length) return `<tr><td class="cash-table-message" colspan="${colspan}"><strong>Aún no hay transacciones para mostrar</strong><span>Los pagos registrados al pagar pedidos aparecerán aquí.</span></td></tr>`;
     return data.transactions.map((tx) => {
       const types = { order_payment: "Pago de pedido", income: "Ingreso", expense: "Egreso", refund: "Devolución", manual: "Pago manual", provider: "Pago automático" };
       const typeLabel = types[tx.transaction_type] || "Transacción";
@@ -144,7 +161,13 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
           : tx.location_name || "—";
       const providerReference = tx.provider_transaction_id
         ? `<small class="cash-provider-reference">ID Culqi: ${esc(tx.provider_transaction_id)}</small>` : "";
-      return `<tr><td>${esc(formatTimestamp(tx.occurred_at))}</td><td><span class="cash-type-pill ${tx.direction === "out" ? "out" : "in"}">${esc(typeLabel)}</span></td><td>${esc(methodLabel)}${tx.payment_mode ? ` · ${esc(tx.payment_mode === "automatic" ? "Automático" : "Manual")}` : ""}${providerReference}</td><td>${esc(locationLabel)}</td><td>${tx.paid_order_id ? `<span title="${esc(tx.paid_order_id)}">${esc(String(tx.paid_order_id).slice(0, 8))}</span>` : "—"}</td><td>${esc(tx.operator_name_snapshot || "—")}</td><td class="numeric ${signed < 0 ? "negative" : ""}">${money(signed)}</td></tr>`;
+      const shareAction = !canShare ? "" : tx.share_eligible
+        ? `<td><label class="cash-share-select"><input type="checkbox" data-cash-share-select="${esc(tx.id)}" ${data.shareSelection.has(tx.id) ? "checked" : ""} aria-label="Seleccionar ingreso de ${money(tx.amount)} para compartir"><span>Enviar</span></label></td>`
+        : `<td>${tx.shared_courier_id ? `<span class="cash-shared-label">Con ${esc(tx.shared_courier_name || "repartidor")}</span>${!tx.paid_order_id && data.session?.is_open && tx.cash_session_id === data.session.id ? `<button type="button" class="cash-unshare-button" data-cash-unshare="${esc(tx.id)}" aria-label="Quitar movimiento compartido">Quitar</button>` : ""}` : "—"}</td>`;
+      const sharedNote = tx.shared_by_cashier ? `<small class="cash-shared-source">Compartido por ${esc(tx.shared_by_name || "Caja")}</small>` : "";
+      const returnShare = state.cashView === "courier" && tx.shared_by_cashier && !tx.paid_order_id
+        ? `<button type="button" class="cash-return-share-button" data-cash-return-share="${esc(tx.id)}">Devolver a Caja principal</button>` : "";
+      return `<tr>${shareAction}<td>${esc(formatTimestamp(tx.occurred_at))}</td><td><span class="cash-type-pill ${tx.direction === "out" ? "out" : "in"}">${esc(typeLabel)}</span></td><td>${esc(methodLabel)}${tx.payment_mode ? ` · ${esc(tx.payment_mode === "automatic" ? "Automático" : "Manual")}` : ""}${providerReference}${sharedNote}${returnShare}</td><td>${esc(locationLabel)}</td><td>${tx.paid_order_id ? `<span title="${esc(tx.paid_order_id)}">${esc(String(tx.paid_order_id).slice(0, 8))}</span>` : "—"}</td><td>${esc(tx.operator_name_snapshot || "—")}</td><td class="numeric ${signed < 0 ? "negative" : ""}">${money(signed)}</td></tr>`;
     }).join("");
   }
 
@@ -203,6 +226,10 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     if (message.includes("cash_outside_location_hours")) return "Solo puedes abrir la Caja dentro del horario vigente de esta sede.";
     if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
     if (message.includes("cash_permission_denied") || message.includes("cash_transactions_permission_denied")) return "Tu rol no tiene permiso para consultar u operar la Caja.";
+    if (message.includes("cash_share_permission_denied")) return "Tu rol no tiene permiso para compartir movimientos con Delivery.";
+    if (message.includes("cash_share_courier_unavailable")) return "El repartidor ya no está trabajando en esta sede.";
+    if (message.includes("cash_share_transaction_unavailable")) return "El ingreso ya cambió de estado o fue compartido. Actualiza la Caja.";
+    if (message.includes("cash_income_not_shared_with_courier")) return "Solo puedes devolver a Caja principal un ingreso que te compartieron.";
     if (message.includes("location_forbidden")) return "No tienes permiso para consultar los movimientos de esa sede.";
     if (message.includes("active_account_required")) return "Tu cuenta no está activa en este restaurante.";
     return message || "No se pudo completar la operación de caja.";
@@ -257,10 +284,15 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       if (error) throw error;
       if (selectedLocationId() === requestedLocationId) {
         const nextTransactions = Array.isArray(rows) ? rows : [];
+        if (state.cashView !== "courier") {
+          const eligibleIds = new Set(nextTransactions.filter((row) => row.share_eligible).map((row) => row.id));
+          data.shareSelection = new Set([...data.shareSelection].filter((id) => eligibleIds.has(id)));
+        }
         const changed = JSON.stringify(data.transactions) !== JSON.stringify(nextTransactions);
         data.transactions = nextTransactions;
         data.transactionsHaveSnapshot = true;
         if (changed) updateTransactionDom();
+        updateShareButton();
       }
     } catch (error) {
       if (selectedLocationId() === requestedLocationId && !hadSnapshot) data.transactionError = explainCashError(error) || "No se pudieron cargar las transacciones.";
@@ -460,6 +492,93 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     d.addEventListener("close", () => d.remove());
   }
 
+  function updateShareButton() {
+    const button = document.getElementById("share-cash-incomes");
+    if (!button) return;
+    const count = data.shareSelection.size;
+    button.textContent = `Compartir seleccionados${count ? ` · ${count}` : ""}`;
+    button.disabled = !data.session?.is_open || !count || data.busy;
+  }
+
+  async function shareSelectedCashIncomes() {
+    if (!canShareDeliveryIncome() || !data.session?.is_open) return;
+    const ids = [...data.shareSelection].filter((id) => data.transactions.some((tx) => tx.id === id && tx.share_eligible));
+    if (!ids.length) { toast("Selecciona un ingreso manual libre de esta caja y turno."); return; }
+    const locationId = selectedLocationId();
+    const { data: couriers, error } = await supabase.rpc("list_cash_location_couriers", { p_location_id: locationId });
+    if (error) { toast(explainCashError(error) || "No se pudieron cargar los repartidores de esta sede."); return; }
+    if (!Array.isArray(couriers) || !couriers.length) { toast("No hay un repartidor trabajando en esta sede para recibir el movimiento."); return; }
+
+    const dialog = document.createElement("dialog");
+    dialog.className = "password-dialog cash-share-dialog";
+    dialog.innerHTML = `<form method="dialog"><div class="cash-payment-head"><div><div class="panel-title">Compartir con repartidor</div><p class="meta">El repartidor verá estos ingresos en Cobro Delivery y podrá asociarlos a un pedido de esta sede y turno.</p></div><button type="button" class="dialog-close" data-cash-share-close aria-label="Cerrar">×</button></div><p class="cash-share-summary">${ids.length} ${ids.length === 1 ? "movimiento seleccionado" : "movimientos seleccionados"}</p><label class="cash-share-field"><span>Repartidor trabajando en esta sede</span><select required data-cash-share-courier><option value="">Selecciona un repartidor</option>${couriers.map((courier) => `<option value="${esc(courier.auth_user_id)}">${esc(courier.display_name || "Repartidor")}</option>`).join("")}</select></label><p class="password-error" data-cash-share-error role="alert"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-cash-share-close>Volver</button><button type="submit" class="btn primary" data-cash-share-confirm disabled>Compartir movimiento</button></div></form>`;
+    dialog.querySelectorAll("[data-cash-share-close]").forEach((button) => button.addEventListener("click", () => dialog.close()));
+    dialog.querySelector("[data-cash-share-courier]").addEventListener("change", (event) => {
+      dialog.querySelector("[data-cash-share-confirm]").disabled = !event.target.value;
+    });
+    dialog.querySelector("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const courierId = dialog.querySelector("[data-cash-share-courier]").value;
+      const confirmButton = dialog.querySelector("[data-cash-share-confirm]");
+      const errorBox = dialog.querySelector("[data-cash-share-error]");
+      if (!courierId) return;
+      confirmButton.disabled = true;
+      errorBox.textContent = "";
+      try {
+        const { error: shareError } = await supabase.rpc("share_cash_income_movements", {
+          p_location_id: locationId, p_courier_auth_user_id: courierId, p_transaction_ids: ids,
+        });
+        if (shareError) throw shareError;
+        data.shareSelection.clear();
+        dialog.close();
+        toast("Movimiento compartido con el repartidor.");
+        await loadTransactions(true);
+        rerenderCashAware();
+      } catch (cause) {
+        errorBox.textContent = cause?.message?.includes("cash_share_courier_unavailable")
+          ? "Ese repartidor ya no está trabajando en esta sede. Actualiza y vuelve a elegir."
+          : cause?.message?.includes("cash_share_transaction_unavailable")
+            ? "Uno de los movimientos ya se usó o cambió de turno. Actualiza la Caja y vuelve a seleccionarlo."
+            : explainCashError(cause) || "No se pudo compartir el movimiento.";
+        confirmButton.disabled = false;
+      }
+    });
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  async function unshareCashIncome(transactionId) {
+    if (!canShareDeliveryIncome() || !data.session?.is_open) return;
+    if (!window.confirm("¿Quitar este movimiento de la vista del repartidor?")) return;
+    const { error } = await supabase.rpc("revoke_cash_income_share", {
+      p_transaction_id: transactionId, p_location_id: selectedLocationId(),
+    });
+    if (error) {
+      toast(error.message?.includes("cash_share_already_used")
+        ? "El movimiento ya está asociado a un pedido y no se puede retirar."
+        : explainCashError(error) || "No se pudo quitar el movimiento compartido.");
+      return;
+    }
+    await loadTransactions(true);
+    rerenderCashAware();
+  }
+
+  async function returnSharedCashIncome(transactionId) {
+    if (state.cashView !== "courier" || !data.session?.is_open) return;
+    if (!window.confirm("¿Devolver este ingreso compartido a Caja principal? Luego podrá usarse en Flujo de pedidos.")) return;
+    const { error } = await supabase.rpc("return_shared_cash_income_to_main", { p_transaction_id: transactionId });
+    if (error) {
+      toast(error.message?.includes("cash_share_already_used")
+        ? "El movimiento ya está asociado a un pedido y no se puede devolver."
+        : explainCashError(error) || "No se pudo devolver el movimiento a Caja principal.");
+      return;
+    }
+    toast("Movimiento devuelto a Caja principal.");
+    await loadTransactions(true);
+    rerenderCashAware();
+  }
+
   function bind() {
     bindCashTableScroll();
     if (!cashStatusTimer) {
@@ -504,6 +623,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     document.querySelector("#start-cash")?.addEventListener("click", () => dialog());
     document.querySelector("#close-cash")?.addEventListener("click", () => dialog({ closing: true }));
     document.querySelector("#create-cash-transaction")?.addEventListener("click", () => manualTransactionDialog());
+    document.querySelector("#share-cash-incomes")?.addEventListener("click", () => void shareSelectedCashIncomes());
     document.querySelector("#refresh-cash-transactions")?.addEventListener("click", async () => {
       const button = document.querySelector("#refresh-cash-transactions");
       if (button) button.disabled = true;
@@ -520,6 +640,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   function prepareLocation() {
     const nextLocationId = (state.cashView === "courier" ? state.cashLocationId : "") || getSelectedLocationId() || state.locationId || locations()[0]?.id || "";
     data.transactionsLoaded = false;
+    if (state.cashView === "courier" || data.locationId !== nextLocationId) data.shareSelection.clear();
     if (data.locationId !== nextLocationId) {
       data.transactions = [];
       data.transactionError = "";
@@ -536,6 +657,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     state.cashSession = null;
     data.busy = false;
     data.transactions = [];
+    data.shareSelection.clear();
     data.loadingTransactions = false;
     data.transactionError = "";
     data.transactionsLoaded = false;

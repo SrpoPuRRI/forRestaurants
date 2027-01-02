@@ -115,6 +115,8 @@ La vista del repartidor permite crear los movimientos de cobro manual que necesi
 
 Los movimientos conservan la sede y sesión de Caja compartidas, además del actor/repartidor que los creó. El permiso de ver Caja general no se concede al repartidor por tener acceso a Cobro Delivery. La creación de movimientos usa las validaciones y comportamiento visual de Caja existente, con el filtro de lectura correspondiente al rol.
 
+Cajero puede seleccionar uno o varios ingresos manuales sin pedido de la sesión abierta y compartirlos con un repartidor que esté trabajando en esa misma sede. El movimiento queda reservado a Cobro Delivery: el selector de pagos de Caja principal lo oculta y el servidor bloquea que Caja principal lo anexe directamente a un pedido. El repartidor lo puede anexar a un pedido Delivery abierto y completar el saldo con otro método manual. Si el ingreso todavía no se usó, el repartidor puede devolverlo a Caja principal desde Cobro Delivery; solo los ingresos que Caja compartió se pueden devolver. Al devolverlo, se revoca el acceso del repartidor y vuelve a estar disponible para Flujo de pedidos. Un movimiento usado en un pedido no se puede retirar ni devolver.
+
 ## Alias de terminal POS (futuro)
 
 En una etapa futura, un terminal POS integrado podrá enrutar sus cobros a una sede y tener un alias operativo dentro de esa sede (por ejemplo, «Caja salón» o «POS repartidor»). El alias sirve para identificar el origen del movimiento en Caja e informes internos y no es dato fiscal ni reemplaza la identidad del proveedor/terminal.

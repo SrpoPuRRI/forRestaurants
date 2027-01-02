@@ -12,11 +12,11 @@ import {
   SUPABASE_ANON_KEY,
   AUTH_EMAIL_BASE,
 } from "./supabase-config.js";
-import createOrderFlow from "./order-flow.js?v=20261231-kitchen-salon-handoff-v1";
+import createOrderFlow from "./order-flow.js?v=20270102-delivery-cash-share-v1";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
-import createCashier from "./cashier.js?v=delivery-courier-cash-v1";
+import createCashier from "./cashier.js?v=20270102-delivery-cash-share-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20270101-shift-workspace-clear-v1";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20270102-current-shift-revoke-v1";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20270102-delivery-cash-share-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -297,8 +297,9 @@ const workspaces = createRestaurantWorkspaces({
   esc,
   refreshCatalog: () => orderFlow?.reloadCatalog(),
   hasActiveOrder: () => orderFlow?.hasActiveOrder() || false,
-  payDeliveryOrder: (id, onPaid) => orderFlow?.payDeliveryOrder(id, onPaid),
+  payDeliveryOrder: (id, taskId, onPaid) => orderFlow?.payDeliveryOrder(id, taskId, onPaid),
   registerDeliveryMovement: (locationId, onRecorded) => cashier.manualTransactionDialog({ locationId, fromDelivery: true, onRecorded }),
+  prepareCashLocation: () => cashier.prepareLocation(),
   printTicket: (event, options) => orderFlow?.printTicket(event, options),
   navigate: (page) => {
     s.page = page;

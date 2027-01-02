@@ -91,6 +91,9 @@ export default function createOrderFlow({
     if (message.includes("delivery_customer_document_conflict")) return "El DNI indicado en la nota de Delivery no coincide con el de la nota del pedido. Corrige uno antes de cobrar.";
     if (message.includes("delivery_customer_document_note_invalid")) return "La nota del pedido contiene un marcador de DNI no válido. Corrígelo o quítalo antes de cobrar.";
     if (message.includes("cash_session_closed")) return cashClosedMessage();
+    if (message.includes("cash_income_reserved_for_delivery")) return "Este ingreso está reservado para Cobro Delivery. El repartidor debe usarlo o devolverlo a Caja principal.";
+    if (message.includes("cash_transaction_unavailable")) return "Uno de los ingresos seleccionados ya fue usado, compartido o cambió de turno. Actualiza y vuelve a elegirlo.";
+    if (message.includes("delivery_payment_task_unavailable")) return "La tarea ya cambió de estado. Actualiza Servicio de Delivery antes de cobrar.";
     if (message.includes("order_location_no_running_shift")) return "No hay un turno corriendo en esa sede. Elige una sede con un turno activo.";
     if (message.includes("cash_manual_method_unavailable_at_location")) return "Ese método de pago no está habilitado para esta sede. Actualiza la configuración e inténtalo otra vez.";
     if (message.includes("salon_tables_required")) return "Configura al menos una mesa en Salón antes de tomar pedidos.";
@@ -1795,7 +1798,7 @@ export default function createOrderFlow({
   }
 
   // Muestra el diálogo para confirmar el pago del pedido.
-  async function payDialog({ deliveryOrder = null, onDeliveryPaid = null } = {}) {
+  async function payDialog({ deliveryOrder = null, deliveryTaskId = null, onDeliveryPaid = null } = {}) {
     const order = deliveryOrder || activeOrder();
     if (!order?.items?.length) { toast("Agrega al menos un producto o movimiento."); return; }
     if (order.items.some((item) => item.promotion_part === "pending_product")) { toast("Agrega el producto configurado para completar la promoción o quita la promoción pendiente antes de registrar el pago."); return; }
@@ -1811,7 +1814,9 @@ export default function createOrderFlow({
     if (!defaultMethod) { toast("Activa al menos un método manual para registrar el pago."); return; }
     let available = [];
     try {
-      const { data: rows, error } = await supabase.rpc("list_unattached_cash_incomes", { p_location_id: locationId });
+      const { data: rows, error } = deliveryOrder
+        ? await supabase.rpc("list_delivery_payment_incomes", { p_task_id: deliveryTaskId, p_location_id: locationId })
+        : await supabase.rpc("list_unattached_cash_incomes", { p_location_id: locationId });
       if (error) throw error;
       available = Array.isArray(rows) ? rows : [];
     } catch (error) {
@@ -1852,9 +1857,9 @@ export default function createOrderFlow({
       const refsCount = selected.size + positiveAllocations.length + currentSpecials.length;
       const settled = Math.round((pickedTotal + manualTotal() - currentDue) * 100) === 0;
       const valid = settled && remaining >= -0.001 && refsCount <= 10 && (currentDue <= 0 || refsCount > 0);
-      d.innerHTML = `<form method="dialog"><div class="cash-payment-head"><div><div class="panel-title">Registrar pago</div><p class="meta">Selecciona movimientos disponibles para esta sede y completa el saldo con métodos manuales.</p></div><button type="button" class="dialog-close" data-cancel-payment aria-label="Cerrar">×</button></div>
+      d.innerHTML = `<form method="dialog"><div class="cash-payment-head"><div><div class="panel-title">Registrar pago</div><p class="meta">${deliveryOrder ? "Usa tus ingresos o los movimientos que Caja te compartió y completa el saldo con métodos manuales." : "Selecciona movimientos disponibles para esta sede y completa el saldo con métodos manuales."}</p></div><button type="button" class="dialog-close" data-cancel-payment aria-label="Cerrar">×</button></div>
         <div class="cash-payment-summary"><span>Total del pedido</span><strong>${formatted(orderTotal(current.items))}</strong>${currentDiscount ? `<span>Descuentos de promociones</span><strong>−${formatted(currentDiscount)}</strong>` : ""}<span>Ingreso o egreso incluido en el pedido</span><strong>${formatted(currentNetSpecials)}</strong></div>
-        ${available.length ? `<section class="cash-available-list"><div class="cash-payment-section-title"><strong>Ingresos disponibles</strong><span>${selected.size}/${maxRefs} seleccionados</span></div><div class="cash-payment-scroll">${available.map((tx) => `<label class="cash-available-row"><input type="checkbox" data-cash-income="${esc(tx.id)}" ${selected.has(tx.id) ? "checked" : ""} ${!selected.has(tx.id) && selected.size >= maxRefs ? "disabled" : ""}><span class="cash-available-main"><strong>${esc(tx.payment_method_label || tx.payment_method_key)} · ${formatted(tx.amount)}</strong><small>${esc(transactionTime(tx.occurred_at))}${tx.operator_name_snapshot ? ` · ${esc(tx.operator_name_snapshot)}` : ""}${tx.note ? ` · ${esc(tx.note)}` : ""}${tx.provider_transaction_id ? ` · ID Culqi: ${esc(tx.provider_transaction_id)}` : ""}</small></span><span class="meta">${esc(tx.payment_mode === "automatic" ? "Automático" : "Manual")}</span></label>`).join("")}</div></section>` : `<section class="cash-available-list"><div class="cash-payment-section-title"><strong>Ingresos disponibles</strong></div><p class="meta cash-no-incomes">No hay ingresos libres en este turno. Puedes registrar el pago con métodos manuales.</p></section>`}
+        ${available.length ? `<section class="cash-available-list"><div class="cash-payment-section-title"><strong>Ingresos disponibles</strong><span>${selected.size}/${maxRefs} seleccionados</span></div><div class="cash-payment-scroll">${available.map((tx) => `<label class="cash-available-row"><input type="checkbox" data-cash-income="${esc(tx.id)}" ${selected.has(tx.id) ? "checked" : ""} ${!selected.has(tx.id) && selected.size >= maxRefs ? "disabled" : ""}><span class="cash-available-main"><strong>${esc(tx.payment_method_label || tx.payment_method_key)} · ${formatted(tx.amount)}</strong><small>${esc(transactionTime(tx.occurred_at))}${tx.operator_name_snapshot ? ` · ${esc(tx.operator_name_snapshot)}` : ""}${tx.shared_by_cashier ? ` · Compartido por ${esc(tx.shared_by_name || "Caja")}` : ""}${tx.note ? ` · ${esc(tx.note)}` : ""}${tx.provider_transaction_id ? ` · ID Culqi: ${esc(tx.provider_transaction_id)}` : ""}</small></span><span class="meta">${esc(tx.payment_mode === "automatic" ? "Automático" : "Manual")}</span></label>`).join("")}</div></section>` : `<section class="cash-available-list"><div class="cash-payment-section-title"><strong>Ingresos disponibles</strong></div><p class="meta cash-no-incomes">No hay ingresos libres en este turno. Puedes registrar el pago con métodos manuales.</p></section>`}
         ${remaining > 0.004 ? `<section class="cash-balance-section"><div class="cash-payment-section-title"><strong>Completar saldo</strong><span>${formatted(remaining)}</span></div><div class="cash-manual-allocations">${allocations.map((row, index) => `<div class="cash-manual-allocation"><select data-allocation-method="${index}" aria-label="Método manual">${methods.map((method) => `<option value="${esc(method.key)}" ${row.method === method.key ? "selected" : ""}>${esc(method.label)}</option>`).join("")}</select><label><span class="sr-only">Importe</span><input type="number" min="0" step="0.01" inputmode="decimal" data-allocation-amount="${index}" value="${Number(row.amount) > 0 ? Number(row.amount).toFixed(2) : ""}" placeholder="0.00"></label>${allocations.length > 1 ? `<button type="button" class="btn secondary cash-remove-allocation" data-remove-allocation="${index}" aria-label="Quitar método">×</button>` : ""}</div>`).join("")}</div><button type="button" class="btn secondary cash-add-allocation" data-add-allocation ${refsCount >= 10 ? "disabled" : ""}>＋ Agregar método</button></section>` : ""}
         ${currentSpecials.length ? `<section class="cash-special-note"><strong>Transacciones del pedido</strong><span>Las líneas Ingreso/Egreso se guardarán como transacciones separadas y también cuentan en el límite de diez.</span></section>` : ""}
         <div class="cash-payment-foot"><span>Transacciones anexadas <strong>${refsCount}/10</strong></span><span>Por completar <strong>${formatted(remaining)}</strong></span></div><p class="password-error payment-error" data-payment-error role="alert">${remaining < -0.004 ? "Los ingresos seleccionados superan el importe que debe cubrirse." : !settled ? "Distribuye el saldo completo entre los métodos manuales." : refsCount > 10 ? "Un pedido puede anexar como máximo diez transacciones." : ""}</p>
@@ -1922,7 +1927,7 @@ export default function createOrderFlow({
           }
           const sharedPaymentArgs = { p_existing_transaction_ids: existingIds, p_manual_allocations: allocationsToSave, p_request_id: requestId };
           if (deliveryOrder) {
-            result = await supabase.rpc("pay_open_order_manual", { p_order_id: deliveryOrder.id, p_expected_revision: deliveryOrder.revision, ...sharedPaymentArgs });
+            result = await supabase.rpc("pay_delivery_task_order_manual", { p_task_id: deliveryTaskId, p_order_id: deliveryOrder.id, p_expected_revision: deliveryOrder.revision, ...sharedPaymentArgs });
           } else if (isOpenOrder()) {
             const currentOpen = data.activeOpen;
             sourceOpenOrderId = currentOpen.id;
@@ -5573,11 +5578,12 @@ export default function createOrderFlow({
     stopPolling();
   }
 
-  async function payDeliveryOrder(id, onPaid) {
+  async function payDeliveryOrder(id, taskId, onPaid) {
     const { data: order, error } = await supabase.from("open_orders")
       .select("id,location_id,items,note,revision,status").eq("id", id).eq("restaurant_id", state.restaurantId).maybeSingle();
     if (error || !order || order.status !== "open") { toast("El pedido ya no está abierto. Actualiza la vista de Delivery."); return; }
-    await payDialog({ deliveryOrder: order, onDeliveryPaid: onPaid });
+    if (!taskId) { toast("No se encontró la tarea de Delivery asociada. Actualiza la vista."); return; }
+    await payDialog({ deliveryOrder: order, deliveryTaskId: taskId, onDeliveryPaid: onPaid });
   }
 
   return {

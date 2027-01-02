@@ -1,7 +1,7 @@
 import { mountDeliveryAddressEditor, readDeliveryAddressReference } from "./delivery-address.js?v=delivery-address-v2";
 import createCrmWorkspace from "./crm-workspace.js?v=crm-location-scope-state-v2";
 // Workspaces opcionales: CRM, Delivery, KDS y mapa Salón.
-export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement }) {
+export default function createRestaurantWorkspaces({ supabase, state, render: refreshView, toast, esc, money, navigate, refreshCatalog, hasActiveOrder, printTicket, payDeliveryOrder, registerDeliveryMovement, prepareCashLocation }) {
   const data = { page: "", loading: false, loadedSalonRestaurantId: null, error: "", floors: [], tables: [], draftFloors: null, draftTables: null, mapBaseline: null, savingMap: false, kitchen: [], service: [], servicePaymentStates: {}, settings: {}, locations: [], locationsLoaded: false, locationsAccessKey: null, locationId: null, locationIndex: 1, floorId: "", editingMap: false, selectedTableId: "", editorTool: "select", placingDoor: false, cellMenu: null, doorMenu: null, deletingTableIds: [], deletingFloorIds: [], poll: null, press: null, dragging: null, resizingTrack: null, layoutObserver: null, moveHighlightId: "", crmQuery: "", crmTab: "clientes", deliveryTasks: [], deliveryLocations: [], deliveryLocationId: "", deliveryLoading: false, deliveryRefreshQueued: false, deliveryError: "", deliveryPaymentDialog: null, deliveryPaymentTimer: null, deliveryPaymentLoading: false, deliveryPaymentRows: [], deliveryPaymentError: "", deliveryRealtimeChannel: null, deliveryRealtimeDebounce: null };
   const needs = () => state.restaurantNeeds || [];
   const has = (need) => needs().includes(need);
@@ -338,6 +338,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
               ? '<span class="meta delivery-waiting-kitchen">Esperando que Cocina marque el pedido como preparado</span>' : "";
       return `<article class="delivery-task-card delivery-task-compact"><h3>${escText(task.customer_name_snapshot)}</h3><span class="delivery-status delivery-status-${escText(task.status)}">${deliveryStatusLabel(task.status)}</span><div class="delivery-task-actions">${actions}
       ${(courier || canOperate) && task.status === "ready_for_delivery" ? `<button class="btn primary" type="button" data-delivery-start="${escText(task.id)}">Iniciar entrega</button>` : ""}
+      ${courier && orderStatus === "open" && task.linked_open_order_id ? `<button class="btn primary" type="button" data-delivery-pay="${escText(task.linked_open_order_id)}" data-delivery-task="${escText(task.id)}">Cobrar pedido</button>` : ""}
       ${orderStatus === "paid" ? '<span class="delivery-match-badge">Pedido pagado</span>' : ""}
       ${(canOperate || courier) && task.status === "in_delivery" ? `<button class="btn primary" type="button" data-delivery-finish="${escText(task.id)}">Marcar como entregado</button>` : ""}
       ${canOperate && task.status === "waiting_order" && !task.linked_open_order_id ? `<button class="btn danger" type="button" data-delivery-delete="${escText(task.id)}">Eliminar tarea</button>` : ""}
@@ -447,9 +448,9 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     const content = dialog.querySelector("[data-delivery-payment-content]");
     if (!content) return;
     content.innerHTML = `${data.deliveryPaymentError ? `<p class="inline-error" role="alert">${escText(data.deliveryPaymentError)}</p>` : ""}
-      <section class="delivery-payment-section"><header><h3>Pedidos por cobrar</h3><span>${tasks.length}</span></header>${tasks.length ? `<div class="delivery-payment-orders">${tasks.map((task) => `<article><div><strong>${escText(task.customer_name_snapshot)}</strong><span>Pedido ${escText(String(task.linked_open_order_id).slice(0, 8))} · ${deliveryStatusLabel(task.status)}</span></div><button type="button" class="btn primary" data-delivery-pay="${escText(task.linked_open_order_id)}">Cobrar pedido</button></article>`).join("")}</div>` : '<p class="delivery-payment-empty">No hay pedidos pendientes de cobro listos para Delivery.</p>'}</section>
+      <section class="delivery-payment-section"><header><h3>Pedidos por cobrar</h3><span>${tasks.length}</span></header>${tasks.length ? `<div class="delivery-payment-orders">${tasks.map((task) => `<article><div><strong>${escText(task.customer_name_snapshot)}</strong><span>Pedido ${escText(String(task.linked_open_order_id).slice(0, 8))} · ${deliveryStatusLabel(task.status)}</span></div><button type="button" class="btn primary" data-delivery-pay="${escText(task.linked_open_order_id)}" data-delivery-task="${escText(task.id)}">Cobrar pedido</button></article>`).join("")}</div>` : '<p class="delivery-payment-empty">No hay pedidos pendientes de cobro listos para Delivery.</p>'}</section>
       <section class="delivery-payment-section"><header><h3>Movimientos recientes</h3><span>${recent.length}</span></header>${recent.length ? `<div class="delivery-payment-movements">${recent.map((row) => `<article><span><strong>${escText(row.payment_method_label || row.payment_method_key || "Movimiento")}</strong><small>${escText(row.transaction_type === "provider" ? "Terminal" : row.payment_mode === "automatic" ? "Cobro automático" : row.note || "Movimiento de Caja")} · ${escText(formatTime(row.occurred_at))}</small></span><strong>${money(row.direction === "out" ? -Number(row.amount) : Number(row.amount))}</strong></article>`).join("")}</div>` : '<p class="delivery-payment-empty">Todavía no hay movimientos de hoy en esta sede.</p>'}</section>`;
-    content.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, async () => {
+    content.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, button.dataset.deliveryTask, async () => {
       await loadDelivery({ silent: true });
       await refreshDeliveryPayments();
     }));
@@ -459,7 +460,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     state.cashView = "courier";
     state.page = "cash";
     state.cashLocationId = deliveryPaymentLocationId();
-    cashier.prepareLocation();
+    prepareCashLocation?.();
     navigate("cash");
   }
   function deliveryHeaderButton() {
@@ -1459,7 +1460,7 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
     if (state.page === "crm") crm.bind();
     document.querySelectorAll("[data-delivery-create]").forEach((button) => button.onclick = openDeliveryTaskDialog);
     document.getElementById("delivery-payment-header")?.addEventListener("click", openDeliveryPayments);
-    document.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, () => loadDelivery()));
+    document.querySelectorAll("[data-delivery-pay]").forEach((button) => button.onclick = () => payDeliveryOrder(button.dataset.deliveryPay, button.dataset.deliveryTask, () => loadDelivery({ silent: true })));
     document.querySelectorAll("[data-delivery-movement]").forEach((button) => button.onclick = () => registerDeliveryMovement(state.locationId));
     document.getElementById("delivery-location-select")?.addEventListener("change", (event) => { data.deliveryLocationId = event.target.value; refreshView(); });
     document.querySelectorAll("[data-delivery-link]").forEach((button) => button.onclick = () => openDeliveryOrderPicker(button.dataset.deliveryLink));
