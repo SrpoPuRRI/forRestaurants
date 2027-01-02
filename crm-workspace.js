@@ -20,6 +20,15 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     if (loadedFor !== state.restaurantId) { customers=[]; temporary=[]; links=[]; orders=[]; campaigns=[]; segments=[]; memberships=[]; addresses=[]; locations=[]; socialAccounts=[]; conversations=[]; messages=[]; selectedConversationId=""; composeDraft=""; pendingSend=null; locationId=""; face="management"; managementTab="customers"; communicationTab="inbox"; tab="customers"; loadedFor=state.restaurantId; }
     loading=true; error=""; refresh();
     const rid=state.restaurantId;
+    const crmAccess = await supabase.rpc("crm_assert_actor");
+    if (crmAccess.error) {
+      const message = String(crmAccess.error.message || "");
+      if (message.includes("crm_not_enabled")) error = "CRM no está habilitado para este restaurante.";
+      else if (message.includes("crm_shift_required")) error = "CRM está disponible cuando tienes un turno activo. Tu asignación actual no habilita el acceso operativo.";
+      else if (message.includes("crm_permission_denied")) error = "La base de datos no reconoce el permiso CRM de esta cuenta. Pide al administrador que revise los roles asignados.";
+      else error = "No se pudo validar el acceso a CRM. Reintenta la carga.";
+      loading=false; refresh(); return;
+    }
     const locationResult = await supabase.from("locations").select("id,name")
       .eq("restaurant_id",rid).eq("is_active",true).order("name");
     if (locationResult.error) {
@@ -29,9 +38,17 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     locations = isAdmin()
       ? locationResult.data || []
       : (locationResult.data || []).filter((item) => item.id === state.locationId);
+    if (!isAdmin() && state.locationId && !locations.some((item) => item.id === state.locationId)) {
+      error = "La sede asignada a tu cuenta no está disponible para CRM. Pide al administrador que revise la sede de la cuenta.";
+      loading=false; refresh(); return;
+    }
     if (!locations.some((item) => item.id === locationId))
       locationId = locations.find((item) => item.id === state.locationId)?.id || locations[0]?.id || "";
     const selectedLocationId = currentLocationId();
+    if (!isAdmin() && !selectedLocationId) {
+      error = "Tu cuenta no tiene una sede activa asignada. CRM no puede consultar sus clientes.";
+      loading=false; refresh(); return;
+    }
     const sources = [
       ["Clientes", () => supabase.from("crm_customers").select("*").eq("restaurant_id",rid).eq("location_id",selectedLocationId).order("full_name")],
       ["Clientes temporales", () => supabase.from("ephemeral_customers").select("id,location_id,full_name,phone,crm_customer_id").eq("restaurant_id",rid).eq("location_id",selectedLocationId).order("id")],
@@ -231,11 +248,13 @@ export default function createCrmWorkspace({ supabase, state, refresh, esc, toas
     const repeat=activeCustomers.filter((c)=>visits(c.id).length>1).length;
     const socialTab=face==="communication";
     const faceTitle=face==="management"?"Administración de Clientes":"Comunicación con el Cliente";
-    const faceHeader='<header class="crm-face-header"><h1>'+faceTitle+'</h1></header>';
+    const currentLocationName=locations.find((item)=>item.id===currentLocationId())?.name || "";
+    const scopeCaption=!isAdmin()&&currentLocationName?'<p class="crm-scope-caption">Sede: '+e(currentLocationName)+'</p>':'';
+    const faceHeader='<header class="crm-face-header"><div><h1>'+faceTitle+'</h1>'+scopeCaption+'</div></header>';
     const kpis='<div class="crm-kpis"><article class="panel"><span class="meta">Clientes en la sede</span><strong>'+customers.length+'</strong></article><article class="panel"><span class="meta">Visitas vinculadas</span><strong>'+links.length+'</strong></article><article class="panel"><span class="meta">Recurrentes entre clientes con visitas</span><strong>'+(activeCustomers.length?Math.round(100*repeat/activeCustomers.length):0)+'%</strong></article></div>';
     let body="";
     if (tab==="customers") body='<div class="crm-toolbar"><input class="search" data-crm-query placeholder="Buscar cliente" value="'+e(query)+'"><select data-crm-segment><option value="all" '+(segment==="all"?"selected":"")+'>Todos los clientes</option>'+segments.map((item) => '<option value="'+e(item.id)+'" '+(segment===item.id?"selected":"")+'>'+e(item.name)+'</option>').join("")+'</select></div>'+
-      (rows.map((c) => { const v=visits(c.id); const campaignStatus=c.is_able_to_campaigns===true?"Puede recibir campañas":c.is_able_to_campaigns===false?"No acepta campañas":"Consentimiento pendiente"; return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong><p class="meta">'+e(c.phone || "Sin teléfono")+' · '+e(campaignStatus)+' · '+v.length+' visitas · S/ '+v.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p></div><button class="rowaction" data-crm-edit="'+e(c.id)+'">Ver ficha</button></article>'; }).join("") || '<p class="meta">No hay clientes que coincidan.</p>');
+      (rows.map((c) => { const v=visits(c.id); const campaignStatus=c.is_able_to_campaigns===true?"Puede recibir campañas":c.is_able_to_campaigns===false?"No acepta campañas":"Consentimiento pendiente"; return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong><p class="meta">'+e(c.phone || "Sin teléfono")+' · '+e(campaignStatus)+' · '+v.length+' visitas · S/ '+v.reduce((n,o)=>n+Number(o.total),0).toFixed(2)+'</p></div><button class="rowaction" data-crm-edit="'+e(c.id)+'">Ver ficha</button></article>'; }).join("") || '<p class="meta">'+(customers.length || query ? 'No hay clientes que coincidan.' : 'No hay clientes guardados para esta sede.')+'</p>');
     if (tab==="temporary") body=temporary.filter((c)=>!c.crm_customer_id).map((c)=>{const address=addresses.find((item)=>item.ephemeral_customer_id===c.id);return '<article class="crm-campaign-card"><div><strong>'+e(c.full_name)+'</strong>'+(address?'<p class="meta">'+e(address.address_name)+' · '+e(address.formatted_address)+'</p>':'')+'</div><button class="rowaction" data-crm-convert="'+e(c.id)+'">Convertir en cliente</button></article>';}).join("") || '<p class="meta">No hay clientes temporales disponibles.</p>';
     if (tab==="segments") body=segments.map((item)=>'<article class="crm-campaign-card"><div><strong>'+e(item.name)+'</strong><p class="meta">'+e(item.description || "Sin descripción")+' · '+memberships.filter((m)=>m.segment_id===item.id).length+' clientes</p></div><button class="rowaction" data-crm-filter="'+e(item.id)+'">Ver clientes</button><button class="rowaction" data-crm-segment-edit="'+e(item.id)+'">Editar</button></article>').join("") || '<p class="meta">Todavía no hay segmentos para este restaurante.</p>';
     if (tab==="campaigns") body=campaigns.map((c)=>'<article class="crm-campaign-card"><strong>'+e(c.name)+'</strong><span class="meta">'+e(segmentName(c.segment_id))+' · Borrador</span><button class="rowaction" data-crm-campaign="'+e(c.id)+'">Editar</button></article>').join("") || '<p class="meta">No hay borradores.</p>';

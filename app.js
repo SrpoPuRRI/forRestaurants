@@ -16,7 +16,7 @@ import createOrderFlow from "./order-flow.js?v=20261231-kitchen-salon-handoff-v1
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
 import createCashier from "./cashier.js?v=delivery-courier-cash-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20270101-shift-workspace-clear-v1";
-import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20270101-kitchen-silent-refresh-v1";
+import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20270102-current-shift-revoke-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
 import createPrintingRuntime from "./printing-runtime.js?v=20261127-flow-editor-v5";
 
@@ -384,6 +384,7 @@ function limaDateOf(value) {
 
 async function refreshOwnAttendanceStatus() {
   if (!supabase || !s.authUserId || !s.user) return;
+  const wasOffShift = employeeIsOffShift();
   const { data, error } = await supabase.rpc("attendance_account_statuses", { p_work_date: limaToday() });
   if (error) return;
   s.attendanceStatusLoaded = true;
@@ -403,7 +404,7 @@ async function refreshOwnAttendanceStatus() {
       attendance_prompt_at: row.prompt_at || null,
     });
   }
-  if (s.page === "account") render();
+  if (s.page === "account" || (!wasOffShift && employeeIsOffShift())) render();
   synchronizeAttendanceGuard();
 }
 
@@ -431,7 +432,7 @@ function synchronizeAttendanceGuard() {
   const state = s.ownAttendance,
     status = state.status || "Sin turno",
     prompt = state.prompt_at,
-    guardKind = prompt ? "prompt" : status === "Pendiente" ? "pending" : ["Sin turno", "Turno completado"].includes(status) ? "off-shift" : "none";
+    guardKind = prompt ? "prompt" : status === "Pendiente" ? "pending" : status === "Turno desasignado" ? "unassigned" : ["Sin turno", "Turno completado"].includes(status) ? "off-shift" : "none";
   if (guardKind === "off-shift") {
     if (attendanceGuardDialog?.open) attendanceGuardDialog.close();
     attendanceGuardDialog?.remove(); attendanceGuardDialog = null;
@@ -452,7 +453,10 @@ function synchronizeAttendanceGuard() {
     attendanceGuardDialog.dataset.kind = guardKind;
     attendanceGuardDialog.dataset.occurrence = state.occurrence_id || "";
     attendanceGuardDialog.dataset.notice = state.notice || "";
-    if (guardKind === "pending") {
+    if (guardKind === "unassigned") {
+      attendanceGuardDialog.innerHTML = '<div class="attendance-guard-content"><span class="attendance-guard-icon">i</span><h2>Te desasignaron de este turno</h2><p>Tu acceso a los espacios operativos se desactivó. Se conservan las marcas registradas; la app no registra una salida ni marca el turno como completado.</p><button class="btn primary" type="button" data-unassigned-accept>Aceptar</button></div>';
+      attendanceGuardDialog.querySelector("[data-unassigned-accept]").onclick = () => attendanceGuardDialog.close();
+    } else if (guardKind === "pending") {
       attendanceGuardDialog.innerHTML = `<div class="attendance-guard-content"><span class="attendance-guard-icon">!</span><h2>Marca tu asistencia para poder empezar a trabajar</h2><p>La entrada de este turno todavía no aparece registrada.</p><button class="btn primary" type="button" data-attendance-guard-accept>Aceptar</button></div>`;
       attendanceGuardDialog.querySelector("[data-attendance-guard-accept]").onclick = () => {
         if (s.restaurantSettings?.attendance_check_in_self) {
@@ -483,7 +487,7 @@ function synchronizeAttendanceGuard() {
 
 function employeeIsOffShift() {
   return s.role === "Empleado" && s.attendanceStatusLoaded &&
-    ["Sin turno", "Turno completado"].includes(s.ownAttendance?.status || "Sin turno");
+    ["Sin turno", "Turno completado", "Turno desasignado"].includes(s.ownAttendance?.status || "Sin turno");
 }
 
 function applyBnwScroll(root = document.body) {
@@ -537,7 +541,7 @@ function startAttendanceWatchers() {
   attendancePollTimer = setInterval(() => {
     if (s.role === "Empleado") refreshOwnAttendanceStatus();
     else if (s.page === "account") loadAccounts({ refreshData: false });
-  }, 15000);
+  }, s.role === "Empleado" ? 5000 : 15000);
   if (s.role !== "Empleado") return;
   let lastSent = 0, queued = false;
   const noteActivity = () => {
@@ -1977,7 +1981,8 @@ function accountDateDialog() {
 function attendanceRealMinutes(item, now = Date.now()) {
   const start = item.checked_in_at ? new Date(item.checked_in_at).getTime() : item.entry_required ? null : new Date(item.scheduled_start).getTime();
   if (start === null || now < new Date(item.scheduled_start).getTime()) return 0;
-  const end = item.checked_out_at ? new Date(item.checked_out_at).getTime()
+  const end = item.cancelled_at ? new Date(item.cancelled_at).getTime()
+    : item.checked_out_at ? new Date(item.checked_out_at).getTime()
     : item.exit_required ? Math.min(now, item.status === "working" ? now : new Date(item.planned_end).getTime())
       : new Date(item.planned_end).getTime();
   return Math.max(0, (end - start) / 60000);

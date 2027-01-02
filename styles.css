@@ -3420,6 +3420,7 @@ body.connection-blocked{overflow:hidden}
 /* CRM workspace */
 .crm-face-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
 .crm-face-header h1{margin:0;color:var(--ink);font:750 22px/1.2 Manrope,system-ui,sans-serif;letter-spacing:-.04em}
+.crm-scope-caption{margin:4px 0 0;color:var(--muted);font-size:11px}
 .crm-face-switch{flex:none;color:var(--coffee)}
 .crm-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin:0 0 18px}
 .crm-kpis article.crm-kpi-card,.crm-kpis>article{position:relative;display:grid;grid-template-columns:42px minmax(0,1fr);grid-template-rows:auto auto auto;align-items:center;column-gap:12px;row-gap:2px;min-height:102px;padding:17px 18px;overflow:hidden;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}

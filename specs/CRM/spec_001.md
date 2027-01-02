@@ -6,6 +6,8 @@ Un cliente persistente se compone de nombre, teléfono y `is_able_to_campaigns`,
 
 Los clientes efímeros creados por Delivery y Salón aparecen por separado y CRM puede convertirlos a persistentes, pero no crear temporales. La conversión conserva sede, dirección y vínculos operativos. Los clientes persistentes, los efímeros, sus direcciones, segmentos y visitas solo son visibles dentro del restaurante y sede correspondiente; el administrador puede elegir una sede y los demás usuarios quedan limitados a la sede asignada.
 
+El rol Social Manager tiene permiso de CRM, pero el acceso operativo requiere además una ocurrencia de turno activa y los datos continúan limitados a la sede asignada a su cuenta. La app valida en el servidor turno, permiso y necesidad CRM; muestra por separado una cuenta fuera de turno, una falta de permiso, una sede no disponible y una sede sin clientes. No presenta esos casos como el mismo resultado vacío.
+
 La ficha muestra en modo de solo lectura las visitas y el gasto de los pedidos ya asociados. CRM no crea ni desvincula esas relaciones; los flujos de pedidos y tareas de entrega se gestionan desde Delivery. Los pedidos históricos no se modifican y los indicadores consideran únicamente los vínculos existentes.
 
 ## Segmentos
