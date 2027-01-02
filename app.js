@@ -14,7 +14,7 @@ import {
 } from "./supabase-config.js";
 import createOrderFlow from "./order-flow.js?v=20261231-kitchen-salon-handoff-v1";
 import createStatistics from "./statistics.js?v=20261224-cash-ops-cards-v1";
-import createCashier from "./cashier.js?v=delivery-pipeline-v9";
+import createCashier from "./cashier.js?v=delivery-courier-cash-v1";
 import createRestaurantSettings from "./restaurant-settings.js?v=20270101-shift-workspace-clear-v1";
 import createRestaurantWorkspaces from "./restaurant-workspaces.js?v=20270101-kitchen-silent-refresh-v1";
 import createAppearance from "./appearance.js?v=20261113-appearance-builder";
@@ -1086,10 +1086,11 @@ function canOpenWorkspace(page) {
 function nav(m) {
   const needs = s.restaurantNeeds || [];
   const offShift = employeeIsOffShift();
+  const socialManager = (s.roleKeys || []).includes("social_manager");
   const list = [["account", "", "Cuenta"]];
-  if (needs.includes("crm") && hasWorkspaceAccess("crm"))
-    list.push(["crm", "", "CRM"]);
-  list.push(["stats", "", "Estadísticas"]);
+  if (socialManager) list.push(["stats", "", "Estadísticas"]);
+  if (needs.includes("crm") && hasWorkspaceAccess("crm")) list.push(["crm", "", "CRM"]);
+  if (!socialManager) list.push(["stats", "", "Estadísticas"]);
   if (needs.includes("delivery") && hasWorkspaceAccess("delivery"))
     list.push(["delivery", "", "Servicio de Delivery"]);
   if (hasWorkspaceAccess("orders"))
@@ -4450,6 +4451,7 @@ function bind() {
         showOffShiftWorkspaceNotice();
         return;
       }
+      if (b.dataset.page !== "cash") s.cashView = "";
       s.page = b.dataset.page;
       render();
       orderFlow.enter(s.page);
@@ -4462,11 +4464,13 @@ function bind() {
   );
   $("#cash-nav")?.addEventListener("click", () => {
     if (employeeIsOffShift()) { showOffShiftWorkspaceNotice(); return; }
-    const nextPage = s.page === "cash" ? "orders" : "cash";
+    const nextPage = s.page === "cash" ? (s.cashView === "courier" ? "delivery" : "orders") : "cash";
     if (nextPage === "cash") cashier.prepareLocation();
+    else s.cashView = "";
     s.page = nextPage;
     render();
     orderFlow.enter(s.page);
+    workspaces.enter(s.page);
   });
   $("#login-form")?.addEventListener("submit", (e) => {
     e.preventDefault();

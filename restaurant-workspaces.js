@@ -456,32 +456,11 @@ export default function createRestaurantWorkspaces({ supabase, state, render: re
   }
   function openDeliveryPayments() {
     if (!canUseDeliveryPayments() || !deliveryPaymentLocationId()) return;
-    if (data.deliveryPaymentDialog?.open) return;
-    const dialog = document.createElement("dialog");
-    dialog.className = "password-dialog delivery-dialog delivery-payments-dialog";
-    dialog.innerHTML = `<header class="delivery-payments-head"><div><div class="panel-title">Cobro Delivery</div><p class="meta">Pedidos y movimientos de cobro de esta sede. Se actualiza automáticamente.</p></div><button type="button" class="dialog-close" data-delivery-payment-close aria-label="Cerrar">×</button></header><div class="delivery-payment-toolbar"><span>${escText(data.deliveryLocations.find((item) => item.id === deliveryPaymentLocationId())?.name || state.site || "Sede")}</span><button type="button" class="btn secondary" data-delivery-payment-refresh>Actualizar</button><button type="button" class="btn primary" data-delivery-payment-manual>Movimiento manual</button></div><div data-delivery-payment-content><div class="stats-loading-bar">Cargando cobros…</div></div>`;
-    data.deliveryPaymentDialog = dialog;
-    document.body.append(dialog);
-    dialog.showModal();
-    dialog.querySelector("[data-delivery-payment-close]").onclick = () => dialog.close();
-    dialog.querySelector("[data-delivery-payment-refresh]").onclick = async () => {
-      await loadDelivery({ silent: true });
-      await refreshDeliveryPayments();
-    };
-    dialog.querySelector("[data-delivery-payment-manual]").onclick = () => registerDeliveryMovement(deliveryPaymentLocationId(), refreshDeliveryPayments);
-    dialog.addEventListener("close", () => {
-      clearInterval(data.deliveryPaymentTimer);
-      data.deliveryPaymentTimer = null;
-      data.deliveryPaymentDialog = null;
-      dialog.remove();
-    }, { once: true });
-    void refreshDeliveryPayments();
-    data.deliveryPaymentTimer = setInterval(() => {
-      if (!document.hidden && data.deliveryPaymentDialog?.open) {
-        void loadDelivery({ silent: true });
-        void refreshDeliveryPayments();
-      }
-    }, 5000);
+    state.cashView = "courier";
+    state.page = "cash";
+    state.cashLocationId = deliveryPaymentLocationId();
+    cashier.prepareLocation();
+    navigate("cash");
   }
   function deliveryHeaderButton() {
     if (state.page !== "delivery" || !canUseDeliveryPayments()) return "";

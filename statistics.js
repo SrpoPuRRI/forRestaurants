@@ -25,6 +25,7 @@ export default function createStatistics({
     error: "",
     unlinkedCashIncomes: [],
     openCashSessions: [],
+    firstShiftStart: null,
     openCashSessionsError: "",
     unlinkedCashError: "",
     unlinkedCashDates: [],
@@ -323,7 +324,7 @@ export default function createStatistics({
           .from("orders")
           .select("location_id,paid_at")
           .order("paid_at", { ascending: false });
-        if (state.role === "Empleado") {
+        if (!(state.roleKeys || []).includes("admin")) {
           const bounds = rangeBounds(limaToday(), limaToday());
           query = query
             .eq("location_id", state.locationId)
@@ -333,7 +334,7 @@ export default function createStatistics({
         data.allOrders = await fetchAll(() => query);
         await loadUnlinkedCashDates();
         updateAvailableDates();
-        if (state.role === "Administrador" && data.taxonomyError)
+        if ((state.roleKeys || []).includes("admin") && data.taxonomyError)
           await loadTaxonomy();
         await loadRange();
       } catch (error) {
@@ -367,7 +368,7 @@ export default function createStatistics({
             .from("orders")
             .select("location_id,paid_at")
             .order("paid_at", { ascending: false });
-          if (state.role === "Empleado")
+          if (!(state.roleKeys || []).includes("admin"))
             query = query
               .eq("location_id", state.locationId)
               .gte("paid_at", rangeBounds(limaToday(), limaToday()).from)
@@ -384,7 +385,7 @@ export default function createStatistics({
       data.initialized = true;
       data.loading = false;
       await loadTaxonomy();
-      if (state.role === "Administrador") {
+      if ((state.roleKeys || []).includes("admin")) {
         const today = limaToday();
         data.start = data.end = data.availableDates.includes(today)
           ? today
@@ -410,7 +411,7 @@ export default function createStatistics({
       .select("method_key,location_id")
       .eq("restaurant_id", state.restaurantId)]);
     if (error || linkError) throw error || linkError;
-    const includedLocations = new Set(state.role === "Empleado"
+    const includedLocations = new Set(!(state.roleKeys || []).includes("admin")
       ? [state.locationId].filter(Boolean)
       : data.selectedLocation
         ? [data.selectedLocation]
@@ -467,7 +468,7 @@ export default function createStatistics({
         .gte("paid_at", from)
         .lt("paid_at", until)
         .order("paid_at", { ascending: false });
-      if (state.role === "Empleado")
+      if (!(state.roleKeys || []).includes("admin"))
         query = query.eq("location_id", state.locationId);
       else if (data.selectedLocation)
         query = query.eq("location_id", data.selectedLocation);
@@ -480,6 +481,14 @@ export default function createStatistics({
       data.unlinkedCashIncomes = unlinkedError ? [] : (unlinkedRows || []);
       data.unlinkedCashError = unlinkedError ? loadErrorMessage(unlinkedError, "No se pudo comprobar si hay ingresos manuales sin pedido asociado.") : "";
       await refreshOpenCashSessions();
+      data.firstShiftStart = null;
+      if (data.mode === "single") {
+        const { data: shiftStart, error: shiftStartError } = await supabase.rpc("stats_first_cash_shift_start", {
+          p_activity_date: data.start,
+          p_location_id: data.selectedLocation || (!(state.roleKeys || []).includes("admin") ? state.locationId : null),
+        });
+        if (!shiftStartError) data.firstShiftStart = shiftStart || null;
+      }
       const orderIds = data.orders.map((o) => o.id);
       data.items = await fetchInChunks(orderIds, (ids) =>
         fetchAll(() =>
@@ -799,7 +808,7 @@ export default function createStatistics({
   }
   // Genera la vista completa de estadisticas.
   function render() {
-    const isEmployee = state.role === "Empleado",
+    const isEmployee = !(state.roleKeys || []).includes("admin"),
       summary = totals(),
       rank = rankings(),
       points = chartData();
@@ -1203,10 +1212,14 @@ export default function createStatistics({
     if (data.mode === "single") {
       requestAnimationFrame(() => {
         const scroll = document.querySelector(".stats-chart-scroll");
-        const eightAm = scroll?.querySelectorAll(".stats-column-label")[8];
-        if (!scroll || !eightAm || scroll.scrollWidth <= scroll.clientWidth) return;
+        if (!scroll || scroll.scrollWidth <= scroll.clientWidth) return;
+        const startHour = data.firstShiftStart
+          ? Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Lima", hour: "2-digit", hourCycle: "h23" }).format(new Date(data.firstShiftStart)))
+          : 8;
+        const firstShiftLabel = scroll.querySelectorAll(".stats-column-label")[Math.max(0, Math.min(23, startHour))];
+        if (!firstShiftLabel) return;
         const scrollRect = scroll.getBoundingClientRect();
-        const labelRect = eightAm.getBoundingClientRect();
+        const labelRect = firstShiftLabel.getBoundingClientRect();
         scroll.scrollLeft += labelRect.left - scrollRect.left;
       });
     }

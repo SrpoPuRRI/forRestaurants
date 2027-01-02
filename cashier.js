@@ -27,7 +27,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   const locations = () => Array.isArray(getLocations()) ? getLocations() : [];
   const selectedLocationId = () => state.page !== "cash"
     ? getSelectedLocationId() || state.locationId || locations()[0]?.id || ""
-    : data.locationId || state.locationId || getSelectedLocationId() || locations()[0]?.id || "";
+    : (state.cashView === "courier" ? state.cashLocationId : data.locationId) || state.locationId || getSelectedLocationId() || locations()[0]?.id || "";
 
   function rerenderCashAware() {
     if (state.page === "cash" && cashTableScrollActive) {
@@ -104,6 +104,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
 
   function headerButton() {
     const returning = state.page === "cash";
+    if (returning && state.cashView === "courier") return `<button type="button" class="circular-on-header cash-header-button" id="cash-nav" aria-label="Volver a Servicio de Delivery" title="Servicio de Delivery">${ordersIcon()}</button>`;
     return `<button type="button" class="circular-on-header cash-header-button" id="cash-nav" aria-label="${returning ? "Volver al flujo de pedidos" : "Abrir Caja"}" title="${returning ? "Flujo de pedidos" : "Caja"}">${returning ? ordersIcon() : cajaIcon()}</button>`;
   }
 
@@ -111,6 +112,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     const session = data.session || { is_open: false };
     const isOpen = Boolean(session.is_open);
     const isAdmin = state.roleKey === "admin" || state.role === "Administrador";
+    const courierView = state.cashView === "courier";
     const locationControl = isAdmin
       ? `<label class="cash-location-select"><span>Sede</span><select id="cash-location-select">${locations().map((location) => { const current = data.locationStates.find((row) => row.location_id === location.id); const status = current?.cash_is_open ? " · Caja abierta" : current?.shift_running ? " · Turno activo, caja cerrada" : " · Sin turno"; return `<option value="${esc(location.id)}" ${location.id === selectedLocationId() ? "selected" : ""}>${esc(location.name + status)}</option>`; }).join("")}</select></label>`
       : `<span class="cash-location-label">${esc(session.location_name || state.site || "Sede")}</span>`;
@@ -118,11 +120,12 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       ? `<button type="button" class="cash-date-trigger" id="cash-open-date" aria-label="Elegir fecha de transacciones"><span>Fecha</span><strong>${esc(formatCashDate())}</strong><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17"/></svg></button>`
       : `<span class="cash-date-label">${esc(formatCashDate(todayLima()))}</span>`;
     return `<section class="cash-page">
-      <section class="cash-overview ${isOpen ? "is-open" : "is-closed"}">
-        <div class="cash-overview-name"><strong>Caja</strong>${locationControl}<span class="cash-state-pill">${isOpen ? `ABIERTA · TURNO ${Number(session.shift_number) || 1}` : "CAJA CERRADA"}</span></div>
-        ${isOpen ? `<div class="cash-summary"><article><span>Total entre todos los métodos</span><strong>${money(session.sales_total)}</strong></article><article><span>Inicio de caja</span><strong>${esc(formatTimestamp(session.opened_at))}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>` : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
+      <section class="cash-overview ${isOpen ? "is-open" : "is-closed"} ${courierView ? "cash-courier-overview" : ""}">
+        <div class="cash-overview-name"><strong>${courierView ? "Cobro Delivery" : "Caja"}</strong>${locationControl}<span class="cash-state-pill">${isOpen ? `ABIERTA · TURNO ${Number(session.shift_number) || 1}` : "CAJA CERRADA"}</span></div>
+        ${courierView ? '<p class="meta">Misma Caja y turno de la sede. Aquí solo ves los movimientos que registraste como repartidor.</p>' : ""}
+        ${isOpen ? `${courierView ? "" : `<div class="cash-summary"><article><span>Total entre todos los métodos</span><strong>${money(session.sales_total)}</strong></article><article><span>Inicio de caja</span><strong>${esc(formatTimestamp(session.opened_at))}</strong></article></div><button type="button" class="btn secondary cash-close-button" id="close-cash" ${data.busy ? "disabled" : ""}>Cerrar caja</button>`}` : courierView ? '<p class="inline-error" role="alert">La Caja de tu sede está cerrada. Puedes usar Cobro Delivery cuando el cajero abra el turno.</p>' : `<button type="button" class="btn primary cash-open-button" id="start-cash" ${data.busy ? "disabled" : ""}>Abrir</button>`}
       </section>
-      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">Transacciones</div><div class="meta">Movimientos de ${esc(locations().find((location) => location.id === selectedLocationId())?.name || state.site || "esta sede")}.</div></div><div class="cash-transaction-actions">${dateControl}<span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn primary" id="create-cash-transaction" ${!isOpen || data.busy ? "disabled" : ""}>Registrar transacción</button></div></div>
+      <section class="panel cash-transactions-panel"><div class="panel-head"><div><div class="panel-title">${courierView ? "Mis movimientos" : "Transacciones"}</div><div class="meta">${courierView ? "Movimientos de cobro que registraste en esta sede y turno." : `Movimientos de ${esc(locations().find((location) => location.id === selectedLocationId())?.name || state.site || "esta sede")}.`}</div></div><div class="cash-transaction-actions">${courierView ? "" : dateControl}<span class="cash-count">${data.transactions.length}</span><button type="button" class="btn secondary cash-refresh-button" id="refresh-cash-transactions" aria-label="Actualizar transacciones" title="Actualizar transacciones">↻</button><button type="button" class="btn primary" id="create-cash-transaction" ${!isOpen || data.busy ? "disabled" : ""}>Registrar movimiento</button></div></div>
         <div class="cash-table-wrap"><table class="cash-transactions-table"><thead><tr><th>Fecha y hora</th><th>Tipo</th><th>Detalle</th><th>Sede</th><th>Pedido</th><th>Registrado por</th><th class="numeric">Importe</th></tr></thead><tbody id="cash-transactions-body">${renderRows()}</tbody></table></div>
       </section>
     </section>`;
@@ -208,7 +211,9 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   async function refreshStatus(locationId = selectedLocationId()) {
     if (!supabase) throw new Error("No hay conexión con la base de datos.");
     if (!locationId) throw new Error("cash_location_required");
-    const { data: status, error } = await supabase.rpc("get_cashier_status", { p_location_id: locationId });
+    const { data: status, error } = state.cashView === "courier"
+      ? await supabase.rpc("get_courier_cash_status", { p_location_id: locationId })
+      : await supabase.rpc("get_cashier_status", { p_location_id: locationId });
     if (error) throw error;
     const prior = JSON.stringify(data.session);
     data.session = status && typeof status === "object" ? status : { is_open: false };
@@ -228,6 +233,14 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
   async function loadTransactions(force = false) {
     const requestedLocationId = selectedLocationId();
     if (!supabase || data.loadingTransactions || (data.transactionsLoaded && data.transactionsLocationId === requestedLocationId && !force)) return;
+    if (state.cashView === "courier" && !data.session?.is_open) {
+      data.transactions = [];
+      data.transactionsHaveSnapshot = true;
+      data.transactionsLoaded = true;
+      data.transactionsLocationId = requestedLocationId;
+      updateTransactionDom();
+      return;
+    }
     const hadSnapshot = data.transactionsHaveSnapshot && data.transactionsLocationId === requestedLocationId;
     data.loadingTransactions = !hadSnapshot;
     data.transactionsLocationId = requestedLocationId;
@@ -238,11 +251,9 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     }
     try {
       const selectedDate = state.roleKey === "admin" || state.role === "Administrador" ? (data.activityDate || todayLima()) : todayLima();
-      const { data: rows, error } = await supabase.rpc("list_cash_transactions_for_date", {
-        p_location_id: requestedLocationId || null,
-        p_activity_date: selectedDate,
-        p_limit: 500,
-      });
+      const { data: rows, error } = state.cashView === "courier"
+        ? await supabase.rpc("list_courier_cash_transactions", { p_location_id: requestedLocationId, p_limit: 500 })
+        : await supabase.rpc("list_cash_transactions_for_date", { p_location_id: requestedLocationId || null, p_activity_date: selectedDate, p_limit: 500 });
       if (error) throw error;
       if (selectedLocationId() === requestedLocationId) {
         const nextTransactions = Array.isArray(rows) ? rows : [];
@@ -369,7 +380,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       button.disabled = true;
       errorBox.textContent = "";
       try {
-        const { error: createError } = await supabase.rpc("create_manual_cash_transaction", {
+        const { error: createError } = await supabase.rpc(state.cashView === "courier" ? "create_courier_cash_transaction" : "create_manual_cash_transaction", {
           p_location_id: locationId,
           p_direction: String(form.get("direction")),
           p_payment_method_key: String(form.get("method")),
@@ -457,7 +468,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
         try {
           const wasOpen = Boolean(data.session?.is_open);
           const before = JSON.stringify([data.session, data.locationStates]);
-          await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]);
+          await Promise.all([refreshStatus(), ...(state.cashView === "courier" ? [] : [loadLocationStates(), loadAvailableDates()])]);
           const status = { _changed: before !== JSON.stringify([data.session, data.locationStates]) };
           if (status._changed) {
             await loadTransactions(true);
@@ -485,7 +496,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       data.transactionsLoaded = false;
       data.transactionsHaveSnapshot = false;
       data.transactionError = "";
-      try { await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]); await loadTransactions(true); }
+      try { await Promise.all([refreshStatus(), ...(state.cashView === "courier" ? [] : [loadLocationStates(), loadAvailableDates()])]); await loadTransactions(true); }
       catch (error) { data.transactionError = explainCashError(error); }
       rerenderCashAware();
     });
@@ -496,18 +507,18 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
     document.querySelector("#refresh-cash-transactions")?.addEventListener("click", async () => {
       const button = document.querySelector("#refresh-cash-transactions");
       if (button) button.disabled = true;
-      try { await Promise.all([refreshStatus(), loadLocationStates(), loadAvailableDates()]); await loadTransactions(true); }
+      try { await Promise.all([refreshStatus(), ...(state.cashView === "courier" ? [] : [loadLocationStates(), loadAvailableDates()])]); await loadTransactions(true); }
       catch (error) { data.transactionError = explainCashError(error); }
       finally { if (button) button.disabled = false; }
       rerenderCashAware();
     });
-    Promise.all([refreshStatus().catch((error) => { data.transactionError = explainCashError(error); return { _changed: false }; }), loadLocationStates(), loadAvailableDates().catch((error) => { data.transactionError = explainCashError(error); })])
+    Promise.all([refreshStatus().catch((error) => { data.transactionError = explainCashError(error); return { _changed: false }; }), ...(state.cashView === "courier" ? [] : [loadLocationStates(), loadAvailableDates().catch((error) => { data.transactionError = explainCashError(error); })])])
       .then(() => loadTransactions(true))
       .then(() => { if (state.page === "cash") rerenderCashAware(); });
   }
 
   function prepareLocation() {
-    const nextLocationId = getSelectedLocationId() || state.locationId || locations()[0]?.id || "";
+    const nextLocationId = (state.cashView === "courier" ? state.cashLocationId : "") || getSelectedLocationId() || state.locationId || locations()[0]?.id || "";
     data.transactionsLoaded = false;
     if (data.locationId !== nextLocationId) {
       data.transactions = [];
@@ -515,6 +526,7 @@ export default function createCashier({ state, supabase, render: rerender, esc, 
       data.transactionsHaveSnapshot = false;
     }
     data.locationId = nextLocationId;
+    if (state.cashView === "courier") state.cashLocationId = nextLocationId;
     return data.locationId;
   }
 

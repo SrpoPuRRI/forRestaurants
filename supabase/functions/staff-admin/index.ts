@@ -172,7 +172,11 @@ Deno.serve(async (req) => {
           action: "dispatch",
           restaurant_id: restaurantId,
           event_key: eventKey,
-          event_id: `${eventKey}-${accountId}-${crypto.randomUUID()}`,
+          // Repeated quick schedule edits replace one pending notification on
+          // the same device instead of stacking identical alerts.
+          event_id: eventKey === "account.work_location_schedule_changed"
+            ? `${eventKey}-${accountId}`
+            : `${eventKey}-${accountId}-${crypto.randomUUID()}`,
           title: "Cambios en tu cuenta",
           body: message,
           url: "/",
@@ -455,6 +459,13 @@ Deno.serve(async (req) => {
       p_assignments: resultingAdmin ? [] : shifts,
     });
     if (shiftSaveError) return shiftErrorResponse(shiftSaveError);
+    // Materialize/reconcile the just-saved assignment before the account list
+    // is refreshed. A shift whose assigned start is already in progress and
+    // does not require check-in must immediately report Working.
+    const { error: attendanceRefreshError } = await admin.rpc("attendance_reconcile");
+    if (attendanceRefreshError) {
+      console.error("staff_account_attendance_reconcile_failed", { accountId: targetId, message: attendanceRefreshError.message });
+    }
     if (resultingAdmin) {
       await admin.from("employee_hourly_rates").delete().eq("restaurant_id", restaurantId).eq("auth_user_id", targetId);
     } else if (typeof hourlyRate !== "undefined") {

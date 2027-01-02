@@ -11,7 +11,9 @@ Dar al restaurante una lectura clara de ventas, operación y desempeño dentro d
 
 Estadísticas siempre está disponible. Qué datos aparecen y qué filtros o comportamientos se ofrecen puede configurarse desde Configuración y depender de las necesidades activas.
 
-La lectura de Estadísticas está autorizada para cualquier cuenta activa, sin importar el rol y sin depender de que tenga un turno en curso. En empleados, las consultas operativas que incluyen sede se limitan a su sede asignada. Esta autorización es de lectura y no concede permisos para operar pedidos, pagos ni Caja. La migración 202612230001_statistics_read_access_all_roles.sql alinea las políticas y RPC de lectura con esta regla.
+La lectura de Estadísticas está autorizada para cualquier cuenta activa, sin importar el rol y sin depender de que tenga un turno en curso. Toda cuenta no administradora, incluidos roles especializados como Social Manager, ve exclusivamente el día actual en su sede; la ausencia de pedidos de hoy no habilita mostrar el día anterior. Administración conserva selector de fechas y sedes. En empleados, las consultas operativas que incluyen sede se limitan a su sede asignada. Esta autorización es de lectura y no concede permisos para operar pedidos, pagos ni Caja. La migración 202612230001_statistics_read_access_all_roles.sql alinea las políticas y RPC de lectura con esta regla.
+
+En el gráfico horario de un día, el desplazamiento horizontal inicial se coloca en la hora de apertura del primer turno de Caja registrado para ese día. Si no existe turno de Caja ese día, comienza a las 08:00. La consulta del inicio del turno se hace mediante `stats_first_cash_shift_start`; la sesión de Caja no se expone directamente al cliente.
 
 ## Métricas principales
 

@@ -69,14 +69,19 @@ La función valida las cuentas destinatarias y envía el sobre del evento a los 
 | `account.roles_changed` | Cambió el conjunto de roles guardado para la cuenta. | Un administrador cambió los roles y espacios de trabajo a los que accedes. |
 | `attendance.turn_started` | Se confirmó una marca de entrada. | ¡Buenas! Su turno ha empezado. |
 | `attendance.turn_completed` | Se confirmó una marca de salida. | ¡Felicidades! Su jornada acaba de ser completada. |
+| `attendance.turn_upcoming` | Quince minutos antes de una ocurrencia pendiente, solo si la cuenta no tiene ya otra ocurrencia en estado Trabajando. | Tu turno comienza en aproximadamente 15 minutos. |
 
-Los dos eventos de asistencia reproducen el sonido si la app está enfocada; en segundo plano o cerrada muestran su mensaje específico.
+Los eventos de asistencia reproducen el sonido si la app está enfocada; en segundo plano o cerrada muestran su mensaje específico. El recordatorio anticipado no marca entrada ni cambia el estado de asistencia. Una ocurrencia agregada cuando ya comenzó no recibe recordatorio anticipado. Si la persona ya está trabajando cuando llega la ventana de 15 minutos, se consume sin notificar para evitar que se confunda con un segundo inicio.
+
+`attendance-reminders` debe ejecutarse cada minuto mediante Supabase Scheduled Edge Functions. Reclama cada ocurrencia una sola vez con `reminder_15m_checked_at`, vuelve a comprobar el estado de trabajo del destinatario y despacha el Push solo si sigue pendiente y no existe otra ocurrencia activa. La ejecución programada y la migración `202701020003_attendance_upcoming_turn_reminders.sql` son requisitos para recibir el aviso; guardar/deployar la función por sí solo no configura el reloj.
+
+Los cambios rápidos de sede/horario reutilizan una etiqueta de notificación estable por cuenta y evento, de forma que los avisos recientes se reemplazan en el dispositivo y no se apilan como alertas idénticas. Añadir o quitar una asignación no crea marcas de entrada o salida.
 
 El destinatario es únicamente la cuenta editada. La suscripción sigue siendo del dispositivo: el servidor envía el evento a las suscripciones y el Service Worker lo presenta solo si el ID de cuenta activa en ese dispositivo coincide con el destinatario.
 
 ## Archivos
 
 - Migraciones: `202612220001_web_push_notifications.sql` y `202612220002_device_scoped_web_push.sql`.
-- Edge Functions: `supabase/functions/push-notifications/index.ts` y `supabase/functions/staff-admin/index.ts`.
+- Edge Functions: `supabase/functions/push-notifications/index.ts`, `supabase/functions/staff-admin/index.ts` y `supabase/functions/attendance-reminders/index.ts`.
 - Service Worker: `/service-worker.js`; escucha Push y clics de notificaciones, sin interceptar ni cachear las solicitudes del POS.
 - Manifest PWA: `/manifest.webmanifest`.

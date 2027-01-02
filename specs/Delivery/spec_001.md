@@ -1,6 +1,6 @@
 # Black&White POS — Delivery 001
 
-**Estado:** Primera ruta manual implementada. Las migraciones `202612270001_crm_segments_and_customer_addresses.sql` y `202612270002_optional_order_customer_documents.sql` están aplicadas en Supabase. Proveedores y etapas de reparto siguen pendientes.
+**Estado:** Ruta manual implementada. La integración con proveedores sigue pendiente. Este documento fija el flujo híbrido aprobado para Rappi y proveedores equivalentes; no implica que exista acceso/API ni que la integración esté implementada.
 
 **Tipo:** Espacio de trabajo opcional por restaurante.
 
@@ -10,7 +10,7 @@ Delivery administra Tasks de entrega a domicilio. Cada Task conserva el trabajo 
 
 La creación contempla cuatro modalidades, que deben quedar identificadas en la Task. El corte local implementa empleado manual sin CRM.
 
-- **Proveedor automático:** una integración con una plataforma de delivery crea la Task al recibir el pedido. La integración concreta queda pendiente.
+- **Proveedor automático:** una integración con una plataforma de delivery crea una Task sin enlazar al recibir el pedido externo. El proveedor, su identificador externo y sus datos de origen quedan asociados a la Task. El pedido POS no se crea automáticamente.
 - **Empleado manual sin CRM:** el empleado registra la Task desde la conversación y captura los datos necesarios, incluso si no existe una ficha CRM.
 - **Empleado manual con CRM:** el empleado registra la Task desde la conversación y la puede asociar a un cliente persistente o efímero disponible en CRM.
 - **IA manual con CRM:** una IA crea la Task a partir de una conversación disponible en CRM. Requiere CRM, proveedor de IA e integración autorizada.
@@ -24,6 +24,22 @@ Registrar manualmente una Task desde redes sociales no depende de que CRM esté 
 3. La orden esperada y el pedido real son registros separados. Un empleado crea el pedido real en Flujo de pedidos y después lo enlaza explícitamente a la Task.
 4. El enlace valida restaurante, sede, productos y cantidades esperadas. Un pedido solo puede enlazarse a una Task de Delivery.
 5. El enlace no copia ni reemplaza el pedido real. La orden esperada sirve para preparar y comparar el pedido que se registrará; el pedido de Flujo de pedidos es el que se cobra y se inmortaliza.
+
+### Proveedores externos y confirmación manual
+
+La integración de un marketplace no elimina la separación entre Task y pedido POS. El proveedor crea automáticamente una Task de Delivery sin enlazar, que aparece en la pipeline de Servicio de Delivery con la marca y referencia del proveedor. No se crea una bandeja paralela en Caja.
+
+El cajero revisa la Task en Servicio de Delivery, crea el pedido mediante el flujo habitual de Caja y lo enlaza manualmente. Este paso confirma que el restaurante reconoce el pedido externo y lo autoriza a entrar a su operación. La integración no puede enlazar por sí sola ni crear directamente un pedido operativo.
+
+Para pedidos reportados como pagados por el proveedor, el enlace ejecuta una sola operación atómica que: valida actor/permisos, sede, Task aún no enlazada, pedido compatible y no enlazado, estado de pago y total calculado por el servidor; registra un ingreso especial único por el total completo; conserva proveedor e identificador externo; marca el pedido como pagado; y deja que los eventos existentes lo incorporen a Cocina/Salón según la configuración del restaurante. Si falla cualquier parte, no debe quedar enlace, ingreso o pago parcial. Reintentos/doble clic no pueden duplicar el movimiento.
+
+El ingreso especial identifica la liquidación/origen (por ejemplo, «Ingreso Rappi»). No representa el método con que el cliente pagó dentro de la app externa, no se configura como método de pago del restaurante y no se suma otra vez como ingreso libre de Caja. El POS no administra ni concilia la billetera del proveedor. El monto viene del pedido POS validado por el servidor, nunca de un valor confiado a la interfaz.
+
+La Task conserva el origen y referencia externa durante su ciclo de vida. La marca del proveedor se muestra en la tarjeta/detalle. Cancelaciones, cambios y reintentos externos deben conservar auditoría y no alterar silenciosamente un pedido ya confirmado; el tratamiento específico de cada evento debe definirse conforme a las capacidades de la API.
+
+El catálogo se sincroniza desde el catálogo del restaurante hacia el proveedor: productos, variantes, precios, disponibilidad y correspondencia de identificadores. Deben quedar visibles el estado de conexión, última sincronización y errores por elemento. No se asume que todos los proveedores soporten el mismo formato, publicación o sincronización en tiempo real.
+
+La integración requiere credenciales seguras por restaurante/sede, autorización comercial, documentación/API vigente, recepción autenticada de eventos, deduplicación idempotente, validación de firma/origen, almacenamiento de referencias externas y diagnóstico/reintento. No se activa producción sin verificar esas capacidades con el proveedor.
 
 El selector y la RPC de enlace consultan la base en el momento de la acción. Solo se muestran pedidos abiertos de la sede con Caja abierta, y pedidos pagados cuya sesión de Caja asociada siga abierta en esa misma sede. Un pedido pagado de un turno cerrado no se puede enlazar. El servidor vuelve a validar estado, sesión, sede, productos, cantidades y vínculos antes de guardar.
 
@@ -89,21 +105,37 @@ El servidor debe verificar el estado real y actual del pedido y de los workspace
 - Administración configura el requisito de pago para quedar listo. La configuración se muestra solo con Delivery activo.
 - CRM es opcional: su ausencia no bloquea Tasks ni clientes efímeros.
 
+## Cobro Delivery y Caja compartida
+
+El botón circular **Cobro Delivery** del encabezado no abre un modal ni una segunda caja independiente. Se comporta como el control circular de Caja en Flujo de pedidos: cambia a una vista de Caja enfocada en el repartidor y el usuario vuelve al flujo con el mismo control. La versión local navega a esa vista y comparte la sesión abierta de la sede; la migración `202701020001_courier_cash_view.sql` agrega consultas y creación de movimientos restringidas al rol Repartidor y al actor autenticado. Confirmar aplicación de migración y recorrido real antes de considerar el cambio desplegado.
+
+Es la misma Caja/sesión de la sede, no una caja adicional. El repartidor puede usar esta vista solo mientras está trabajando y la sede a la que está asignado tiene una sesión de Caja abierta. Si la Caja de esa sede está cerrada, la vista no permite registrar movimientos.
+
+La vista del repartidor permite crear los movimientos de cobro manual que necesita para su trabajo y consultar en tiempo real los movimientos que él registró o que corresponden a sus cobros. Esos movimientos también son visibles para Cajero y Administración dentro de la Caja de la sede. El repartidor no puede consultar el resto de movimientos de la Caja original ni operar movimientos de otros usuarios. El servidor debe aplicar este alcance; ocultar filas solo en la interfaz no es control de acceso.
+
+Los movimientos conservan la sede y sesión de Caja compartidas, además del actor/repartidor que los creó. El permiso de ver Caja general no se concede al repartidor por tener acceso a Cobro Delivery. La creación de movimientos usa las validaciones y comportamiento visual de Caja existente, con el filtro de lectura correspondiente al rol.
+
+## Alias de terminal POS (futuro)
+
+En una etapa futura, un terminal POS integrado podrá enrutar sus cobros a una sede y tener un alias operativo dentro de esa sede (por ejemplo, «Caja salón» o «POS repartidor»). El alias sirve para identificar el origen del movimiento en Caja e informes internos y no es dato fiscal ni reemplaza la identidad del proveedor/terminal.
+
+Los movimientos POS que aún no tengan sede asignada siguen la ruta de observación de Configuración: Administración decide a qué sede se asignan y puede definir el alias operativo. Una vez asignado, el movimiento aparece en la Caja de esa sede con su procedencia; Cajero y Administración pueden distinguir los cobros hechos por el POS de caja, salón o repartidor. El alias no crea otra Caja ni otra sesión. Esta capacidad depende de identificar de forma verificable el terminal y aún no está implementada.
+
 ## Fuera de la primera base
 
-No se incluyen integración de proveedor, cálculo/cobertura de tarifa, distancia, ETA, capacidad de cocina, cobro al repartidor, propina, campañas, WhatsApp saliente, reservas de salón ni sincronización con mesas. Cada tema mantiene su módulo y contrato propio.
+No se incluyen cálculo/cobertura de tarifa, distancia, ETA, capacidad de cocina, cálculo/administración del sueldo del repartidor, propina, campañas, WhatsApp saliente, reservas de salón ni sincronización con mesas. Cada tema mantiene su módulo y contrato propio.
 
 ## Implementación local y pendientes
 
 La migración `202612240027_delivery_tasks.sql` incorpora clientes efímeros, vínculos temporales, Tasks, orden esperada, enlace único a pedidos y eventos. La migración `202612270001_crm_segments_and_customer_addresses.sql` añade el registro de direcciones y el RPC que crea la dirección junto con su tarea. La migración `202612270002_optional_order_customer_documents.sql` agrega los snapshots DNI/RUC de Delivery y pedidos, extrae el marcador en servidor y actualiza los formatos de ticket existentes. La migración `202612270003_location_scoped_persistent_customers.sql` limita clientes y segmentos a sus sedes, reduce el perfil persistente a nombre, teléfono y permiso nullable de campañas, y habilita seleccionar clientes guardados y sus direcciones en Delivery cuando CRM está activo. El vínculo y el pago sincronizan con los estados operativos de Cocina y Salón según las necesidades activas; si Salón está activo, su entrega al repartidor habilita el siguiente estado de Delivery.
 
-Siguen pendientes conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto.
+Siguen pendientes conectar las reservas de Salón y la conversión de clientes en CRM, integrar proveedores e IA y completar las etapas de reparto. Para Rappi faltan acceso y contrato/API, conexión segura, sincronización de catálogo, recepción de pedidos que cree Tasks sin enlace, marca/logotipo y referencia externa en Delivery, enlace manual desde Servicio de Delivery, movimiento especial único y atómico que paga el pedido, deduplicación/reintentos, manejo auditado de cancelaciones/errores y verificación completa de Cocina/Salón y Caja. La selección demostrativa actual de proveedores en Configuración no satisface ninguno de estos puntos.
 
 ## Vistas de Servicio de Delivery
 
 - Administración selecciona una sede en la cabecera. La lista y las nuevas Tareas de Envío corresponden a esa sede.
 - Cajero trabaja con su sede asignada, crea y enlaza tareas. Registra pagos desde Flujo de pedidos.
-- Repartidor ve los pedidos listos para entregar o en entrega. Puede registrar movimientos de Caja de su sede, registrar el pago del pedido vinculado y marcar la entrega como realizada.
+- Repartidor ve los pedidos listos para entregar o en entrega. Usa Cobro Delivery como vista filtrada de la misma Caja de su sede, mientras la sesión está abierta. Puede crear movimientos propios y consultar solo sus cobros; Cajero y Administración ven esos mismos movimientos en Caja general. También puede registrar el pago del pedido vinculado y marcar la entrega como realizada.
 - El registro de pago reutiliza los métodos y la validación de Caja del flujo de pedidos. La entrega y el pago mantienen estados independientes.
 
 ## Dirección de entrega
