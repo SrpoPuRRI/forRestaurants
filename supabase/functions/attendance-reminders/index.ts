@@ -39,7 +39,19 @@ Deno.serve(async (req) => {
 
   let sent = 0;
   let skippedWorking = 0;
+  let skippedStarted = 0;
   for (const occurrence of due || []) {
+    // The scheduler or push service can start late. Once this exact shift has
+    // started, an overdue heads-up is confusing, even if no reminder was sent.
+    const occurrenceStart = new Date(occurrence.scheduled_start).getTime();
+    if (!Number.isFinite(occurrenceStart) || occurrenceStart <= Date.now()) {
+      await admin.from("attendance_shift_occurrences").update({ reminder_15m_checked_at: new Date().toISOString() })
+        .eq("id", occurrence.id).eq("status", "pending").is("cancelled_at", null)
+        .is("checked_in_at", null).is("reminder_15m_checked_at", null);
+      skippedStarted += 1;
+      continue;
+    }
+
     const { data: active, error: activeError } = await admin.from("attendance_shift_occurrences")
       .select("id").eq("auth_user_id", occurrence.auth_user_id).eq("status", "working")
       .is("cancelled_at", null).is("checked_out_at", null)
@@ -49,6 +61,34 @@ Deno.serve(async (req) => {
     if (active?.length) {
       await admin.from("attendance_shift_occurrences").update({ reminder_15m_checked_at: now.toISOString() })
         .eq("id", occurrence.id).eq("status", "pending").is("cancelled_at", null).is("reminder_15m_checked_at", null);
+      skippedWorking += 1;
+      continue;
+    }
+
+    // Recheck the target occurrence immediately before dispatch. Another
+    // worker may have reconciled it from pending to working since the first
+    // query, or its start time may have passed while this run was waiting.
+    const { data: stillPending, error: targetError } = await admin.from("attendance_shift_occurrences")
+      .select("id").eq("id", occurrence.id).eq("status", "pending").is("cancelled_at", null)
+      .is("checked_in_at", null).is("reminder_15m_checked_at", null).gt("scheduled_start", new Date().toISOString())
+      .maybeSingle();
+    if (targetError) continue;
+    if (!stillPending) {
+      await admin.from("attendance_shift_occurrences").update({ reminder_15m_checked_at: new Date().toISOString() })
+        .eq("id", occurrence.id).eq("status", "pending").is("cancelled_at", null)
+        .is("checked_in_at", null).is("reminder_15m_checked_at", null);
+      skippedStarted += 1;
+      continue;
+    }
+    const { data: activeAgain, error: activeAgainError } = await admin.from("attendance_shift_occurrences")
+      .select("id").eq("auth_user_id", occurrence.auth_user_id).eq("status", "working")
+      .is("cancelled_at", null).is("checked_out_at", null)
+      .lte("scheduled_start", new Date().toISOString()).gt("planned_end", new Date().toISOString()).limit(1);
+    if (activeAgainError) continue;
+    if (activeAgain?.length) {
+      await admin.from("attendance_shift_occurrences").update({ reminder_15m_checked_at: new Date().toISOString() })
+        .eq("id", occurrence.id).eq("status", "pending").is("cancelled_at", null)
+        .is("checked_in_at", null).is("reminder_15m_checked_at", null);
       skippedWorking += 1;
       continue;
     }
@@ -71,5 +111,5 @@ Deno.serve(async (req) => {
       sent += 1;
     } else console.warn("attendance_upcoming_push_failed", { occurrenceId: occurrence.id, message: dispatchError.message });
   }
-  return reply(200, { processed: due?.length || 0, sent, skipped_working: skippedWorking });
+  return reply(200, { processed: due?.length || 0, sent, skipped_working: skippedWorking, skipped_started: skippedStarted });
 });

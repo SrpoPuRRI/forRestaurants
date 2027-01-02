@@ -59,8 +59,10 @@ self.addEventListener("push", (event) => {
     }
     return self.registration.showNotification(title, {
       body,
-      icon: "/assets/black-white-icon.svg",
-      badge: "/assets/black-white-icon.svg",
+      // Android's notification renderer does not reliably rasterize SVG
+      // notification icons. Keep a dedicated PNG so the app is recognizable
+      // in the notification shade instead of falling back to a gray square.
+      icon: "/assets/black-white-notification.png",
       tag,
       renotify: false,
       data: { url: target },

@@ -8,6 +8,12 @@
   "theme_color": "#191a18",
   "icons": [
     {
+      "src": "/assets/black-white-notification.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
       "src": "/assets/black-white-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",

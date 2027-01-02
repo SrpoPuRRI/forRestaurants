@@ -65,17 +65,17 @@ La función valida las cuentas destinatarias y envía el sobre del evento a los 
 
 | Evento | Cuándo se envía | Mensaje |
 | --- | --- | --- |
-| `account.work_location_schedule_changed` | Cambió la sede asignada, uno de los turnos o la ventana de trabajo de al menos un turno. | Un administrador hizo cambios en los horarios o espacios en los que trabajas. Para más información consulta a tu administrador. |
-| `account.roles_changed` | Cambió el conjunto de roles guardado para la cuenta. | Un administrador cambió los roles y espacios de trabajo a los que accedes. |
+| `account.work_location_schedule_changed` | Cambió la sede asignada, uno de los turnos o la ventana de trabajo de al menos un turno. | **Turnos actualizados** — El administrador ajustó tu sede u horario. |
+| `account.roles_changed` | Cambió el conjunto de roles guardado para la cuenta. | **Accesos actualizados** — El administrador cambió tus espacios de trabajo. |
 | `attendance.turn_started` | Se confirmó una marca de entrada. | ¡Buenas! Su turno ha empezado. |
 | `attendance.turn_completed` | Se confirmó una marca de salida. | ¡Felicidades! Su jornada acaba de ser completada. |
-| `attendance.turn_upcoming` | Quince minutos antes de una ocurrencia pendiente, solo si la cuenta no tiene ya otra ocurrencia en estado Trabajando. | Tu turno comienza en aproximadamente 15 minutos. |
+| `attendance.turn_upcoming` | Aproximadamente quince minutos antes de una ocurrencia pendiente, solo si la cuenta no tiene otra ocurrencia en estado Trabajando y el turno avisado aún no ha comenzado. | Tu turno comienza en aproximadamente 15 minutos. |
 
-Los eventos de asistencia reproducen el sonido si la app está enfocada; en segundo plano o cerrada muestran su mensaje específico. El recordatorio anticipado no marca entrada ni cambia el estado de asistencia. Una ocurrencia agregada cuando ya comenzó no recibe recordatorio anticipado. Si la persona ya está trabajando cuando llega la ventana de 15 minutos, se consume sin notificar para evitar que se confunda con un segundo inicio.
+Los eventos de asistencia reproducen el sonido si la app está enfocada; en segundo plano o cerrada muestran su mensaje específico. El recordatorio anticipado no marca entrada ni cambia el estado de asistencia. Una ocurrencia agregada cuando ya comenzó no recibe recordatorio anticipado. Si la persona ya está trabajando cuando llega la ventana de 15 minutos, o si el turno avisado ya comenzó antes del envío, se consume sin notificar para evitar confundirlo con un segundo inicio.
 
 `attendance-reminders` se ejecuta desde `.github/workflows/attendance-reminders.yml` cada cinco minutos. Obtiene la clave service-role de la API de gestión de Supabase en tiempo de ejecución, la enmascara en logs y llama a la Edge Function; no se guarda la clave en el repositorio. Como el scheduler tiene intervalos de cinco minutos y puede iniciar con retraso, la función revisa ocurrencias entre 10 y 20 minutos antes. Reclama cada ocurrencia una sola vez con `reminder_15m_checked_at` después del envío exitoso (o después de omitirla porque la cuenta ya trabaja), para permitir reintentos si falla el envío.
 
-Los cambios rápidos de sede/horario reutilizan una etiqueta de notificación estable por cuenta y evento, de forma que los avisos recientes se reemplazan en el dispositivo y no se apilan como alertas idénticas. Añadir o quitar una asignación no crea marcas de entrada o salida.
+Los cambios rápidos de sede/horario reutilizan una etiqueta de notificación estable por cuenta y evento, de forma que los avisos recientes se reemplazan en el dispositivo y no se apilan como alertas idénticas. El icono de notificación usa un PNG dedicado porque algunos dispositivos Android no muestran de forma fiable el SVG. Añadir o quitar una asignación no crea marcas de entrada o salida ni cambia una ocurrencia cuyo turno ya empezó; los cambios de planificación y el estado de asistencia son eventos paralelos.
 
 El destinatario es únicamente la cuenta editada. La suscripción sigue siendo del dispositivo: el servidor envía el evento a las suscripciones y el Service Worker lo presenta solo si el ID de cuenta activa en ese dispositivo coincide con el destinatario.
 

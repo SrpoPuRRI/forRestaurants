@@ -177,7 +177,7 @@ Deno.serve(async (req) => {
           event_id: eventKey === "account.work_location_schedule_changed"
             ? `${eventKey}-${accountId}`
             : `${eventKey}-${accountId}-${crypto.randomUUID()}`,
-          title: "Cambios en tu cuenta",
+          title: eventKey === "account.work_location_schedule_changed" ? "Turnos actualizados" : "Accesos actualizados",
           body: message,
           url: "/",
           auth_user_ids: [accountId],
@@ -484,12 +484,12 @@ Deno.serve(async (req) => {
       const notifications: Promise<void>[] = [];
       if (locationChanged || scheduleChanged) notifications.push(notifyAccountChange(
         "account.work_location_schedule_changed",
-        "Un administrador hizo cambios en los horarios o espacios en los que trabajas. Para más información consulta a tu administrador.",
+        "El administrador ajustó tu sede u horario.",
         targetId,
       ));
       if (rolesChanged) notifications.push(notifyAccountChange(
         "account.roles_changed",
-        "Un administrador cambió los roles y espacios de trabajo a los que accedes.",
+        "El administrador cambió tus espacios de trabajo.",
         targetId,
       ));
       await Promise.all(notifications);
