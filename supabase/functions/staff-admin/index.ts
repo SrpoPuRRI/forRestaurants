@@ -159,7 +159,7 @@ Deno.serve(async (req) => {
     return error;
   };
 
-  const notifyAccountChange = async (eventKey: string, message: string, accountId: string) => {
+  const notifyAccountEvent = async (eventKey: string, message: string, accountId: string, stableEventId?: string) => {
     try {
       const response = await fetch(`${url.replace(/\/$/, "")}/functions/v1/push-notifications`, {
         method: "POST",
@@ -174,10 +174,12 @@ Deno.serve(async (req) => {
           event_key: eventKey,
           // Repeated quick schedule edits replace one pending notification on
           // the same device instead of stacking identical alerts.
-          event_id: eventKey === "account.work_location_schedule_changed"
+          event_id: stableEventId || (eventKey === "account.work_location_schedule_changed"
             ? `${eventKey}-${accountId}`
-            : `${eventKey}-${accountId}-${crypto.randomUUID()}`,
-          title: eventKey === "account.work_location_schedule_changed" ? "Turnos actualizados" : "Accesos actualizados",
+            : `${eventKey}-${accountId}-${crypto.randomUUID()}`),
+          title: eventKey === "account.work_location_schedule_changed"
+            ? "Turnos actualizados"
+            : eventKey === "attendance.turn_started" ? "Turno iniciado" : "Accesos actualizados",
           body: message,
           url: "/",
           auth_user_ids: [accountId],
@@ -450,6 +452,18 @@ Deno.serve(async (req) => {
       .eq("restaurant_id", restaurantId);
     if (previousShiftsError)
       console.warn("staff_account_previous_schedule_lookup_failed", { accountId: targetId, message: previousShiftsError.message });
+    const locationChanged = (target.location_id || null) !== (locationId || null);
+    const scheduleChanged = !previousShiftsError && !sameShiftAssignments(previousShiftRows || [], resultingAdmin ? [] : shifts || []);
+    const workPlanChanged = locationChanged || scheduleChanged;
+    let workingOccurrenceIdsBefore: Set<string> | null = null;
+    if (target.is_active && workPlanChanged) {
+      const { data: workingBefore, error: workingBeforeError } = await admin.from("attendance_shift_occurrences")
+        .select("id").eq("auth_user_id", targetId).eq("status", "working")
+        .is("cancelled_at", null).is("checked_out_at", null);
+      if (workingBeforeError)
+        console.warn("staff_account_active_shift_lookup_failed", { accountId: targetId, message: workingBeforeError.message });
+      else workingOccurrenceIdsBefore = new Set((workingBefore || []).map((occurrence: { id: string }) => occurrence.id));
+    }
     const { error: shiftSaveError } = await admin.rpc("staff_update_account_shift_assignments", {
       p_auth_user_id: targetId,
       p_restaurant_id: restaurantId,
@@ -466,6 +480,26 @@ Deno.serve(async (req) => {
     if (attendanceRefreshError) {
       console.error("staff_account_attendance_reconcile_failed", { accountId: targetId, message: attendanceRefreshError.message });
     }
+    let newlyWorkingOccurrenceId: string | null = null;
+    if (workingOccurrenceIdsBefore && workPlanChanged) {
+      const { data: workingAfter, error: workingAfterError } = await admin.from("attendance_shift_occurrences")
+        .select("id,assignment_id").eq("auth_user_id", targetId).eq("status", "working")
+        .is("cancelled_at", null).is("checked_out_at", null);
+      if (workingAfterError)
+        console.warn("staff_account_updated_active_shift_lookup_failed", { accountId: targetId, message: workingAfterError.message });
+      else {
+        const { data: assignedAfter, error: assignedAfterError } = await admin.from("account_shift_assignments")
+          .select("id").eq("auth_user_id", targetId).eq("restaurant_id", restaurantId);
+        if (assignedAfterError)
+          console.warn("staff_account_updated_schedule_lookup_failed", { accountId: targetId, message: assignedAfterError.message });
+        else {
+          const assignedIds = new Set((assignedAfter || []).map((assignment: { id: string }) => assignment.id));
+          newlyWorkingOccurrenceId = (workingAfter || [])
+            .find((occurrence: { id: string; assignment_id: string }) =>
+              !workingOccurrenceIdsBefore!.has(occurrence.id) && assignedIds.has(occurrence.assignment_id))?.id || null;
+        }
+      }
+    }
     if (resultingAdmin) {
       await admin.from("employee_hourly_rates").delete().eq("restaurant_id", restaurantId).eq("auth_user_id", targetId);
     } else if (typeof hourlyRate !== "undefined") {
@@ -479,18 +513,22 @@ Deno.serve(async (req) => {
     }
     if (target.is_active) {
       const rolesChanged = !sameStringSet(target.role_ids || [], resultingRoles);
-      const locationChanged = (target.location_id || null) !== (locationId || null);
-      const scheduleChanged = !previousShiftsError && !sameShiftAssignments(previousShiftRows || [], resultingAdmin ? [] : shifts || []);
       const notifications: Promise<void>[] = [];
-      if (locationChanged || scheduleChanged) notifications.push(notifyAccountChange(
+      if (locationChanged || scheduleChanged) notifications.push(notifyAccountEvent(
         "account.work_location_schedule_changed",
         "El administrador ajustó tu sede u horario.",
         targetId,
       ));
-      if (rolesChanged) notifications.push(notifyAccountChange(
+      if (rolesChanged) notifications.push(notifyAccountEvent(
         "account.roles_changed",
         "El administrador cambió tus espacios de trabajo.",
         targetId,
+      ));
+      if (newlyWorkingOccurrenceId) notifications.push(notifyAccountEvent(
+        "attendance.turn_started",
+        "Tu turno ha comenzado.",
+        targetId,
+        `attendance-turn-started-${targetId}-${newlyWorkingOccurrenceId}`,
       ));
       await Promise.all(notifications);
     }

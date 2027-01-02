@@ -67,7 +67,7 @@ La función valida las cuentas destinatarias y envía el sobre del evento a los 
 | --- | --- | --- |
 | `account.work_location_schedule_changed` | Cambió la sede asignada, uno de los turnos o la ventana de trabajo de al menos un turno. | **Turnos actualizados** — El administrador ajustó tu sede u horario. |
 | `account.roles_changed` | Cambió el conjunto de roles guardado para la cuenta. | **Accesos actualizados** — El administrador cambió tus espacios de trabajo. |
-| `attendance.turn_started` | Se confirmó una marca de entrada. | ¡Buenas! Su turno ha empezado. |
+| `attendance.turn_started` | Se confirmó una marca de entrada, o una asignación hizo que un turno sin marca requerida pase a Trabajando. | **Turno iniciado** — Tu turno ha comenzado. |
 | `attendance.turn_completed` | Se confirmó una marca de salida. | ¡Felicidades! Su jornada acaba de ser completada. |
 | `attendance.turn_upcoming` | Aproximadamente quince minutos antes de una ocurrencia pendiente, solo si la cuenta no tiene otra ocurrencia en estado Trabajando y el turno avisado aún no ha comenzado. | Tu turno comienza en aproximadamente 15 minutos. |
 

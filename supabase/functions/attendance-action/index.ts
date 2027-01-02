@@ -44,8 +44,9 @@ Deno.serve(async (req) => {
         body: JSON.stringify({
           action: "dispatch", restaurant_id: (await admin.from("accounts").select("restaurant_id").eq("auth_user_id", targetId).maybeSingle()).data?.restaurant_id,
           auth_user_ids: [targetId], event_key: eventType === "check_in" ? "attendance.turn_started" : "attendance.turn_completed",
-          event_id: `attendance-${targetId}-${crypto.randomUUID()}`, title: "Black&White",
-          body: eventType === "check_in" ? "¡Buenas! Su turno ha empezado." : "¡Felicidades! Su jornada acaba de ser completada.", url: "/",
+          event_id: `attendance-${targetId}-${crypto.randomUUID()}`,
+          title: eventType === "check_in" ? "Turno iniciado" : "Turno completado",
+          body: eventType === "check_in" ? "Tu turno ha comenzado." : "Tu salida quedó registrada.", url: "/",
         }),
       });
     } catch (error) { console.warn("attendance_push_dispatch_failed", (error as Error)?.message || "unknown_error"); }
