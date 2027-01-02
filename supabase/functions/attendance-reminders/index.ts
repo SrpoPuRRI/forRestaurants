@@ -27,8 +27,8 @@ Deno.serve(async (req) => {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const now = new Date();
   // GitHub scheduled workflows run on a five-minute cadence and can start
-  // late. This inclusive operating window preserves one reminder per shift
-  // while keeping the message close to the intended 15-minute lead time.
+  // late. This operating window preserves one reminder per shift while
+  // keeping the message close to the intended 15-minute lead time.
   const dueFrom = new Date(now.getTime() + 10 * 60_000).toISOString();
   const dueUntil = new Date(now.getTime() + 20 * 60_000).toISOString();
   const { data: due, error } = await admin.from("attendance_shift_occurrences")

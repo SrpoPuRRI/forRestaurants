@@ -1,11 +1,10 @@
 name: Dispatch upcoming shift reminders
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Deploy shared Supabase backend"]
+    types: [completed]
     branches: [main]
-    paths:
-      - ".github/workflows/attendance-reminders.yml"
-      - "supabase/functions/attendance-reminders/**"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -19,6 +18,7 @@ concurrency:
 
 jobs:
   dispatch:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Invoke reminder worker
